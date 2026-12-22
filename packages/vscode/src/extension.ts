@@ -1337,7 +1337,7 @@ export function activate(context: vscode.ExtensionContext): VernApi {
     },
     wordWhy: (project, word) => {
       const verdict = words.controller.verdictOf(project, word);
-      return verdict ? whyLines(verdict) : [];
+      return verdict ? whyLines(verdict, word) : [];
     },
     wordPlaces: (project, word) => {
       const found = words.controller.wordform(project, word);

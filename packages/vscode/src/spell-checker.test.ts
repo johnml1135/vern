@@ -174,6 +174,11 @@ describe("findMisspellings", () => {
     ).toEqual([]);
   });
 
+  it("says a character, not a letter, of a word with no letter in it (#577)", () => {
+    const finding = { word: "987654", lang: "ta", category: "invalidShape" } as never;
+    expect(messageOf(finding)).toBe('"987654" has a character Tamil does not use.');
+  });
+
   it("places PanGloss's foreignLetters in the document, in UTF-16 units from code points", () => {
     // An astral letter before the foreign one: PanGloss's code point 3 is UTF-16 unit 4.
     const word = "k\u{1d41a}t\u0436bu";

@@ -1,5 +1,6 @@
 import type { ClassifyBucket, NonWordRuleKey, WordVerdict } from "@vern/engine";
 import { formulaSafe } from "@vern/engine";
+import { signNoun } from "@vern/ui/host";
 import { RULE_TEXT } from "./text-policy-view.ts";
 import { type FixChange, scriptChangesOf, scriptFixOf } from "./words-fix.ts";
 
@@ -51,8 +52,8 @@ const arr = (v: unknown): Record<string, unknown>[] => (Array.isArray(v) ? v.fil
 const str = (v: unknown): string | undefined => (typeof v === "string" ? v : undefined);
 const num = (v: unknown): number | undefined => (typeof v === "number" ? v : undefined);
 /** PanGloss counts letters from 0; people count from 1. */
-const letterNo = (at: number | undefined): string =>
-  at === undefined ? "a letter" : `letter ${at + 1}`;
+const letterNo = (at: number | undefined, noun = "letter"): string =>
+  at === undefined ? `a ${noun}` : `${noun} ${at + 1}`;
 const quote = (s: string): string => `\u201c${s}\u201d`;
 
 function codePoint(ch: string): string {
@@ -88,18 +89,18 @@ const limitsOf = (v: WordVerdict): string[] => {
  * The bucket in words. An `incomplete` word PanGloss rejected only because its letters cannot make up the word
  * (`invalid_shape`) was fully checked; one a work, memory or time limit cut off was not.
  */
-export function bucketText(v: WordVerdict): string {
+export function bucketText(v: WordVerdict, word?: string): string {
   if (v.futureBucket) return `unknown (PanGloss's "${v.futureBucket}")`;
   const limits = limitsOf(v);
   if (v.bucket === "incomplete" && limits.length > 0 && limits.every((l) => l === "invalid_shape"))
-    return "letters that do not fit the grammar";
+    return `${signNoun(word ?? "a")}s that do not fit the grammar`;
   return BUCKET_TEXT[v.bucket] ?? v.bucket;
 }
 
 /** What to say after the word in the tree: the bucket, unless it is the plain answer of its group. */
-export function bucketNote(v: WordVerdict): string | undefined {
-  if (v.futureBucket) return bucketText(v);
-  return v.bucket === "accepted" || v.bucket === "unknown" ? undefined : bucketText(v);
+export function bucketNote(v: WordVerdict, word?: string): string | undefined {
+  if (v.futureBucket) return bucketText(v, word);
+  return v.bucket === "accepted" || v.bucket === "unknown" ? undefined : bucketText(v, word);
 }
 
 /** A script's English name from its ISO 15924 code ("Latin" for `Latn`); the code itself when the runtime has no name. */
@@ -112,25 +113,26 @@ export function scriptName(code: string): string {
 }
 
 /** One line per fact PanGloss gave, in plain words. The bucket's own line comes first. */
-export function whyLines(v: WordVerdict): string[] {
+export function whyLines(v: WordVerdict, word?: string): string[] {
+  const noun = signNoun(word ?? "a");
   const e = v.evidence ?? {};
-  const out: string[] = [`Reason: ${bucketText(v)}`];
+  const out: string[] = [`Reason: ${bucketText(v, word)}`];
   // Only a policy rule is one the person can change; `script.*` and `similarity.*` ids say nothing the bucket does not.
   if (v.ruleId?.startsWith("policy.")) out.push(`Rule: ${ruleName(v.ruleId)}`);
   if (v.language && v.bucket === "other-language") out.push(`Accepted as ${v.language}`);
   if (isObj(e.matched))
     out.push(
-      `Matched ${quote(str(e.matched.matched) ?? "")} at ${letterNo(num(e.matched.charIndex))}`,
+      `Matched ${quote(str(e.matched.matched) ?? "")} at ${letterNo(num(e.matched.charIndex), noun)}`,
     );
   else if (typeof e.matched === "string") out.push(`Matched ${quote(e.matched)}`);
   for (const d of arr(e.encodingDefects))
     out.push(
-      `${letterNo(num(d.at))} is ${DEFECT_TEXT[str(d.kind) ?? ""] ?? "a defective character"}: ${codePoint(str(d.char) ?? "")}`,
+      `${letterNo(num(d.at), noun)} is ${DEFECT_TEXT[str(d.kind) ?? ""] ?? "a defective character"}: ${codePoint(str(d.char) ?? "")}`,
     );
   const fix = isObj(e.fix) ? e.fix : undefined;
   const swaps = arr(fix?.changes).map(
     (c) =>
-      `${quote(str(c.from) ?? "")} (${letterNo(num(c.at))}, ${scriptName(str(c.fromScript) ?? "?")}) for ${quote(str(c.to) ?? "")} (${scriptName(str(c.toScript) ?? "?")})`,
+      `${quote(str(c.from) ?? "")} (${letterNo(num(c.at), noun)}, ${scriptName(str(c.fromScript) ?? "?")}) for ${quote(str(c.to) ?? "")} (${scriptName(str(c.toScript) ?? "?")})`,
   );
   if (swaps.length > 0) out.push(`Look-alike letters: ${swaps.join("; ")}`);
   if (fix && str(fix.word))
@@ -151,14 +153,16 @@ export function whyLines(v: WordVerdict): string[] {
   const letters = arr(e.outOfInventoryLetters);
   if (letters.length > 0)
     out.push(
-      `Letters the grammar does not have: ${letters
-        .map((l) => `${quote(str(l.letter) ?? "")} (${letterNo(num(l.at))})`)
+      `${noun === "letter" ? "Letters" : "Characters"} the grammar does not have: ${letters
+        .map((l) => `${quote(str(l.letter) ?? "")} (${letterNo(num(l.at), noun)})`)
         .join(", ")}`,
     );
   if (isObj(e.unsegmentableAt))
-    out.push(`Could not be cut into parts from ${letterNo(num(e.unsegmentableAt.charIndex))}`);
+    out.push(
+      `Could not be cut into parts from ${letterNo(num(e.unsegmentableAt.charIndex), noun)}`,
+    );
   const limits = limitsOf(v);
-  if (limits.includes("invalid_shape")) out.push("The grammar's letters cannot make up this word");
+  if (limits.includes("invalid_shape")) out.push(`The grammar's ${noun}s cannot make up this word`);
   const stopped = limits.filter((l) => l !== "invalid_shape");
   if (stopped.length > 0)
     out.push(`Stopped early: ${stopped.map((l) => LIMIT_TEXT[l] ?? l).join("; ")}`);
@@ -206,7 +210,7 @@ export function copyText(
   row: { count: number; files: number },
   v: WordVerdict,
 ): string {
-  const lines = whyLines(v);
+  const lines = whyLines(v, word);
   const out = [
     `Word: ${word}`,
     `Found: ${row.count} ${row.count === 1 ? "time" : "times"} in ${row.files} ${row.files === 1 ? "file" : "files"}`,
@@ -236,7 +240,7 @@ export function copyReasonList(
     .map((r) =>
       [
         cell(r.word),
-        bucketName(bucketText(r.verdict)),
+        bucketName(bucketText(r.verdict, r.word)),
         r.verdict.futureBucket ?? r.verdict.bucket,
         r.verdict.ruleId ?? "",
         String(r.count),

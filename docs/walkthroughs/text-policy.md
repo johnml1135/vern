@@ -100,7 +100,7 @@ no_letter = false
 ![With no_letter = false a number is marked in a Tamil note and listed in Problems](img/text-policy-numbers.light.png)
 ![The same in the dark theme](img/text-policy-numbers.dark.png)
 
-Gap: a number checked this way is described as having a letter the language does not use ([#577](https://github.com/johnml1135/vern/issues/577)).
+Problems says it `has a character Tamil does not use`. A word with no letter in it has a character, not a letter, to get wrong.
 
 Morpheme Search is not affected: it never looks at a word with no letter.
 

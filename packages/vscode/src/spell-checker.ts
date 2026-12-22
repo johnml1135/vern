@@ -7,6 +7,7 @@ import {
   type SuggestLookup,
   utf16Range,
 } from "@vern/engine";
+import { signNoun } from "@vern/ui/host";
 
 /** What a finding is called in the settings (`vern.spell.severity.<category>`) and in the wording. */
 export type SpellCategory =
@@ -352,7 +353,7 @@ export function messageOf(f: SpellFinding): string {
         ...new Set((f.marks ?? []).map((m) => `${m.letter} (${scriptName(m.script)})`)),
       ];
       const named = letters.length ? `: ${letters.join(", ")}` : "";
-      return `"${f.word}" has a letter ${languageName(f.lang)} does not use${named}.`;
+      return `"${f.word}" has a ${signNoun(f.word)} ${languageName(f.lang)} does not use${named}.`;
     }
     case "incomplete": {
       const why = f.limits?.length ? ` (${f.limits.join(", ")})` : "";

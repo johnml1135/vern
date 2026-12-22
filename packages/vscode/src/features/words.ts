@@ -518,7 +518,7 @@ export function register(context: vscode.ExtensionContext, deps: WordsDeps): Wor
         );
       if (n.kind === "word") {
         const found = controller.wordform(n.project, n.row.word);
-        const why = whyLines(n.row.verdict).map(
+        const why = whyLines(n.row.verdict, n.row.word).map(
           (line, i): Node => ({
             kind: "why",
             project: n.project,
@@ -593,7 +593,7 @@ export function register(context: vscode.ExtensionContext, deps: WordsDeps): Wor
       }
       const item = new vscode.TreeItem(n.row.word, vscode.TreeItemCollapsibleState.Collapsed);
       item.id = `word:${n.project ?? ""}:${n.group}:${n.row.word}`;
-      const note = bucketNote(n.row.verdict);
+      const note = bucketNote(n.row.verdict, n.row.word);
       const counts = `${n.row.count} in ${plural(n.row.files, "file")}`;
       item.description = note ? `${note} \u00b7 ${counts}` : counts;
       item.tooltip = `${n.row.word}: ${plural(n.row.count, "occurrence")} in ${plural(n.row.files, "file")}`;

@@ -10,16 +10,21 @@ export interface StatusView {
   tooltip: string;
 }
 
+/** What to call a sign of `word`: a number has no letter to get wrong (#577). */
+export const signNoun = (word: string): "letter" | "character" =>
+  /\p{L}/u.test(word) ? "letter" : "character";
+
 /** The status chip for a word (analysis.md, Views): parsed (n), unparsed, guessed, and so on. */
 export function statusView(a: WordAnalysis): StatusView {
   switch (a.status) {
-    case "invalid-shape":
+    case "invalid-shape": {
+      const noun = signNoun(a.word);
       return {
-        label: "has a letter this language does not use",
+        label: `has a ${noun} this language does not use`,
         tone: "none",
-        tooltip:
-          "Not in the alphabet (invalid-shape): the word has a letter this language does not use. Check the spelling.",
+        tooltip: `Not in the alphabet (invalid-shape): the word has a ${noun} this language does not use. Check the spelling.`,
       };
+    }
     case "cap":
       return {
         label: "too many possible readings; stopped",

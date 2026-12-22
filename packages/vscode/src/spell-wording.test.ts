@@ -28,6 +28,11 @@ const base = { word, signature: "-", analyses: [], grammarId: "g" } as unknown a
 const chips = (["invalid-shape", "cap", "timeout", "memcap", "no-parse"] as const).map((status) =>
   statusView({ ...base, status } as WordAnalysis),
 );
+it("says a character, not a letter, on the chip of a word with no letter (#577)", () => {
+  const v = statusView({ ...base, word: "987654", status: "invalid-shape" } as WordAnalysis);
+  expect(v.label).toBe("has a character this language does not use");
+  expect(v.tooltip).toContain("the word has a character this language does not use.");
+});
 const guessed = statusView({
   ...base,
   status: "ok",

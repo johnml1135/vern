@@ -97,6 +97,23 @@ describe("incomplete, scripts and future buckets (#525)", () => {
     expect(lines.some((l) => l.startsWith("Stopped early"))).toBe(false);
   });
 
+  it("says characters of a word with no letter in it (#577)", () => {
+    const w = v("incomplete", {
+      evidence: {
+        limits: ["invalid_shape"],
+        unsegmentableAt: { charIndex: 1, offset: 1 },
+        outOfInventoryLetters: [{ letter: "9", at: 0 }],
+      },
+    });
+    expect(bucketNote(w, "987")).toBe("characters that do not fit the grammar");
+    expect(whyLines(w, "987")).toEqual([
+      "Reason: characters that do not fit the grammar",
+      "Characters the grammar does not have: \u201c9\u201d (character 1)",
+      "Could not be cut into parts from character 2",
+      "The grammar's characters cannot make up this word",
+    ]);
+  });
+
   it("still says a work or time limit stopped the check, and keeps that bucket text", () => {
     const w = v("incomplete", { evidence: { limits: ["timed_out"] } });
     expect(bucketText(w)).toBe("not fully checked");

@@ -4,6 +4,8 @@ Releases are also listed, with generated notes, on the [GitHub releases page](ht
 
 ## Unreleased
 
+A number that spell check marks is now said to have a "character" the language does not use, not a "letter".
+
 When PanGloss does not take a word list:
 
 - Vern warns once while the file stays refused, so delayed autosave no longer raises a warning at each pause. The status bar shows a warning mark, and its tooltip has PanGloss's latest reason. A save you make yourself, such as Ctrl+S on an unsaved file, warns again.
