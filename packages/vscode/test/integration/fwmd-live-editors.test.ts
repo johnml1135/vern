@@ -1,6 +1,6 @@
 import * as assert from "node:assert";
-import { readFileSync, rmSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import * as vscode from "vscode";
 import type { VernApi } from "../../src/extension.ts";
 import { takeScreenshot } from "../suite/screenshot.ts";
@@ -304,6 +304,8 @@ suite("vern follows FieldWorks Markdown's Rich Text Editor", () => {
       await window.key("Escape", 27);
       // A click puts the caret in the first marked paragraph and gives the Rich editor the focus.
       await window.click(await window.word(UNKNOWN));
+      // FWMD draws the hover of the word under the pointer over the menu's first entries.
+      await window.pointAway();
       let seen: string[] = [];
       return until(async () => {
         await window.key("Escape", 27);
@@ -316,7 +318,12 @@ suite("vern follows FieldWorks Markdown's Rich Text Editor", () => {
         throw e;
       });
     };
-    const run = async (label: string) => window.click(await window.find("editor", items, label));
+    const run = async (label: string) => {
+      const at = await window.find("editor", items, label);
+      const top = await window.topAt(at);
+      assert.ok(top.startsWith("fwmd-quickfix-item"), `${label} is covered by ${top}`);
+      await window.click(at);
+    };
     try {
       let labels = await open();
       // Suggestions that come later are behind "Still looking".
@@ -342,7 +349,13 @@ suite("vern follows FieldWorks Markdown's Rich Text Editor", () => {
       const fine = labels.find((l) => l.startsWith("This word is fine"));
       assert.ok(fine, `no accept entry in ${JSON.stringify(labels)}`);
       await run(fine);
-      await until(() => !flagged(UNKNOWN), "the accepted word's marks to go", 60_000);
+      await until(() => !flagged(UNKNOWN), "the accepted word's marks to go", 60_000).catch((e) => {
+        const list = join(dirname(uri.fsPath), ".pangloss", "word-lists.ta.toml");
+        console.log(
+          `[integration] after ${JSON.stringify(fine)}: word list ${existsSync(list) ? JSON.stringify(readFileSync(list, "utf8")) : "not written"}; ${source().filter((d) => textOf(d) === UNKNOWN).length} marks of the word left; spell item ${api.spellStatusText()}`,
+        );
+        throw e;
+      });
       const ran = process.env.VERN_INTEGRATION_FWMD_LIVE_RAN;
       if (ran) writeFileSync(ran, "passed\n");
     } finally {

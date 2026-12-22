@@ -139,6 +139,26 @@ export class RichWindow {
     return at;
   }
 
+  /** The class and text of what is on top at a point of the window that lies in the editor: what a click there hits. */
+  async topAt(at: Point): Promise<string> {
+    const o = await this.origin();
+    return this.frame.evaluate<string>(
+      `(() => { const f = document.getElementById('active-frame'); const r = f.getBoundingClientRect();
+        const e = f.contentDocument.elementFromPoint(${at.x - o.x} - r.x, ${at.y - o.y} - r.y);
+        return e ? e.className + ' | ' + e.textContent.trim().slice(0, 80) : 'nothing'; })()`,
+    );
+  }
+
+  /** Moves the pointer to the empty right margin of the editor, so no hover stays open. */
+  async pointAway(): Promise<void> {
+    const at = await this.middle(
+      `(() => { const r = d.querySelector('.ProseMirror').getBoundingClientRect();
+        return { x: r.right - 12, y: d.defaultView.innerHeight - 40, width: 0, height: 0 }; })()`,
+    );
+    assert.ok(at);
+    await this.page.send("Input.dispatchMouseEvent", { type: "mouseMoved", ...at });
+  }
+
   async click(at: Point, button: "left" | "right" = "left"): Promise<void> {
     await this.page.send("Input.dispatchMouseEvent", { type: "mouseMoved", ...at });
     for (const type of ["mousePressed", "mouseReleased"])
