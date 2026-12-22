@@ -63,7 +63,7 @@ Run **Markdown: Open Preview**. Vern supplies the same fonts and directions to F
 You do nothing beyond choosing the project; a linguist may have listed others for you. If the font is missing, nothing tells you.
 
 ### Linguist
-Right-to-left direction comes from the project, and each open project adds its own languages. Keyboards are not switched for you. Gap: nothing shows which project a language's font came from, and when two of the other projects declare one language, the first in the list is used.
+Right-to-left direction comes from the project, and each open project adds its own languages. Keyboards are not switched for you. Gap: nothing shows which project a language's font came from, and when two of the other projects declare one language, the first in the list is used ([#608](https://github.com/johnml1135/vern/issues/608)).
 
 ### Translator
 This covers Markdown files only, not your USFM books.
