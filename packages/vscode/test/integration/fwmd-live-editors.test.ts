@@ -1,5 +1,6 @@
 import * as assert from "node:assert";
-import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import * as vscode from "vscode";
 import type { VernApi } from "../../src/extension.ts";
@@ -432,12 +433,22 @@ suite("vern follows FieldWorks Markdown's Rich Text Editor", () => {
         "the row that offers a project",
       );
       await takeScreenshot("fwmd-pickers-no-language", { theme: "both", settleMs: 1000 });
-      await vscode.commands.executeCommand("workbench.action.acceptSelectedQuickOpenItem");
-      await until(
-        async () => (await rows()).some((r) => r.includes("tam")),
-        "the list of projects",
-      );
-      await vscode.commands.executeCommand("workbench.action.closeQuickOpen");
+      // A CI machine has no FieldWorks projects folder, so the list is given one; it only reads the file names.
+      const folder = mkdtempSync(join(tmpdir(), "vern-projects-"));
+      writeFileSync(join(folder, "other-language.fwdata"), "");
+      await setSetting("projectsFolder", folder);
+      try {
+        await vscode.commands.executeCommand("workbench.action.acceptSelectedQuickOpenItem");
+        await until(
+          async () => (await rows()).some((r) => r.includes("other-language")),
+          "the list of projects",
+          30_000,
+        );
+        await vscode.commands.executeCommand("workbench.action.closeQuickOpen");
+      } finally {
+        await setSetting("projectsFolder", undefined);
+        rmSync(folder, { recursive: true, force: true });
+      }
     } finally {
       window.close();
       await vscode.commands.executeCommand("workbench.action.files.revert");
