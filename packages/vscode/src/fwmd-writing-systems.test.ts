@@ -17,6 +17,7 @@ function setup(extension: "good" | "absent" | "old" | "throws-on-activate" | "th
     chosen: false,
     markdown: false,
     list: [ws("ta", { fontFamily: "Noto Sans Tamil" })],
+    others: [] as WsInfo[][],
   };
   const seen = { activated: 0, changes: 0, disposed: 0, log: [] as string[] };
   let provider: WritingSystemProvider | undefined;
@@ -44,6 +45,7 @@ function setup(extension: "good" | "absent" | "old" | "throws-on-activate" | "th
     markdownOpen: () => state.markdown,
     projectChosen: () => state.chosen,
     writingSystems: () => state.list,
+    otherWritingSystems: () => state.others,
     log: (line) => seen.log.push(line),
   };
   return {
@@ -71,6 +73,39 @@ describe("writingSystemMap", () => {
 
   it("sends no direction for a writing system whose LDML declares none", () => {
     expect(writingSystemMap([ws("ta", { fontFamily: "F" })])).toEqual({ ta: { font: "F" } });
+  });
+});
+
+describe("the other grammar projects' writing systems (#567)", () => {
+  it("merges them after the chosen project's, which wins for a tag both declare", () => {
+    expect(
+      writingSystemMap(
+        [ws("ta", { fontFamily: "Chosen" }), ws("en")],
+        [
+          [ws("TA", { fontFamily: "Other", direction: "rtl" }), ws("en", { fontFamily: "Other" })],
+          [ws("sw", { fontFamily: "Second" })],
+          [ws("sw", { fontFamily: "Third" })],
+        ],
+      ),
+    ).toEqual({ ta: { font: "Chosen" }, sw: { font: "Second" } });
+  });
+
+  it("follows a project added and removed, and sends nothing without a chosen project", async () => {
+    const t = setup("good");
+    t.state.chosen = true;
+    t.state.markdown = true;
+    await t.link.update();
+    t.state.others = [[ws("sw", { fontFamily: "Other" })]];
+    await t.link.update();
+    expect(t.get()).toEqual({ ta: { font: "Noto Sans Tamil" }, sw: { font: "Other" } });
+    t.state.others = [];
+    await t.link.update();
+    expect(t.get()).toEqual({ ta: { font: "Noto Sans Tamil" } });
+    expect(t.seen.changes).toBe(2);
+    t.state.others = [[ws("sw", { fontFamily: "Other" })]];
+    t.state.chosen = false;
+    await t.link.update();
+    expect(t.get()).toBeUndefined();
   });
 });
 

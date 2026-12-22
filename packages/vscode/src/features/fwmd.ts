@@ -7,7 +7,7 @@ import type { Editors } from "./editors.ts";
 const FWMD_EXTENSION = "johnml1135.fwmd";
 
 /**
- * Gives FieldWorks Markdown the chosen project's writing systems (#548), fills its gloss and morpheme pickers (#549)
+ * Gives FieldWorks Markdown the open projects' writing systems, the chosen one's first (#548, #567), fills its gloss and morpheme pickers (#549)
  * and follows its Rich editors (#569). FWMD is
  * optional: it is looked up at run time, not named in `extensionDependencies`.
  */
@@ -16,6 +16,9 @@ export function register(
   deps: {
     projectChosen(): boolean;
     writingSystems(): readonly WsInfo[];
+    otherWritingSystems(): readonly (readonly WsInfo[])[];
+    /** A grammar project was added or removed. */
+    onGrammarsChanged: vscode.Event<void>;
     editors: Editors;
     pickers: Omit<PickerHost, "createQuickPick" | "projectChosen" | "pickProject">;
     onProjectChanged: vscode.Event<void>;
@@ -40,6 +43,7 @@ export function register(
     markdownOpen: () => vscode.workspace.textDocuments.some((d) => d.languageId === "markdown"),
     projectChosen: deps.projectChosen,
     writingSystems: deps.writingSystems,
+    otherWritingSystems: deps.otherWritingSystems,
     log: deps.log,
     connected: (api) => {
       deps.editors.attach(api);
@@ -56,6 +60,7 @@ export function register(
     link,
     { dispose: dropPickers },
     deps.onProjectChanged(update),
+    deps.onGrammarsChanged(update),
     vscode.workspace.onDidOpenTextDocument((d) => {
       if (d.languageId === "markdown") update();
     }),

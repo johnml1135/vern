@@ -41,6 +41,8 @@ function setup(chosen: () => boolean, restored: PromiseLike<unknown>) {
   register({ subscriptions: [] } as never, {
     projectChosen: chosen,
     writingSystems: () => [],
+    otherWritingSystems: () => [],
+    onGrammarsChanged: () => ({ dispose() {} }),
     editors: { attach() {}, detach() {} } as never,
     pickers: {} as never,
     onProjectChanged: (f) => {

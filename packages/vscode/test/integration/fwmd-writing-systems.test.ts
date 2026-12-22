@@ -33,15 +33,18 @@ suite("FieldWorks Markdown gets the project's writing systems", () => {
       ),
     );
 
-  /** Waits until the rendered Tamil span names this font. */
-  async function fontBecomes(font: string): Promise<string> {
+  /** Waits until the rendered span of this language names this font, or (`named` false) no longer does. */
+  async function fontBecomes(font: string, lang = "ta", named = true): Promise<string> {
     const deadline = Date.now() + 60_000;
     let html = "";
     for (;;) {
       html = await render();
-      const span = html.match(/<span[^>]*lang="ta"[^>]*>/)?.[0] ?? "";
-      if (span.includes(`'${font}'`)) return html;
-      assert.ok(Date.now() < deadline, `the Tamil span never used ${font}: ${html}`);
+      const span = html.match(new RegExp(`<span[^>]*lang="${lang}"[^>]*>`))?.[0] ?? "";
+      if (span && span.includes(`'${font}'`) === named) return html;
+      assert.ok(
+        Date.now() < deadline,
+        `the ${lang} span ${named ? "never used" : "kept"} ${font}: ${html}`,
+      );
       await new Promise((r) => setTimeout(r, 200));
     }
   }
@@ -98,6 +101,28 @@ suite("FieldWorks Markdown gets the project's writing systems", () => {
     writeFileSync(ldml, after);
     await vscode.commands.executeCommand("vern.reloadProject");
     assert.match(await fontBecomes("ThiruValluvar Test"), /<span[^>]*lang="ta"[^>]*dir="rtl"/);
+
+    // #567: another grammar project's writing systems are merged after the chosen one's. A second copy of the sample
+    // declares one tag more, and another font for Tamil.
+    const second = join(dirname(dirname(copy)), "second");
+    cpSync(dirname(copy), second, { recursive: true });
+    const other = join(second, "tam.fwdata");
+    const declared = readFileSync(other, "utf8").replace(
+      /(<(?:Cur)?VernWss>\s*<Uni>ta)(<\/Uni>)/g,
+      "$1 qaa-x-two$2",
+    );
+    assert.strictEqual(declared.split("ta qaa-x-two<").length, 3);
+    writeFileSync(other, declared);
+    const font = (name: string) => before.replace(/name="Noto Sans Tamil" types="default"/, name);
+    const store = join(second, "WritingSystemStore");
+    writeFileSync(join(store, "qaa-x-two.ldml"), font('name="Second Font" types="default"'));
+    writeFileSync(join(store, "ta.ldml"), font('name="Unused Font" types="default"'));
+    writeFileSync(note.fsPath, `${readFileSync(note.fsPath, "utf8")}\n[two]{lang=qaa-x-two}\n`);
+    await setSetting("grammarProjects", [other]);
+    await fontBecomes("Second Font", "qaa-x-two");
+    await fontBecomes("ThiruValluvar Test");
+    await setSetting("grammarProjects", undefined);
+    await fontBecomes("Second Font", "qaa-x-two", false);
 
     await vscode.commands.executeCommand("vern.closeProject");
     await fontBecomes("Noto Serif Tamil");

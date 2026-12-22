@@ -498,11 +498,14 @@ export function activate(context: vscode.ExtensionContext): VernApi {
     trackExtras();
   }
 
+  const grammarsChanged = new vscode.EventEmitter<void>();
+  context.subscriptions.push(grammarsChanged);
   // Each extra project is noted, named on the status bar and reloaded like the open one (#336).
   const extraWatchers = new Map<string, vscode.Disposable>();
   function trackExtras(): void {
-    // Which grammars are open decides the refusals shown, and whether they are named.
+    // Which grammars are open decides the refusals shown, whether they are named, and FWMD's writing systems.
     render();
+    grammarsChanged.fire();
     extraChanges.sync(
       extraProjects.map((p) => ({
         source: p.source,
@@ -972,6 +975,8 @@ export function activate(context: vscode.ExtensionContext): VernApi {
     },
     projectChosen: () => session.project !== undefined && session.index !== undefined,
     writingSystems: () => session.index?.ws() ?? [],
+    otherWritingSystems: () => extraProjects.map((p) => p.index.ws()),
+    onGrammarsChanged: grammarsChanged.event,
     onProjectChanged: projectChanged.event,
     restored: restoring,
     log: (line) => output.appendLine(line),

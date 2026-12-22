@@ -2,18 +2,28 @@ import type { WsInfo } from "@vern/fieldworks/types";
 import type { FwmdApi, WritingSystemMap, WritingSystemProvider } from "./fwmd-api.ts";
 
 /**
- * What the project's writing-system files declare, and nothing else: FWMD has its own defaults. Name and keyboard are
+ * What the projects' writing-system files declare, the chosen project's first and then each other grammar project's
+ * (#567): a tag a project before declares is left as that one has it. And nothing else: FWMD has its own defaults. Name and keyboard are
  * never sent. FieldWorks' LDML holds no language name, and its `sil:kbd` elements list keyboards known for the
  * language, not the one chosen for it (libpalaso keeps that choice outside the LDML).
  */
-export function writingSystemMap(list: readonly WsInfo[]): WritingSystemMap {
+export function writingSystemMap(
+  chosen: readonly WsInfo[],
+  others: readonly (readonly WsInfo[])[] = [],
+): WritingSystemMap {
   const map: WritingSystemMap = {};
-  for (const w of list) {
-    if (map[w.id] || (!w.fontFamily && !w.direction)) continue;
-    map[w.id] = {
-      ...(w.fontFamily && { font: w.fontFamily }),
-      ...(w.direction && { direction: w.direction }),
-    };
+  /** FWMD matches tags whatever their case. */
+  const declared = new Set<string>();
+  for (const list of [chosen, ...others]) {
+    for (const w of list) {
+      if (declared.has(w.id.toLowerCase()) || map[w.id] || (!w.fontFamily && !w.direction))
+        continue;
+      map[w.id] = {
+        ...(w.fontFamily && { font: w.fontFamily }),
+        ...(w.direction && { direction: w.direction }),
+      };
+    }
+    for (const w of list) declared.add(w.id.toLowerCase());
   }
   return map;
 }
@@ -24,6 +34,8 @@ export interface FwmdHost {
   markdownOpen(): boolean;
   projectChosen(): boolean;
   writingSystems(): readonly WsInfo[];
+  /** Those of each other open grammar project. */
+  otherWritingSystems?(): readonly (readonly WsInfo[])[];
   log(line: string): void;
   /** FWMD's API, once it is activated. */
   connected?(api: unknown): void;
@@ -33,7 +45,7 @@ export interface FwmdHost {
 
 const PREFIX = "FieldWorks Markdown does not get the project's writing systems:";
 
-/** Keeps FWMD supplied with the chosen project's writing systems; `update` whenever a `FwmdHost` answer changes. */
+/** Keeps FWMD supplied with the open projects' writing systems; `update` whenever a `FwmdHost` answer changes. */
 export class FwmdWritingSystems {
   private current: WritingSystemMap = {};
   private registration: { dispose(): void } | undefined;
@@ -59,7 +71,9 @@ export class FwmdWritingSystems {
   update(): Promise<void> {
     if (this.disposed) return Promise.resolve();
     const chosen = this.host.projectChosen();
-    const next = chosen ? writingSystemMap(this.host.writingSystems()) : {};
+    const next = chosen
+      ? writingSystemMap(this.host.writingSystems(), this.host.otherWritingSystems?.())
+      : {};
     if (this.registration && !this.host.extension()) {
       this.registration.dispose();
       this.registration = undefined;
