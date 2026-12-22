@@ -1,0 +1,69 @@
+# Work in two languages: add a second FieldWorks project
+
+For someone who writes in two languages and has a FieldWorks project for each. At the end Vern checks each language with its own project's grammar, and you have not edited any settings file. The pictures use two copies of the public Tamil sample; the second one also declares a made-up language, `qaa-x-two`, to stand for your second language.
+
+## Before you start
+
+- Choose your main project with **Vern: Pick FieldWorks Project**.
+- Open your folder. The added project is remembered in the folder's settings. With no folder open, it is remembered in your own settings.
+
+## 1. See that a language has no grammar
+
+Open a file in your second language. The status bar says **Spell: off: no grammar for ...**, and nothing in that language is checked. If the file also has text in your first language, it says **some text skipped** instead.
+
+![The status bar saying there is no grammar for the second language](img/add-project-no-grammar.light.png)
+
+## 2. Add the second project
+
+Click that status bar message, or run **Vern: Add Another FieldWorks Project**. You get the same list as **Vern: Pick FieldWorks Project**, without the projects that are already open. It can also browse for a project or open a backup.
+
+![The list of projects to add](img/add-project-list.light.png)
+
+Pick the project. Vern only reads it.
+
+**What you should see**
+
+- A message that the project was added.
+- Your second language is now checked. Your main project is still your main project.
+
+![The second language checked, with the misspelled word marked](img/add-project-checked.light.png)
+
+**If it does not work**
+
+- **Vern: cannot open grammar project ...**: Vern could not read the file. It is not kept in your list. Check the file in FieldWorks and add it again.
+- **... is already open**: that project is your main one, or you added it before.
+- No project chosen yet, or you ran **Close FieldWorks Project**: **Add** works like **Pick FieldWorks Project**. After a close, the projects you added before come back with the one you pick.
+- Both projects have the same language: your main project answers for it.
+
+In FieldWorks Markdown's pickers, the line **No open project has the language "..."** now adds a project too: press **Enter** on it, then click **▾** again.
+
+## 3. Remove a project you added
+
+Run **Vern: Remove a FieldWorks Project** and pick it. The command is offered only when you have added a project. Your main project is not in the list; to let that one go, use **Vern: Close FieldWorks Project**.
+
+![The list of added projects to remove](img/remove-project-list.light.png)
+
+**What you should see**
+
+- That language has no grammar again, and its marks go. The project's files are not changed.
+
+## In the dark theme
+
+![No grammar for the second language, dark](img/add-project-no-grammar.dark.png)
+![The list of projects to add, dark](img/add-project-list.dark.png)
+![The second language checked, dark](img/add-project-checked.dark.png)
+![The list of added projects, dark](img/remove-project-list.dark.png)
+
+## Who this is for
+
+### Writer
+
+Mwajuma can follow the status bar message to the list without knowing what a setting is. She may not find the command otherwise, because the project list she clicks has no **Add** row ([#611](https://github.com/johnml1135/vern/issues/611)).
+
+### Translator
+
+A back-translation in a second language is checked as soon as its project is added. The same missing row applies ([#611](https://github.com/johnml1135/vern/issues/611)). Refused word lists from two projects with one name are hard to tell apart ([#606](https://github.com/johnml1135/vern/issues/606)).
+
+### Linguist
+
+Ana can keep two grammars open without editing JSON. Vern does not say which languages the added project brought, or that her main project already covers one ([#612](https://github.com/johnml1135/vern/issues/612)). After an add or a remove, the Words view does not scan again by itself ([#613](https://github.com/johnml1135/vern/issues/613)), and it asks only one grammar about each word ([#536](https://github.com/johnml1135/vern/issues/536)).

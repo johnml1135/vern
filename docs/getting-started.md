@@ -22,6 +22,10 @@ Vern starts with VS Code, so open files are checked without opening the Vern sid
 
 The status bar then shows each loaded project and its state; click it to pick another. Up to `vern.engine.maxResident` (2) projects stay loaded; one idle for `vern.engine.idleMinutes` (10) is stopped.
 
+## Add a second project
+
+If you work in two languages, run `Vern: Add Another FieldWorks Project` and pick the second one; `Vern: Remove a FieldWorks Project` takes it out again. The steps are in [the walkthrough](walkthroughs/add-a-second-project.md). Vern keeps the added projects in `vern.grammarProjects`.
+
 ## Close a project
 
 When you are done with a project, run `Vern: Close FieldWorks Project` (it is in the Command Palette and at the end of the `Vern: Pick FieldWorks Project` list, only while a project is chosen). Vern then does what it did before you chose one: PanGloss stops, the status bar items, squiggles, underlines and hovers go, and the Words view shows its first-use text. It stays closed when you reload the window. Your files are not touched: the project, `.pangloss/`, word lists and grammar stay as they are.

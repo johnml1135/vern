@@ -16,6 +16,7 @@ A walkthrough is the page a person reads to learn one thing Vern does: the steps
 - [Read and write Markdown in your project's writing systems](fwmd-writing-systems.md)
 - [Check words in FieldWorks Markdown's Rich Text Editor](fwmd-rich-editor.md)
 - [Pick a gloss or a morpheme from your dictionary](fwmd-pickers.md)
+- [Work in two languages: add a second FieldWorks project](add-a-second-project.md)
 - [Keep the words you accepted in version 0.4.0](keep-your-words.md)
 
 ## How to write one

@@ -23,7 +23,7 @@ Click a morpheme or its gloss in an example, then the small **▾** beside it (*
 
 **If it does not work**
 
-- **No open project has the language "..."**: the line's language is not one of your project's. Correct the tag, or press **Enter** on that line to pick a different FieldWorks project that has the language, then click **▾** again. The project you pick replaces the chosen one; to keep both, list the other in `vern.grammarProjects` instead.
+- **No open project has the language "..."**: the line's language is not one of your project's. Correct the tag, or press **Enter** on that line to add the FieldWorks project that has the language ([add a second project](add-a-second-project.md)), then click **▾** again. The project you had stays.
 
 ![The message that no open project has the language, offering to pick a project](img/fwmd-pickers-no-language.light.png)
 
