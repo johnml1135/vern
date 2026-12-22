@@ -1467,6 +1467,9 @@ export class SpellController<D extends SpellDoc> {
       const lang = w.lang ?? "the session language";
       if (src === "grammar") return true;
       if (src === "off") return false;
+      // Unless an installed dictionary takes it, a word with no letter has nothing to note or to offer for.
+      const taken = src === "dictionary" && engines.get(w.project)?.dictionariesAvailable === true;
+      if (!taken && !/\p{L}/u.test(w.text)) return false;
       const capable = engines.get(w.project)?.dictionariesAvailable === true || flag;
       if (w.dictionary && !capable) {
         this.#sourceNote(

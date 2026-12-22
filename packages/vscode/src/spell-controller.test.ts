@@ -1044,6 +1044,27 @@ describe("SpellController words in a language with no grammar (owner 2026-12-09 
     expect(t.logs.filter((l) => l.includes("no spelling source"))).toHaveLength(1);
   });
 
+  it.each([true, false])(
+    "offers no dictionary and says nothing for a span that is only a number (dictionary support: %s)",
+    async (flag) => {
+      const offered: string[] = [];
+      const t = setup({
+        words: [word("1998", 0, "en", true), word("12", 5, "fr", true)],
+        ready: ["check"],
+        flag,
+        sourceOf: (_l, g) => noGrammar(g),
+        offer: (l) => {
+          offered.push(l);
+          return true;
+        },
+      });
+      await run(t);
+      expect(offered).toEqual([]);
+      expect(t.logs).toEqual([]);
+      expect(t.asked).toEqual([]);
+    },
+  );
+
   it("is dormant without dictionary support: nothing checked, nothing offered, one line per language", async () => {
     const offered: string[] = [];
     const t = setup({
