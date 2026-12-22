@@ -42,6 +42,7 @@ function setup(chosen: () => boolean, restored: PromiseLike<unknown>) {
     projectChosen: chosen,
     writingSystems: () => [],
     editors: { attach() {}, detach() {} } as never,
+    pickers: {} as never,
     onProjectChanged: (f) => {
       changed.push(f as () => void);
       return { dispose() {} };

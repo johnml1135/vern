@@ -923,6 +923,20 @@ export function activate(context: vscode.ExtensionContext): VernApi {
   const restoring: Promise<unknown> = lastPick ? session.open(lastPick) : Promise.resolve();
   registerFwmd(context, {
     editors,
+    pickers: {
+      grammars: async () => {
+        await syncExtras();
+        return (await currentCatalog()).flatMap(({ project: cached }) => {
+          const g = grammarOf(cached);
+          return g ? [{ project: cached, name: g.name, ws: g.index.ws() }] : [];
+        });
+      },
+      engine: (p) => engineFor(p),
+      costTable: async (engine, grammar) => {
+        const lang = defaultTagOf(grammar.project);
+        return lang ? spellKeyboard.costTable(engine, lang) : undefined;
+      },
+    },
     projectChosen: () => session.project !== undefined && session.index !== undefined,
     writingSystems: () => session.index?.ws() ?? [],
     onProjectChanged: projectChanged.event,

@@ -16,6 +16,34 @@ export interface WritingSystemProvider {
   onDidChange?(listener: () => void): { dispose(): void };
 }
 
+export type PickerKind = "link" | "morpheme" | "gloss" | "picture";
+
+export interface PickerRequest {
+  kind: PickerKind;
+  lang?: string;
+  word?: string;
+  morpheme?: string;
+  query?: string;
+  currentHref?: string;
+  currentGuid?: string;
+}
+
+export interface PickerResult {
+  text?: string;
+  gloss?: string;
+  pos?: string;
+  href?: string;
+  /** For `gloss` and `morpheme`: the sense's GUID, written to the `\\sn` tier; without one FWMD writes `*`. */
+  guid?: string;
+}
+
+export interface PickerApi {
+  registerPicker(
+    kind: PickerKind,
+    provider: (request: PickerRequest) => Promise<PickerResult | null>,
+  ): { dispose(): void };
+}
+
 export interface FwmdApi {
   readonly apiVersion: 1;
   registerWritingSystems(provider: WritingSystemProvider): { dispose(): void };
