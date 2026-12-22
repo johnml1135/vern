@@ -68,7 +68,14 @@ export function grammarFor(
 
 const rowItem = (row: LexiconSearchRow): PickerItem => ({
   label: row.form,
-  description: [row.gloss, row.category].filter(Boolean).join(" · "),
+  // The headword beside another of the entry's forms, as Find a Morpheme shows it.
+  description: [
+    row.citationForm && row.citationForm !== row.form ? `(${row.citationForm})` : "",
+    row.gloss,
+    row.category,
+  ]
+    .filter(Boolean)
+    .join(" · "),
   // VS Code would otherwise hide a row PanGloss matched by gloss, allomorph or a typo.
   alwaysShow: true,
   row,
@@ -83,20 +90,32 @@ function separated(morpheme: string): { before: string; form: string; after: str
   return { before, form, after };
 }
 
-function resultOf(row: LexiconSearchRow, before: string, after: string): PickerResult {
+/**
+ * A gloss pick (the gloss and word class cells) leaves the morpheme as written. FWMD writes `guid` to `\sn`, so a
+ * sense with no gloss gives none: the line's gloss would not be that sense's.
+ */
+function resultOf(
+  row: LexiconSearchRow,
+  kind: PickerRequest["kind"],
+  before: string,
+  after: string,
+): PickerResult {
   const keep = (v: string) => `${before}${v}${after}`;
   return {
-    text: keep(row.form),
+    ...(kind !== "gloss" && { text: keep(row.form) }),
     ...(row.gloss !== undefined && { gloss: keep(row.gloss) }),
     ...(row.category !== undefined && { pos: keep(row.category) }),
-    ...(row.senseGuid !== undefined && { guid: row.senseGuid }),
+    ...(row.gloss !== undefined && row.senseGuid !== undefined && { guid: row.senseGuid }),
   };
 }
 
-/** Shows the picker at once and resolves with the pick, or null when it is closed without one. */
+/**
+ * Shows the picker at once and resolves with the pick, or null when it is closed without one, or `gone` is aborted.
+ */
 export function pickFromLexicon(
   request: PickerRequest,
   host: PickerHost,
+  gone?: AbortSignal,
 ): Promise<PickerResult | null> {
   const qp = host.createQuickPick();
   const what = request.kind === "gloss" ? "gloss" : "morpheme";
@@ -177,38 +196,45 @@ export function pickFromLexicon(
   return new Promise((resolve) => {
     let picked: PickerResult | null = null;
     qp.onDidChangeValue((value) => void search?.(value).catch(failed));
+    const close = () => qp.hide();
     qp.onDidAccept(() => {
+      // The rows shown are for older text until the running search answers.
+      if (qp.busy) return;
       const item = qp.selectedItems[0] ?? qp.activeItems[0];
       if (item?.didYouMean !== undefined) {
         qp.value = item.didYouMean;
         void search?.(item.didYouMean).catch(failed);
       }
       if (!item?.row) return;
-      picked = resultOf(item.row, before, after);
+      picked = resultOf(item.row, request.kind, before, after);
       qp.hide();
     });
     qp.onDidHide(() => {
       closed = true;
       running?.abort();
+      gone?.removeEventListener("abort", close);
       qp.dispose();
       resolve(picked);
     });
     qp.busy = true;
     qp.items = [message("Looking for the grammar...")];
     qp.show();
+    gone?.addEventListener("abort", close, { once: true });
     void connect().catch(failed);
   });
 }
 
-/** Fills FieldWorks Markdown's gloss and morpheme pickers until disposed. */
+/** Fills FieldWorks Markdown's gloss and morpheme pickers until disposed, which closes an open one. */
 export function registerPickers(api: unknown, host: PickerHost): { dispose(): void } | undefined {
   const fwmd = api as Partial<PickerApi> | undefined;
   if (typeof fwmd?.registerPicker !== "function") return undefined;
+  const gone = new AbortController();
   const registered = (["gloss", "morpheme"] as const).map((kind) =>
-    fwmd.registerPicker?.(kind, (request) => pickFromLexicon(request, host)),
+    fwmd.registerPicker?.(kind, (request) => pickFromLexicon(request, host, gone.signal)),
   );
   return {
     dispose() {
+      gone.abort();
       for (const r of registered) r?.dispose();
     },
   };

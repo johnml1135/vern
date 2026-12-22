@@ -4,7 +4,7 @@ Releases are also listed, with generated notes, on the [GitHub releases page](ht
 
 ## Unreleased
 
-In FieldWorks Markdown's Rich Text Editor, **Pick gloss** and **Pick morpheme** now offer the entries of your project's dictionary, found by form or gloss as you type. The morpheme, gloss and word class are filled in, and the sense picked is recorded in the file ([#549](https://github.com/johnml1135/vern/issues/549)).
+In FieldWorks Markdown's Rich Text Editor, **Pick gloss** and **Pick morpheme** now offer the entries of your project's dictionary, found by form or gloss as you type. **Pick gloss** fills in the gloss and word class and leaves your morpheme as you wrote it; **Pick morpheme** writes the form too. The sense picked is recorded in the file ([#549](https://github.com/johnml1135/vern/issues/549)).
 
 A number that spell check marks is now said to have a "character" the language does not use, not a "letter". The Words view and word report headings say "characters" too.
 

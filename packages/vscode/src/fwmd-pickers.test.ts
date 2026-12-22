@@ -132,7 +132,18 @@ describe("FieldWorks Markdown pickers", () => {
     expect(qp.labels()).toEqual(["z", "a", "m", "The first 3 of 90: type more to narrow."]);
     expect(qp.items[0]?.description).toBe("z-gloss · v");
     expect(qp.title).toBe("Pick a gloss from tam");
+    // VS Code would otherwise hide or reorder rows PanGloss matched by gloss, allomorph or a typo.
+    expect(qp.items.every((i) => i.alwaysShow)).toBe(true);
+    expect((qp as { sortByLabel?: boolean }).sortByLabel).toBe(false);
     qp.accept(qp.items[1]);
+    await expect(result).resolves.toEqual({ gloss: "a-gloss", pos: "v", guid: "sense-a" });
+  });
+
+  it("gives a morpheme pick the row's form too", async () => {
+    const engine = await fake({ lexiconSearch: () => outcome([row("a")]) });
+    const { qp, result } = setup(ok(engine), {}, { kind: "morpheme", lang: "ta" });
+    await settle();
+    qp.accept(qp.items[0]);
     await expect(result).resolves.toEqual({
       text: "a",
       gloss: "a-gloss",
@@ -141,9 +152,19 @@ describe("FieldWorks Markdown pickers", () => {
     });
   });
 
+  it("shows the headword beside another of the entry's forms", async () => {
+    const engine = await fake({
+      lexiconSearch: () =>
+        outcome([row("sen", { citationForm: "sel" }), row("po", { citationForm: "po" })]),
+    });
+    const { qp } = setup(ok(engine));
+    await settle();
+    expect(qp.items.map((i) => i.description)).toEqual(["(sel) · sen-gloss · v", "po-gloss · v"]);
+  });
+
   it("searches without the line's morpheme separators and keeps them on the pick", async () => {
     const engine = await fake({ lexiconSearch: () => outcome([row("um")]) });
-    const { qp, result } = setup(ok(engine), {}, { morpheme: "=um-" });
+    const { qp, result } = setup(ok(engine), {}, { kind: "morpheme", morpheme: "=um-" });
     await settle();
     expect(engine.lexiconSearchCalls[0]?.query).toBe("um");
     qp.accept(qp.items[0]);
@@ -163,6 +184,16 @@ describe("FieldWorks Markdown pickers", () => {
     expect(qp.labels()).toEqual(['Nothing in tam matches "went".']);
   });
 
+  it("gives a morpheme pick no guid for a sense with no gloss", async () => {
+    const engine = await fake({
+      lexiconSearch: () => outcome([row("a", { gloss: undefined })]),
+    });
+    const { qp, result } = setup(ok(engine), {}, { kind: "morpheme", lang: "ta" });
+    await settle();
+    qp.accept(qp.items[0]);
+    await expect(result).resolves.toEqual({ text: "a", pos: "v" });
+  });
+
   it("gives no guid for a row without a sense", async () => {
     const engine = await fake({
       lexiconSearch: () => outcome([row("Ravi", { senseGuid: undefined, gloss: undefined })]),
@@ -170,7 +201,7 @@ describe("FieldWorks Markdown pickers", () => {
     const { qp, result } = setup(ok(engine));
     await settle();
     qp.accept(qp.items[0]);
-    await expect(result).resolves.toEqual({ text: "Ravi", pos: "v" });
+    await expect(result).resolves.toEqual({ pos: "v" });
   });
 
   it("preselects the current sense", async () => {
@@ -249,6 +280,44 @@ describe("FieldWorks Markdown pickers", () => {
     failed.qp.accept(failed.qp.items[0]);
     failed.qp.hide();
     await expect(failed.result).resolves.toBeNull();
+  });
+
+  it("ignores Enter until the rows for the newer text are there", async () => {
+    const answers: (() => void)[] = [];
+    const engine = await fake({});
+    engine.lexiconSearch = (q) =>
+      new Promise((r) => answers.push(() => r({ ok: true, value: outcome([row(q)]) })));
+    const { qp, result } = setup(ok(engine));
+    await settle();
+    answers[0]?.();
+    await settle();
+    qp.type("gon");
+    qp.accept(qp.items[0]);
+    answers[1]?.();
+    await settle();
+    expect(qp.labels()).toEqual(["gon"]);
+    qp.accept(qp.items[0]);
+    await expect(result).resolves.toMatchObject({ gloss: "gon-gloss" });
+  });
+
+  it("closes an open list when the pickers are taken back", async () => {
+    let provider: ((r: PickerRequest) => Promise<unknown>) | undefined;
+    const qp = quickPick();
+    const reg = registerPickers(
+      {
+        registerPicker: (_: string, p: typeof provider) => {
+          provider = p;
+          return { dispose() {} };
+        },
+      },
+      {
+        createQuickPick: () => qp as never,
+        projectChosen: () => false,
+      } as unknown as PickerHost,
+    );
+    const result = provider?.({ kind: "gloss" });
+    reg?.dispose();
+    await expect(result).resolves.toBeNull();
   });
 
   it("returns null when closed, even while loading", async () => {

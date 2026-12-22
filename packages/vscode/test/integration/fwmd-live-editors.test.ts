@@ -364,10 +364,13 @@ suite("vern follows FieldWorks Markdown's Rich Text Editor", () => {
       "the gloss in the Rich editor",
     );
     try {
-      // The pick button is drawn for the cell that has the caret.
-      await window.click(await window.element(".fwmd-flex-ge [data-fwmd-cell]"));
-      await until(() => window.shown(".fwmd-flex-picker-btn"), "the pick button");
-      await window.click(await window.element(".fwmd-flex-ge .fwmd-flex-picker-btn"));
+      /** The pick button of the first morpheme's cell, which is drawn once the cell has the caret. */
+      const openPicker = async (cell: string) => {
+        await window.click(await window.element(`${cell} [data-fwmd-cell]`));
+        await until(() => window.shown(`${cell} .fwmd-flex-picker-btn`), "the pick button");
+        await window.click(await window.element(`${cell} .fwmd-flex-picker-btn`));
+      };
+      await openPicker(".fwmd-flex-ge");
       const rows = () => window.labels("window", ".quick-input-widget .monaco-list-row");
       await until(
         async () => (await rows()).some((r) => r.startsWith("சென்go")),
@@ -397,12 +400,22 @@ suite("vern follows FieldWorks Markdown's Rich Text Editor", () => {
       assert.ok(rt, `${sense} is no sense of the project`);
       const gloss = rt.match(/<Gloss>\s*<AUni ws="en">([^<]*)</)?.[1];
       assert.ok(gloss, `the sense ${sense} has no English gloss`);
-      // The morphemes keep the separators that join them into one word.
+      // The morphemes keep the separators that join them into one word, and a gloss pick leaves them as written.
       assert.strictEqual(tier("ge")?.join(""), `${gloss}-PST-3SM`);
-      assert.strictEqual(tier("mb")?.join(""), "சென்-ற்-ஆன்");
+      assert.strictEqual(tier("mb")?.join(""), "செல்-ற்-ஆன்");
       assert.deepStrictEqual(tier("sn"), [sense, "*", "*"]);
       assert.deepStrictEqual(await window.warnings(), []);
       await takeScreenshot("fwmd-pickers-picked", { theme: "both", settleMs: 1000 });
+      // A morpheme pick writes the form too. Enter does nothing while the list is still being filled.
+      await openPicker(".fwmd-flex-mb");
+      await until(async () => {
+        await vscode.commands.executeCommand("workbench.action.acceptSelectedQuickOpenItem");
+        await sleep(500);
+        return tier("mb")?.[0] === "சென்-";
+      }, "the morpheme of the pick");
+      assert.strictEqual(tier("mb")?.join(""), "சென்-ற்-ஆன்");
+      assert.strictEqual(tier("ge")?.join(""), `${gloss}-PST-3SM`);
+      assert.deepStrictEqual(tier("sn"), [sense, "*", "*"]);
     } finally {
       window.close();
       await vscode.commands.executeCommand("workbench.action.files.revert");
