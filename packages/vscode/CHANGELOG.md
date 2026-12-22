@@ -4,6 +4,8 @@ Releases are also listed, with generated notes, on the [GitHub releases page](ht
 
 ## Unreleased
 
+- Spell check marks on words PanGloss could not finish (letters outside the grammar, or numbers with `no_letter = false`) now go away when a changed word list or text policy clears them, without editing the file.
+
 - Whether a word with no letter (`123`, `--`) is checked is now the text policy's call, not Vern's: `no_letter = false` in `.pangloss/text-policy.<language>.toml` has numbers spell checked like any other word ([#524](https://github.com/johnml1135/vern/issues/524)).
 
 - Vern now ships PanGloss v0.49.0: a token with no letter (`123`, `--`) is a non-word by PanGloss's default text policy, and a word PanGloss accepted before may now answer `ignored` if it has no letter ([PanGloss#1528](https://github.com/sillsdev/PanGloss/issues/1528)); screen marks answer faster and `.pgpack` files can carry training counts, which Vern does not use.

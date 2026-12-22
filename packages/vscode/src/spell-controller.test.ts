@@ -458,6 +458,27 @@ describe("SpellController lifecycle", () => {
     expect(t.c.findings(doc.key)).toEqual([]);
   });
 
+  it("a new inputsStamp rechecks a document whose only block was not memoized (an incomplete verdict)", async () => {
+    let stamp = "1".repeat(64);
+    let status: CheckVerdict["status"] = "incomplete";
+    const t = setup({
+      words: [word("123", 0)],
+      stamp: () => stamp,
+      verdict: () =>
+        status === "incomplete" ? { status, limits: ["invalid_shape"] } : { status: "ignored" },
+    });
+    t.c.schedule(doc, 0);
+    await vi.advanceTimersByTimeAsync(10);
+    expect(t.c.findings(doc.key).map((f) => f.word)).toEqual(["123"]);
+
+    // The text policy that had numbers checked is gone.
+    status = "ignored";
+    stamp = "2".repeat(64);
+    t.engine.fireStateChange();
+    await vi.advanceTimersByTimeAsync(10);
+    expect(t.c.findings(doc.key)).toEqual([]);
+  });
+
   it("nothing redraws a list by itself: redraw only draws the held findings again, with no check", async () => {
     const t = setup();
     t.c.schedule(doc, 0);

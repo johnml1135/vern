@@ -501,6 +501,15 @@ export class SpellController<D extends SpellDoc> {
         if (doc) affected.push(doc);
       }
     }
+    // An unfinished block (an `incomplete` word) is drawn but never memoized, so the marks on screen name the
+    // documents to recheck too.
+    for (const [docKey, snapshot] of this.#snapshots) {
+      const doc = this.#docs.get(docKey);
+      const stale = snapshot.blocks.some(
+        (b) => b?.stamps[project] !== undefined && b.stamps[project] !== nextStamp,
+      );
+      if (doc && stale && !affected.includes(doc)) affected.push(doc);
+    }
     for (const d of affected) {
       // Old marks stay on screen until new answers arrive.
       this.schedule(d, 0);
