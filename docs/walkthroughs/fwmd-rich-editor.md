@@ -2,7 +2,7 @@
 
 For someone who reads a `*.fw.md` file in FieldWorks Markdown's Rich Text Editor. At the end, Vern marks the words there, shows the analysis of the word at the cursor, and offers its fixes. The pictures use the public Tamil sample grammar and made-up words.
 
-> **Before you edit:** use FieldWorks Markdown 0.3.0 or later. The Rich Text Editor of 0.2.0 can lose content. In 0.3.0 a few edits in lists and tables still save something other than what you see ([Fieldworks-Markdown#67](https://github.com/johnml1135/Fieldworks-Markdown/issues/67)), so check the file after you change those. More is in [Read and write Markdown in your project's writing systems](fwmd-writing-systems.md#3-look-at-the-page).
+> **Before you edit:** use FieldWorks Markdown 0.3.0 or later. The Rich Text Editor of 0.2.0 can lose content. In 0.3.0 a few edits still save something other than what you see ([Fieldworks-Markdown#67](https://github.com/johnml1135/Fieldworks-Markdown/issues/67)), and some, such as dragging text, lose its language ([#79](https://github.com/johnml1135/Fieldworks-Markdown/issues/79)), so check the file after such edits. More is in [Read and write Markdown in your project's writing systems](fwmd-writing-systems.md#3-look-at-the-page).
 
 ## Before you start
 
