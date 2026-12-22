@@ -289,7 +289,7 @@ describe("FieldWorks Markdown pickers", () => {
     const { qp, result } = setup(ok(engine), { pickProject }, { lang: "fr" });
     await settle();
     expect(qp.items[0]?.label).toBe('No open project has the language "fr"');
-    expect(qp.items[0]?.detail).toContain("pick a FieldWorks project");
+    expect(qp.items[0]?.detail).toContain("pick a different FieldWorks project");
     expect(JSON.stringify(qp.items)).not.toContain("vern.");
     qp.accept(qp.items[0]);
     expect(pickProject).toHaveBeenCalledTimes(1);

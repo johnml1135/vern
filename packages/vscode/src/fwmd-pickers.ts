@@ -150,7 +150,7 @@ export function pickFromLexicon(
       qp.items = [
         {
           ...message(`No open project has the language "${request.lang}"`),
-          detail: "Press Enter to pick a FieldWorks project that has it",
+          detail: "Press Enter to pick a different FieldWorks project",
           pickProject: true,
         },
       ];

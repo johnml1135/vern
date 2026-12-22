@@ -8,11 +8,11 @@ In FieldWorks Markdown's Rich Text Editor, **Pick gloss** and **Pick morpheme** 
 
 A number that spell check marks is now said to have a "character" the language does not use, not a "letter". The Words view and word report headings say "characters" too.
 
-After a choice in **Vern: Text Policy**, the picker no longer stays busy while another grammar is still loading; that grammar gets the choice when it is up ([#601](https://github.com/johnml1135/vern/issues/601)).
+After a choice in **Vern: Text Policy**, the picker no longer stays busy while another grammar is still loading; that grammar gets the choice when it is up. If it then does not take a change, Vern puts the file back to before that change, undoing any made since ([#601](https://github.com/johnml1135/vern/issues/601)).
 
-In FieldWorks Markdown's Rich Text Editor, when no open project has a line's language, you can choose the message itself to pick a project that has it ([#604](https://github.com/johnml1135/vern/issues/604)).
+In FieldWorks Markdown's Rich Text Editor, when no open project has a line's language, you can choose the message itself to pick a different project ([#604](https://github.com/johnml1135/vern/issues/604)).
 
-FieldWorks Markdown now gets the fonts and writing directions of every project listed in `vern.grammarProjects`, not only the chosen one. When two declare the same language, the chosen project's is used ([#567](https://github.com/johnml1135/vern/issues/567)).
+When a project is chosen, FieldWorks Markdown now also gets the fonts and writing directions of the other projects listed in `vern.grammarProjects`. When two declare the same language, the chosen project's is used ([#567](https://github.com/johnml1135/vern/issues/567)).
 
 When PanGloss does not take a word list:
 
