@@ -60,6 +60,8 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
+      # A documents-only change skips this job, so it must pass without them (docs/testing.md).
+      - run: node scripts/ci-plan.mjs --remove-documents
       - uses: actions/setup-node@v7
         with:
           node-version-file: .nvmrc
@@ -90,6 +92,8 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
+      # A documents-only change skips this job, so it must pass without them (docs/testing.md).
+      - run: node scripts/ci-plan.mjs --remove-documents
       - uses: actions/setup-node@v7
         with:
           node-version-file: .nvmrc
@@ -108,6 +112,8 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
+      # A documents-only change skips this job, so it must pass without them (docs/testing.md).
+      - run: node scripts/ci-plan.mjs --remove-documents
       - uses: actions/setup-node@v7
         with:
           node-version-file: .nvmrc
@@ -151,6 +157,8 @@ jobs:
         # FieldWorks Markdown's install scripts run later in this job (scripts/fetch-fwmd.mjs): leave no token for them.
         with:
           persist-credentials: false
+      # A documents-only change skips this job, so it must pass without them (docs/testing.md).
+      - run: node scripts/ci-plan.mjs --remove-documents
       - uses: actions/setup-node@v7
         id: node
         with:
@@ -189,6 +197,7 @@ jobs:
         if: always()
         with:
           name: screens-${{ matrix.part }}
+          overwrite: true
           path: test-results/screens
           if-no-files-found: warn
 
@@ -198,13 +207,28 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      # One `screens` artifact per run, as before the split.
-      - uses: actions/upload-artifact/merge@v7
+      # One `screens` artifact per run, as before the split. The parts' artifacts are kept and overwritten by a rerun,
+      # so a later attempt merges the newest of each; overwriting needs no permission the job does not have.
+      - id: pictures
         continue-on-error: true
+        uses: actions/download-artifact@v8
+        with:
+          pattern: screens-*
+          merge-multiple: true
+          path: screens
+      - id: screens
+        if: steps.pictures.outcome == 'success'
+        continue-on-error: true
+        uses: actions/upload-artifact@v7
         with:
           name: screens
-          pattern: screens-*
-          delete-merged: true
+          path: screens
+          overwrite: true
+          if-no-files-found: error
+      - name: say when `screens` was not made by this attempt
+        if: steps.screens.outcome != 'success'
+        run: |
+          echo '**This attempt did not make the `screens` artifact.** One from an earlier attempt, if any, is stale.' >> "$GITHUB_STEP_SUMMARY"
       - name: both parts passed
         env:
           RESULT: ${{ needs.integration-part.result }}
@@ -224,6 +248,8 @@ jobs:
       options: --ipc=host
     steps:
       - uses: actions/checkout@v7
+      # A documents-only change skips this job, so it must pass without them (docs/testing.md).
+      - run: node scripts/ci-plan.mjs --remove-documents
       - uses: actions/setup-node@v7
         with:
           node-version-file: .nvmrc
@@ -254,6 +280,8 @@ jobs:
       WITNESS_DIR: edge-cases/adhoc-prohibition-affix-environment-copies/fieldworks
     steps:
       - uses: actions/checkout@v7
+      # A documents-only change skips this job, so it must pass without them (docs/testing.md).
+      - run: node scripts/ci-plan.mjs --remove-documents
       - uses: actions/setup-node@v7
         with:
           node-version-file: .nvmrc

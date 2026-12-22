@@ -2,7 +2,10 @@
 // already passed it; docs/testing.md says how to read the result. Any doubt runs everything: an API error, an answer
 // that does not look as expected, an unknown event, or a failure of this script (the jobs then see no `mode`).
 // Node only: it runs before `npm ci`. Branch names and other text from the event never reach a shell.
-import { appendFileSync, existsSync, readFileSync, realpathSync } from "node:fs";
+// `--remove-documents` is the first step of every job a documents-only change skips: see removeDocuments.
+import { execFileSync } from "node:child_process";
+import { appendFileSync, existsSync, readFileSync, realpathSync, rmSync } from "node:fs";
+import { dirname, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
 /** The job ids of ci.yml that a run may skip. */
@@ -21,11 +24,14 @@ const MAX_CANDIDATES = 10;
 
 /**
  * Pictures and documents that no job but `check` reads. Everything under packages/ and apps/ can be in the vsix or be
- * a test's fixture (vsce rejects a bad README), and the build copies THIRD-PARTY-NOTICES.md into the vsix.
+ * a test's fixture (vsce rejects a bad README), the build copies THIRD-PARTY-NOTICES.md into the vsix, and the
+ * integration suite types in the note of the FieldWorks Markdown walkthrough (fwmd-writing-systems.test.ts).
  */
 export const isDocument = (path) =>
   /\.(md|png|svg)$/.test(path) &&
-  !/^(packages|apps|\.github)\/|^THIRD-PARTY-NOTICES\.md$/.test(path);
+  !/^(packages|apps|\.github)\/|^THIRD-PARTY-NOTICES\.md$|^docs\/walkthroughs\/fwmd-writing-systems\.md$/.test(
+    path,
+  );
 
 /** A push to main that touches one of these runs everything: it changes what the jobs run with. */
 export const runsEverything = (path) =>
@@ -185,8 +191,38 @@ export function summary({ mode, reason, proofs }) {
   return `${lines.join("\n")}\n`;
 }
 
+/**
+ * Deletes the tracked documents from the checkout at `root`, so that a job which reads one fails in the very run that
+ * would later prove a documents-only change. Only on a GitHub runner: elsewhere it throws and deletes nothing.
+ * Returns the paths deleted.
+ */
+export function removeDocuments(root, env) {
+  if (env.CI !== "true" || env.GITHUB_ACTIONS !== "true")
+    throw new Error("--remove-documents deletes files from the checkout: it runs only in CI");
+  const top = realpathSync(root);
+  // safe.directory: in a container job the checkout belongs to another user than the one the step runs as.
+  const args = ["-c", `safe.directory=${top}`, "-C", top, "ls-files", "-z"];
+  const tracked = execFileSync("git", args, { encoding: "utf8", maxBuffer: 1 << 26 });
+  const documents = tracked.split("\0").filter((path) => path && isDocument(path));
+  for (const path of documents) {
+    const file = resolve(top, path);
+    if (!existsSync(dirname(file))) continue;
+    // A folder that is a link must not lead the deletion out of the checkout.
+    if (!`${realpathSync(dirname(file))}${sep}`.startsWith(`${top}${sep}`))
+      throw new Error(`${path} is not inside the checkout`);
+    // Not recursive: a link is removed, never what it points at.
+    rmSync(file, { force: true });
+  }
+  return documents;
+}
+
 async function main() {
   const { env } = process;
+  if (process.argv[2] === "--remove-documents") {
+    const removed = removeDocuments(join(dirname(fileURLToPath(import.meta.url)), ".."), env);
+    console.log(`removed ${removed.length} documents from the checkout:\n${removed.join("\n")}`);
+    return;
+  }
   const api = async (path) => {
     const response = await fetch(`${env.GITHUB_API_URL}/${path}`, {
       headers: {

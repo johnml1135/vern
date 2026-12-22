@@ -2062,6 +2062,15 @@ suite("vern integration on the tam sample", () => {
     const editor = await vscode.window.showTextDocument(doc);
     await until(() => api.spellStatusText() === "$(check) Spell: on", "Spell: on", 120_000);
     await until(() => api.spellFindings(doc.uri).length > 0, "the slow word to be marked", 60_000);
+    // The new file makes the Words view and the Root finder read again: the pictures wait for both to finish.
+    await until(
+      () =>
+        api.wordsView().languages.some((l) => api.wordPlaces(l.project, slow).length > 0) &&
+        api.wordsScans().settled &&
+        !["scanning", "running"].includes(api.rootFinder.state().status),
+      "the Words view and the Root finder to finish reading the slow word",
+      180_000,
+    );
     const at = new vscode.Position(0, 2);
     editor.selection = new vscode.Selection(at, at);
     const range = doc.getWordRangeAtPosition(at) ?? new vscode.Range(at, at);

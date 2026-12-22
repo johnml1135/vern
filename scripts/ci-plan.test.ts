@@ -1,6 +1,25 @@
-import { readFileSync } from "node:fs";
-import { describe, expect, it } from "vitest";
-import { EXACT_STEP, isDocument, JOBS, plan, runsEverything, summary } from "./ci-plan.mjs";
+import { execFileSync } from "node:child_process";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { afterEach, describe, expect, it } from "vitest";
+import {
+  EXACT_STEP,
+  isDocument,
+  JOBS,
+  plan,
+  removeDocuments,
+  runsEverything,
+  summary,
+} from "./ci-plan.mjs";
 import recorded from "./fixtures/ci-plan.recorded.json" with { type: "json" };
 
 const REPO = "johnml1135/vern";
@@ -83,6 +102,8 @@ describe("which paths count", () => {
       "apps/web/public/a.svg",
       ".github/pull_request_template.md",
       "THIRD-PARTY-NOTICES.md",
+      // fwmd-writing-systems.test.ts types in its note.
+      "docs/walkthroughs/fwmd-writing-systems.md",
     ])
       expect(isDocument(p), p).toBe(false);
   });
@@ -234,6 +255,60 @@ describe("in doubt", () => {
   });
 });
 
+describe("--remove-documents", () => {
+  const made: string[] = [];
+  afterEach(() => {
+    for (const dir of made.splice(0)) rmSync(dir, { recursive: true, force: true });
+  });
+
+  /** A repository with these files tracked. */
+  function checkout(files: string[]) {
+    const dir = mkdtempSync(join(tmpdir(), "vern-ci-plan-"));
+    made.push(dir);
+    for (const f of files) {
+      mkdirSync(join(dir, dirname(f)), { recursive: true });
+      writeFileSync(join(dir, f), "x");
+    }
+    execFileSync("git", ["-C", dir, "init", "-q"]);
+    execFileSync("git", ["-C", dir, "add", "-A"]);
+    return dir;
+  }
+
+  const runner = { CI: "true", GITHUB_ACTIONS: "true" };
+  const documents = ["README.md", "docs/a b.md", "docs/images/a.png"];
+  const others = [
+    "a.mjs",
+    "packages/vscode/README.md",
+    "docs/walkthroughs/fwmd-writing-systems.md",
+  ];
+
+  it("deletes the tracked documents and nothing else", () => {
+    const dir = checkout([...documents, ...others]);
+    writeFileSync(join(dir, "untracked.md"), "x");
+    expect(removeDocuments(dir, runner).sort()).toEqual([...documents].sort());
+    for (const f of documents) expect(existsSync(join(dir, f)), f).toBe(false);
+    for (const f of [...others, "untracked.md"]) expect(existsSync(join(dir, f)), f).toBe(true);
+  });
+
+  it.each([{}, { CI: "true" }, { GITHUB_ACTIONS: "true" }])(
+    "deletes nothing off a CI runner: %j",
+    (env) => {
+      const dir = checkout(documents);
+      expect(() => removeDocuments(dir, env)).toThrow("only in CI");
+      for (const f of documents) expect(existsSync(join(dir, f)), f).toBe(true);
+    },
+  );
+
+  it("does not follow a folder that became a link out of the checkout", () => {
+    const dir = checkout(["docs/a.md"]);
+    const outside = checkout(["a.md"]);
+    rmSync(join(dir, "docs"), { recursive: true });
+    symlinkSync(outside, join(dir, "docs"), "junction");
+    expect(() => removeDocuments(dir, runner)).toThrow("not inside the checkout");
+    expect(existsSync(join(outside, "a.md"))).toBe(true);
+  });
+});
+
 describe("ci.yml", () => {
   const workflow = readFileSync(new URL("../.github/workflows/ci.yml", import.meta.url), "utf8");
   const jobs = new Map(
@@ -250,6 +325,23 @@ describe("ci.yml", () => {
     for (const [name, block] of jobs)
       if (name !== "plan")
         expect(block, name).toMatch(name === "startup" ? /needs: package\n/ : /needs: .*plan/);
+  });
+
+  it("removes the documents first in every job a documents-only change skips", () => {
+    // The `integration` job has no checkout: its parts do the work.
+    const skipped = [
+      ...JOBS.filter((j) => j !== "check" && j !== "integration"),
+      "integration-part",
+    ];
+    for (const name of skipped) {
+      const steps =
+        jobs
+          .get(name)
+          ?.split("\n    steps:\n")[1]
+          ?.split(/^ {6}- /m) ?? [];
+      expect(steps[1], name).toMatch(/^uses: actions\/checkout@/);
+      expect(steps[2], name).toContain("run: node scripts/ci-plan.mjs --remove-documents\n");
+    }
   });
 
   it("marks an exact run with the step later runs look for", () => {
