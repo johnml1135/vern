@@ -23,7 +23,12 @@ Click a morpheme or its gloss in an example, then the small **▾** beside it (*
 
 **If it does not work**
 
-- **No open project has the language "..."**: the line's language is not one of your project's. Correct the tag, or add the other project to the `vern.grammarProjects` setting.
+- **No open project has the language "..."**: the line's language is not one of your project's. Correct the tag, or press **Enter** on that line to pick a FieldWorks project that has the language, then click **▾** again.
+
+![The message that no open project has the language, offering to pick a project](img/fwmd-pickers-no-language.light.png)
+
+![The same, dark](img/fwmd-pickers-no-language.dark.png)
+
 - **No FieldWorks project is chosen**: the project was closed. Pick it again.
 - **The grammar could not be loaded** or **The dictionary could not be searched**: the line says why.
 - You waited more than two minutes before choosing: FieldWorks Markdown no longer takes the answer. Click **▾** again.
@@ -70,7 +75,8 @@ Ana glosses examples from a project with 3,000 to 30,000 entries. She can reach 
 - The sense already recorded is not highlighted: FieldWorks Markdown does not say which it is.
 - After two minutes FieldWorks Markdown drops the pick without saying so.
 - There is no picker for a link to a dictionary entry.
+- From the message about a language she can pick another project, which replaces the chosen one; keeping both still takes the `vern.grammarProjects` setting.
 
 ### Writer
 
-Mwajuma does not write glosses, so these lists are rarely in her way, and nothing changes in her text unless she picks. Gaps for her: before a project is chosen the **▾** button does nothing and says nothing, and the message about a language names a setting.
+Mwajuma does not write glosses, so these lists are rarely in her way, and nothing changes in her text unless she picks. Gaps for her: before a project is chosen the **▾** button does nothing and says nothing, and picking a project from the message about a language makes it the chosen project, which a Writer may not expect.
