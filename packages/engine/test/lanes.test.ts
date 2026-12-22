@@ -85,6 +85,7 @@ async function batchesAhead(lane: "background" | "interactive") {
   const running = scan(e, lane, undefined, () => batches++);
   await new Promise((r) => setTimeout(r, 2 * BATCH_MS + 20));
   const before = batches;
+  expect(before).toBeLessThan(20);
   const r = await e.suggest("x");
   const ahead = batches - before;
   expect(r.ok).toBe(true);
