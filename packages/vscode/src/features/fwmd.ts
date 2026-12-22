@@ -20,7 +20,7 @@ export function register(
     /** A grammar project was added or removed. */
     onGrammarsChanged: vscode.Event<void>;
     editors: Editors;
-    pickers: Omit<PickerHost, "createQuickPick" | "projectChosen" | "pickProject">;
+    pickers: Omit<PickerHost, "createQuickPick" | "projectChosen" | "addProject">;
     onProjectChanged: vscode.Event<void>;
     /** The last project being opened again at start-up, which fires no project change. */
     restored: PromiseLike<unknown>;
@@ -36,7 +36,7 @@ export function register(
     ...deps.pickers,
     projectChosen: deps.projectChosen,
     createQuickPick: () => vscode.window.createQuickPick<PickerItem>(),
-    pickProject: () => void vscode.commands.executeCommand("vern.pickProject"),
+    addProject: () => void vscode.commands.executeCommand("vern.addProject"),
   };
   const link = new FwmdWritingSystems({
     extension: () => vscode.extensions.getExtension(FWMD_EXTENSION),

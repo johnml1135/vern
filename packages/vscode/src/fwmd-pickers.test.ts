@@ -110,7 +110,7 @@ function setup(
     grammars: async () => [tam],
     engine: async () => engine,
     costTable: async () => undefined,
-    pickProject: () => {},
+    addProject: () => {},
     ...more,
   };
   const result = pickFromLexicon(
@@ -283,16 +283,16 @@ describe("FieldWorks Markdown pickers", () => {
     await expect(failed.result).resolves.toBeNull();
   });
 
-  it("offers to pick a project when none has the line's language (#604)", async () => {
-    const pickProject = vi.fn();
+  it("offers to add a project when none has the line's language (#604, #607)", async () => {
+    const addProject = vi.fn();
     const engine = await fake({});
-    const { qp, result } = setup(ok(engine), { pickProject }, { lang: "fr" });
+    const { qp, result } = setup(ok(engine), { addProject }, { lang: "fr" });
     await settle();
     expect(qp.items[0]?.label).toBe('No open project has the language "fr"');
-    expect(qp.items[0]?.detail).toContain("pick a different FieldWorks project");
+    expect(qp.items[0]?.detail).toContain("add another FieldWorks project");
     expect(JSON.stringify(qp.items)).not.toContain("vern.");
     qp.accept(qp.items[0]);
-    expect(pickProject).toHaveBeenCalledTimes(1);
+    expect(addProject).toHaveBeenCalledTimes(1);
     await expect(result).resolves.toBeNull();
   });
 

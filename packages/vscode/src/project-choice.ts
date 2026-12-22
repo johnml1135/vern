@@ -80,6 +80,8 @@ export interface ChoiceInput {
   /** Vern's own folder of unpacked backups (`<storage>/backups`); its rows are marked "from backup" (#307). */
   backups: string;
   current: string | undefined;
+  /** Project files left out of the list: the ones already open, when another is added (#607). */
+  exclude?: readonly string[];
   remember(folder: string): void | PromiseLike<void>;
   /** Unpacks a backup into `backups` (the host shows progress and a Cancel button). */
   openBackup(file: string): Promise<BackupResult>;
@@ -118,7 +120,11 @@ async function chosen(
   input: ChoiceInput,
   projects: readonly ProjectEntry[],
 ): Promise<string | undefined> {
-  const picked = await input.ui.pick(projects, input.current);
+  const out = new Set((input.exclude ?? []).map((p) => resolve(p)));
+  const picked = await input.ui.pick(
+    projects.filter((p) => !out.has(resolve(p.path))),
+    input.current,
+  );
   if (picked === BROWSE) return browse(input);
   if (picked === BACKUP) return backup(input);
   return picked?.path;

@@ -29,6 +29,7 @@ import type {
   SelectionState,
 } from "@vern/ui/host";
 import * as vscode from "vscode";
+import { AddedProjects, addedProjects, type ProjectListSetting } from "./added-projects.ts";
 import type { StemStoreDeps } from "./added-stems.ts";
 import {
   anyInside,
@@ -319,6 +320,32 @@ export function activate(context: vscode.ExtensionContext): VernApi {
       ? []
       : (vscode.workspace.getConfiguration("vern").get<string[]>("grammarProjects") ?? []);
   const isChosen = () => projectChosen(project(), listedProjects(), closed());
+  const grammarSetting: ProjectListSetting = {
+    inspect: () => {
+      const all = vscode.workspace.getConfiguration("vern").inspect<string[]>("grammarProjects");
+      return { global: all?.globalValue, workspace: all?.workspaceValue };
+    },
+    hasWorkspace: () =>
+      vscode.workspace.workspaceFile !== undefined ||
+      (vscode.workspace.workspaceFolders?.length ?? 0) > 0,
+    write: (scope, value) =>
+      vscode.workspace
+        .getConfiguration("vern")
+        .update(
+          "grammarProjects",
+          value,
+          scope === "workspace"
+            ? vscode.ConfigurationTarget.Workspace
+            : vscode.ConfigurationTarget.Global,
+        ),
+  };
+  const added = new AddedProjects(grammarSetting);
+  /** The added projects the setting names, closed workspace or not: what "Remove" lists. */
+  const addedNow = () =>
+    addedProjects(
+      vscode.workspace.getConfiguration("vern").get<string[]>("grammarProjects") ?? [],
+      project(),
+    );
   const cachedPath = () => session.project?.cachedPath;
   const engineState = (): EngineState => {
     const cached = cachedPath();
@@ -466,15 +493,21 @@ export function activate(context: vscode.ExtensionContext): VernApi {
       const handle = await openProject(source, { cacheDir: context.globalStorageUri.fsPath });
       const index = await ProjectIndex.build(handle.cachedPath, indexOptions);
       reportLoadProblems(basename(source), [...handle.problems, ...index.problems()], problemSink);
+      if (added.opened(source))
+        void vscode.window.showInformationMessage(
+          `Vern: added ${basename(source, ".fwdata")}. Vern now uses it too, for its own languages.`,
+        );
       return { handle, index };
     },
     reindex: (cached) => ProjectIndex.build(cached, indexOptions),
     onReplaced: clearAnswersOf,
     onRemoved: (cached) => void engineSession.release(cached),
-    onError: (source, e) =>
+    onError: (source, e) => {
       void vscode.window.showErrorMessage(
         `Vern: cannot open grammar project "${source}": ${String(e)}`,
-      ),
+      );
+      void added.failed(source);
+    },
   });
 
   /** A project's engine (the open project's when none is named). */
@@ -718,6 +751,8 @@ export function activate(context: vscode.ExtensionContext): VernApi {
         return pick;
       },
     ),
+    vscode.commands.registerCommand("vern.addProject", addProject),
+    vscode.commands.registerCommand("vern.removeProject", removeProject),
     vscode.commands.registerCommand("vern.closeProject", closeProject),
     vscode.commands.registerCommand("vern.reloadProject", async () => {
       await syncExtras();
@@ -1030,6 +1065,11 @@ export function activate(context: vscode.ExtensionContext): VernApi {
     const wasRunning = scoped.running;
     scoped.update(isChosen());
     void vscode.commands.executeCommand("setContext", "vern.projectChosen", isChosen());
+    void vscode.commands.executeCommand(
+      "setContext",
+      "vern.hasAddedProjects",
+      addedNow().length > 0,
+    );
     if (scoped.running && !wasRunning) {
       sweepBackups();
       void noticeOldWordLists({
@@ -1065,7 +1105,7 @@ export function activate(context: vscode.ExtensionContext): VernApi {
         if (closed() && listed.some((p) => p.trim() !== ""))
           void vscode.window
             .showInformationMessage(
-              "Vern: the project is closed, so the projects listed in vern.grammarProjects are not used. Pick a project to use them.",
+              "Vern: the project is closed, so your added FieldWorks projects are not used. Pick a project to use them.",
               "Pick Project",
             )
             .then((pick) =>
@@ -1124,6 +1164,51 @@ export function activate(context: vscode.ExtensionContext): VernApi {
   /** "Close project": true when a project was closed, false when none was chosen. */
   async function closeProject(): Promise<boolean> {
     return lifecycle.close();
+  }
+
+  /**
+   * "Vern: Add Another FieldWorks Project" (#607): the list of Pick FieldWorks Project without the open ones. Only the
+   * setting is written; the settings listener opens the project. With no project chosen (a closed workspace too) it is
+   * Pick FieldWorks Project. `{ path }` skips the list, for tests.
+   */
+  async function addProject(arg?: { path?: string }): Promise<string | undefined> {
+    if (!isChosen())
+      return vscode.commands.executeCommand<string | undefined>("vern.pickProject", arg);
+    const chosen = project();
+    const path =
+      arg?.path ??
+      (await chooseProject({
+        ...(await projectChoiceInput(addProjectUi)),
+        exclude: [...(chosen ? [chosen] : []), ...listedProjects()],
+      }));
+    if (!path) return undefined;
+    if ((await added.add(path, chosen)) === "added") return path;
+    void vscode.window.showInformationMessage(
+      `Vern: ${basename(path, ".fwdata")} is already open.`,
+    );
+    return undefined;
+  }
+
+  /** "Vern: Remove a FieldWorks Project": takes an added project out of the setting. `{ path }` skips the list. */
+  async function removeProject(arg?: { path?: string }): Promise<string | undefined> {
+    const listed = addedNow();
+    if (listed.length === 0) {
+      void vscode.window.showInformationMessage(
+        "Vern: there is no added FieldWorks project to remove.",
+      );
+      return undefined;
+    }
+    const path =
+      arg?.path ??
+      (
+        await vscode.window.showQuickPick(
+          listed.map((p) => ({ label: basename(p, ".fwdata"), detail: p, path: p })),
+          { placeHolder: "Remove a FieldWorks project from Vern (its files are not changed)" },
+        )
+      )?.path;
+    if (!path) return undefined;
+    await added.remove(path);
+    return path;
   }
 
   /** `project/` folders of downloaded samples: extension storage plus any folder a download was sent to (#296). */
@@ -1327,6 +1412,17 @@ export function activate(context: vscode.ExtensionContext): VernApi {
             "Open a FieldWorks backup (.fwbackup; Vern unpacks a copy, the backup is not changed)",
         })
       )?.[0]?.fsPath,
+  };
+
+  /** The same rows as Pick, without "Close": another project is added beside the chosen one. */
+  const addProjectUi: ChoiceUi = {
+    ...quickPickUi,
+    pick: async (projects, cur) =>
+      (
+        await vscode.window.showQuickPick(pickerRows(projects, cur), {
+          placeHolder: "Add another FieldWorks project (read only)",
+        })
+      )?.value,
   };
 
   const roots = registerRoots(context, {

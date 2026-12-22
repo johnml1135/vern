@@ -89,6 +89,14 @@
         "title": "Vern: Pick FieldWorks Project"
       },
       {
+        "command": "vern.addProject",
+        "title": "Vern: Add Another FieldWorks Project"
+      },
+      {
+        "command": "vern.removeProject",
+        "title": "Vern: Remove a FieldWorks Project"
+      },
+      {
         "command": "vern.closeProject",
         "title": "Vern: Close FieldWorks Project"
       },
@@ -703,6 +711,10 @@
         {
           "command": "vern.closeProject",
           "when": "vern.projectChosen"
+        },
+        {
+          "command": "vern.removeProject",
+          "when": "vern.hasAddedProjects"
         },
         {
           "command": "vern.spell.ignoreWord",

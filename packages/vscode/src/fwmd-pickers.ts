@@ -22,15 +22,15 @@ export interface PickerItem extends vscode.QuickPickItem {
   row?: LexiconSearchRow;
   /** Picking this line searches for the term. */
   didYouMean?: string;
-  /** Picking this line runs Pick FieldWorks Project. */
-  pickProject?: true;
+  /** Picking this line runs Add Another FieldWorks Project. */
+  addProject?: true;
 }
 
 export interface PickerHost {
   createQuickPick(): vscode.QuickPick<PickerItem>;
   projectChosen(): boolean;
-  /** Vern's "Pick FieldWorks Project". */
-  pickProject(): void;
+  /** Vern's "Add Another FieldWorks Project". */
+  addProject(): void;
   /** The open projects, the chosen one first. */
   grammars(): Promise<readonly PickerGrammar[]>;
   engine(project: string): Promise<Result<PanGlossEngine>>;
@@ -150,8 +150,8 @@ export function pickFromLexicon(
       qp.items = [
         {
           ...message(`No open project has the language "${request.lang}"`),
-          detail: "Press Enter to pick a different FieldWorks project",
-          pickProject: true,
+          detail: "Press Enter to add another FieldWorks project that has it",
+          addProject: true,
         },
       ];
       qp.busy = false;
@@ -212,9 +212,9 @@ export function pickFromLexicon(
       // The rows shown are for older text until the running search answers.
       if (qp.busy) return;
       const item = qp.selectedItems[0] ?? qp.activeItems[0];
-      if (item?.pickProject) {
+      if (item?.addProject) {
         qp.hide();
-        host.pickProject();
+        host.addProject();
         return;
       }
       if (item?.didYouMean !== undefined) {

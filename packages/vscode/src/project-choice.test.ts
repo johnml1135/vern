@@ -338,3 +338,16 @@ describe("choosing a project (#226)", () => {
     });
   });
 });
+
+describe("the list for adding another project (#607)", () => {
+  it("is the same list without the projects already open, however their paths are spelled", async () => {
+    const dir = tmp();
+    touch(join(dir, "a", "a.fwdata"));
+    touch(join(dir, "b", "b.fwdata"));
+    const h = harness();
+    await chooseProject(
+      input(h, { configured: dir, exclude: [join(dir, "b", "..", "a", "a.fwdata")] }),
+    );
+    expect(h.listed[0]?.map((p) => p.name)).toEqual(["b"]);
+  });
+});

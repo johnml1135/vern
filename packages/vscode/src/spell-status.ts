@@ -179,8 +179,8 @@ export function spellStatusView(r: SpellStatusReason): SpellStatusView {
     case "no-grammar":
       return {
         text: `$(circle-slash) Spell: off: no grammar for ${list(r.languages)}`,
-        tooltip: `The open projects have no grammar for ${list(r.languages)}. Add a project that has one (click to open vern.grammarProjects), or the words stay unchecked.`,
-        action: { kind: "setting", id: "vern.grammarProjects" },
+        tooltip: `The open projects have no grammar for ${list(r.languages)}. Click to add a FieldWorks project that has one, or the words stay unchecked.`,
+        action: { kind: "command", id: "vern.addProject" },
       };
     case "engine":
       return {

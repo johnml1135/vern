@@ -105,6 +105,23 @@ describe("the Vern sidebar contribution (#135)", () => {
   });
 });
 
+describe("adding and removing a FieldWorks project (#607)", () => {
+  it("has both commands, and offers Remove only while there is something to remove", () => {
+    expect(c.commands).toContainEqual({
+      command: "vern.addProject",
+      title: "Vern: Add Another FieldWorks Project",
+    });
+    expect(c.commands).toContainEqual({
+      command: "vern.removeProject",
+      title: "Vern: Remove a FieldWorks Project",
+    });
+    expect(c.menus.commandPalette).toContainEqual({
+      command: "vern.removeProject",
+      when: "vern.hasAddedProjects",
+    });
+  });
+});
+
 describe("Vern: Open Refused File (#602)", () => {
   it("is in the Command Palette only while a file is refused", () => {
     expect(c.commands).toContainEqual({

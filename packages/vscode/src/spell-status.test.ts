@@ -200,7 +200,8 @@ describe("the per-document spell status item (#225)", () => {
     expect(o).toBe("no-words");
     const none = textOf(facts({ outcome: o, unrouted: { languages: ["ta"] } }));
     expect(none?.text).toBe("$(circle-slash) Spell: off: no grammar for Tamil");
-    expect(none?.action).toEqual({ kind: "setting", id: "vern.grammarProjects" });
+    expect(none?.action).toEqual({ kind: "command", id: "vern.addProject" });
+    expect(none?.tooltip).not.toContain("vern.");
     const noLang = textOf(facts({ outcome: o, unrouted: { languages: [] } }));
     expect(noLang?.text).toContain("Spell: off: no language set");
   });
