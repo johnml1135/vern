@@ -1,4 +1,4 @@
-import { join } from "node:path";
+import { basename, join } from "node:path";
 
 /** The part of a `vscode.Memento` the notices use. */
 export interface Memento {
@@ -22,18 +22,25 @@ export async function noticeOldWordLists(opts: {
   /** The file names in a directory; none when it is missing. */
   list(dir: string): readonly string[];
   show(message: string): void;
+  log(line: string): void;
 }): Promise<string[]> {
   const told = new Set(opts.memento.get<string[]>(TXT_KEY) ?? []);
   const now: string[] = [];
   for (const root of opts.roots) {
     if (told.has(root)) continue;
     const dir = join(root, ".pangloss");
-    const old = opts.list(dir).filter((n) => OLD_LIST.test(n));
+    let old: string[];
+    try {
+      old = opts.list(dir).filter((n) => OLD_LIST.test(n));
+    } catch (e) {
+      opts.log(`Vern: could not look for old word lists in ${dir}: ${(e as Error).message}`);
+      continue;
+    }
     if (old.length === 0) continue;
     now.push(root);
     told.add(root);
     opts.show(
-      `Vern: the words in ${old.map((n) => join(dir, n)).join(", ")} are no longer used. Accepted and ignored words are now kept in .pangloss/word-lists.<language>.toml.`,
+      `Vern no longer uses the word lists from version 0.4.0 in ${basename(root)}/.pangloss (${old.join(", ")}), so those words are marked again. The files are still there.`,
     );
   }
   if (now.length > 0) await opts.memento.update(TXT_KEY, [...told]);

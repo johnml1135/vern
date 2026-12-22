@@ -955,8 +955,9 @@ export function activate(context: vscode.ExtensionContext): VernApi {
         roots: (vscode.workspace.workspaceFolders ?? []).map((f) => f.uri.fsPath),
         memento: context.workspaceState,
         list: (dir) => (existsSync(dir) ? readdirSync(dir) : []),
+        log: (line) => output.appendLine(line),
         show: (m) =>
-          void vscode.window.showWarningMessage(m, "Show the Steps").then(async (pick) => {
+          void vscode.window.showWarningMessage(m, "Show how to keep them").then(async (pick) => {
             if (!pick) return;
             // vsce packages CHANGELOG.md as changelog.md; a development host has the original name.
             const packed = vscode.Uri.joinPath(context.extensionUri, "changelog.md");

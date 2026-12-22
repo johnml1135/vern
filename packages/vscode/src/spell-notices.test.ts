@@ -14,6 +14,7 @@ const notice = (m: Memento, files: Record<string, string[]>, shown: string[]) =>
     memento: m,
     list: (dir) => files[dir] ?? [],
     show: (s) => shown.push(s),
+    log: () => {},
   });
 
 describe("0.4.0 word lists", () => {
@@ -26,11 +27,9 @@ describe("0.4.0 word lists", () => {
     expect(await notice(m, files, shown)).toEqual(["/a"]);
     expect(await notice(m, files, shown)).toEqual([]);
     expect(shown).toHaveLength(1);
-    expect(shown[0]).toContain(join("/a", ".pangloss", "words.ta.txt"));
-    expect(shown[0]).toContain(join("/a", ".pangloss", "ignore.default.txt"));
-    expect(shown[0]).not.toContain("roots");
-    expect(shown[0]).toContain("no longer used");
-    expect(shown[0]).toContain(".pangloss/word-lists.<language>.toml");
+    expect(shown[0]).toBe(
+      "Vern no longer uses the word lists from version 0.4.0 in a/.pangloss (words.ta.txt, ignore.default.txt), so those words are marked again. The files are still there.",
+    );
   });
 
   it("says nothing for a folder with only other files", async () => {
@@ -45,6 +44,24 @@ describe("0.4.0 word lists", () => {
     };
     expect(await notice(memento(), files, shown)).toEqual([]);
     expect(shown).toEqual([]);
+  });
+
+  it("goes on to the other folders when one cannot be read", async () => {
+    const shown: string[] = [];
+    const logged: string[] = [];
+    const told = await noticeOldWordLists({
+      roots: ["/a", "/b"],
+      memento: memento(),
+      list: (dir) => {
+        if (dir === join("/a", ".pangloss")) throw new Error("EACCES");
+        return ["words.ta.txt"];
+      },
+      show: (s) => shown.push(s),
+      log: (s) => logged.push(s),
+    });
+    expect(told).toEqual(["/b"]);
+    expect(shown).toHaveLength(1);
+    expect(logged[0]).toContain("EACCES");
   });
 
   it("tells a folder that was told about the older .vern lists", async () => {
