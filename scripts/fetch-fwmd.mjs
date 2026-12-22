@@ -87,7 +87,8 @@ export async function fetchFwmd() {
       await retry(() => run("git", ["fetch", "-q", "--depth", "1", url, pin.commit], tmp));
       run("git", ["checkout", "-q", "--detach", "FETCH_HEAD"], tmp);
       if (headOf(tmp) !== pin.commit) throw new Error(`fetched ${headOf(tmp)}, not ${pin.commit}`);
-      await retry(() => run("npm", ["ci", "--no-audit", "--no-fund"], tmp));
+      // No install scripts: FWMD builds without them, and they would run third-party code in the CI job.
+      await retry(() => run("npm", ["ci", "--ignore-scripts", "--no-audit", "--no-fund"], tmp));
       run("npm", ["run", "build"], tmp);
       // Only the built bundle is loaded; the dependencies would be most of the cache.
       rmSync(join(tmp, "node_modules"), { recursive: true, force: true });
