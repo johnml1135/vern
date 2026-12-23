@@ -165,6 +165,12 @@ function rawBlocks(source: TextSource, from: number, to: number): Map<number, nu
 }
 
 /**
+ * A list item marker with text after it. In column 0 it is in no list item, quote or paragraph that began earlier, so
+ * a parse may start there. A number but 1 starts no list inside a paragraph.
+ */
+const ITEM = /(?:[-+*]|(\d{1,9})[.)])[ \t]+[^ \t\r\n]/y;
+
+/**
  * How far a block too long for a chunk goes: to a line over the limit, to a fence or HTML block that goes on past what
  * was parsed (markdown-it must see it from its first line), or to the first line at column 0 after a blank line where
  * `cuttable` says a piece may start. It passes over the others here: handing each back to markdown-it would parse the
@@ -181,8 +187,13 @@ function* uncuttableEnd(
   signal: AbortSignal | undefined,
 ): Generator<void, number | undefined> {
   let afterBlank = false;
-  /** The last line at column 0 after a blank line that is in no fence or HTML block: a parse may start there. */
+  /**
+   * The last line at column 0, a list item or after a blank line, that is in no fence or HTML block: a parse may start
+   * there.
+   */
   let sound = startLine;
+  /** The line before is text at column 0 that is no list item: a paragraph may go on here. */
+  let afterText = false;
   let raw = new Map<number, number>();
   /** `raw` holds every block that opens before this line. */
   let parsedTo = 0;
@@ -234,8 +245,12 @@ function* uncuttableEnd(
         end = n;
         return true;
       }
-      if (candidate) sound = n;
+      ITEM.lastIndex = s;
+      const marker = n >= inside ? ITEM.exec(chunk) : null;
+      const item = marker !== null && (!afterText || (marker[1] ?? "1") === "1");
+      if (candidate || item) sound = n;
       afterBlank = blank;
+      afterText = !blank && first !== 32 && first !== 9 && marker === null;
       n++;
       return false;
     });

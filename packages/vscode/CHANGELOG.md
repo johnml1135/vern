@@ -5,6 +5,7 @@ Releases are also listed, with generated notes, on the [GitHub releases page](ht
 ## Unreleased
 
 - **Check anyway** now lasts while you edit that part of the file, also if you split it in two, until VS Code closes the document. It used to be forgotten at your next edit inside the part. In a very large part each keystroke then checks all of it again, and Vern can be slow to answer while it does ([#629](https://github.com/johnml1135/vern/issues/629)).
+- Far down a long list, a code block opened on a list item's line or left open in an item no longer gets a Markdown file refused as too long, and an HTML tag left open in an item no longer gets commented-out text checked.
 
 ## 0.6.0 (Preview)
 
