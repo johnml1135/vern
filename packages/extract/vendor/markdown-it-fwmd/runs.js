@@ -1,4 +1,4 @@
-// markdown-it-fwmd/runs of johnml1135/Fieldworks-Markdown at c8eeaea82641637c528921b179a96dec134345c9. MIT; see LICENSE.
+// markdown-it-fwmd/runs of johnml1135/Fieldworks-Markdown at 8c0f3f1841295edd66d251537cfdb75aa82059c8. MIT; see LICENSE.
 // Built by scripts/vendor-fwmd-runs.mjs. Do not edit.
 var __create = Object.create;
 var __defProp = Object.defineProperty;
@@ -707,6 +707,7 @@ var VALUE = `"[^"\\n]*(?:\\n(?![ \\t]*\\n)[^"\\n]*)*"|[^\\s"'=<>\`}]+`;
 var TOKEN = new RegExp(`(#[${NAME}.:-]+)|(\\.[${NAME}-]+)|([A-Za-z_:][A-Za-z0-9_.:-]*)=(${VALUE})`, "uy");
 var SPACE = /[^\S\n]*/y;
 function blockAt(text, open) {
+  if (text[open] !== "{") return void 0;
   const toks = [];
   let i = open + 1;
   for (; ; ) {
