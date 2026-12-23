@@ -22,10 +22,10 @@ export const isCharacterReference = (text: string): boolean => ONE_REFERENCE.tes
 export const holdsReference = (text: string): boolean => ANY_REFERENCE.test(text);
 
 /**
- * A block longer than this is not written: a menu reads it once and once more per suggestion, synchronously, and above
- * this size that takes over 100 ms.
+ * A block longer than this is not written: a menu reads it once and once more per suggestion, synchronously. With five
+ * suggestions in a block full of markup that took a median 37 ms at 16 KB and 96 ms at 32 KB, at load 60 on 20 CPUs.
  */
-export const MAX_WRITABLE_CHARS = 8 * 1024;
+export const MAX_WRITABLE_CHARS = 16 * 1024;
 
 export interface WordWriter {
   /** Whether the file at `[start, end)` is exactly `word`, in letters and references with no markup among them. */

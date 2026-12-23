@@ -734,6 +734,13 @@ suite("vern integration on the tam sample", () => {
     const finding = onCoded();
     assert.ok(finding);
     assert.strictEqual(codedDoc.getText().slice(finding.start, finding.start + code.length), code);
+    const editor = vscode.window.activeTextEditor;
+    assert.ok(editor);
+    const at = codedDoc.positionAt(finding.start + code.length);
+    editor.selection = new vscode.Selection(at, at);
+    await vscode.commands.executeCommand("editor.action.quickFix");
+    await takeScreenshot("fwmd-coded-quickfix", { theme: "light", settleMs: 2000 });
+    await vscode.commands.executeCommand("hideCodeActionWidget");
     const actions = await vscode.commands.executeCommand<vscode.CodeAction[]>(
       "vscode.executeCodeActionProvider",
       codedDoc.uri,

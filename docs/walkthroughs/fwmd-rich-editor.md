@@ -63,7 +63,11 @@ Put the cursor in a marked word and press **Ctrl+.**, or use **Vern: Next Misspe
 
 ## A letter saved as a code
 
-Next to bold or italic, the Rich Text Editor can save a letter as a code such as `&#2960;` (that is `ஐ`). The text still reads and displays the same, and Vern checks the right word and offers its fixes. Where the bold or italic needs it, a fix writes the new letter as a code too, for example `&#2962;`. Another program that reads the file as plain text will not find the word.
+Next to bold or italic, the Rich Text Editor can save a letter as a code such as `&#2960;` (that is `ஐ`). The text still reads and displays the same, and Vern checks the right word and offers its fixes. Where the bold, italic or strikethrough beside it needs it, a fix writes the new letter as a code too, for example `&#2962;`. This picture is of the plain-text editor:
+
+![The quick fix on a word whose first letter is saved as a code](img/fwmd-coded-quickfix.png)
+
+A coded word in a very long paragraph (over 16,000 characters) gets no fix. Another program that reads the file as plain text will not find the word.
 
 A word with bold or italic that starts or ends inside it, such as `**un-**happy`, gets no suggestion and no look-alike fix, with or without a code, and the fix-all commands skip it, so that the bold is never removed ([#686](https://github.com/johnml1135/vern/issues/686)).
 

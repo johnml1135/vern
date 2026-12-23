@@ -1062,6 +1062,32 @@ describe("features/spellcheck severity, ignore, hold-back, degradation, and fix-
       expect(acts.some((a) => a.disabled)).toBe(true);
     });
 
+    it("draws the letter box on the letter inside a word with markup", async () => {
+      await setup((w) =>
+        w === "abcd"
+          ? {
+              status: "incomplete",
+              limits: ["invalid_shape"],
+              foreignLetters: [{ at: 2, letter: "c", script: "Cyrl" }],
+            }
+          : { status: "accepted" },
+      );
+      const bold = "a**b**cd";
+      const d = mkDoc("m.md", 1, bold, "markdown");
+      h.state.editors = [
+        {
+          document: d,
+          visibleRanges: [
+            new vscode.Range(new vscode.Position(0, 0), new vscode.Position(0, bold.length)),
+          ],
+          setDecorations: (_t, r) => void h.state.painted.push(r),
+        },
+      ];
+      await shown(d);
+      const last = h.state.painted.at(-1) as vscode.Range[];
+      expect(last.map((r) => [r.start.character, r.end.character])).toEqual([[6, 7]]);
+    });
+
     it("draws the letter box on the letter after the code", async () => {
       await setup((w) =>
         w === word
