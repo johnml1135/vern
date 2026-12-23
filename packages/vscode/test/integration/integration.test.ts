@@ -1806,8 +1806,62 @@ suite("vern integration on the tam sample", () => {
       settleMs: 2000,
     });
 
+    // A second project whose file has the open one's name (#635, #636), declaring a second language so that a
+    // selection lists words of both: each is told apart by its own folder, never by the copy Vern reads.
+    const oldDir = join(root, "tam-old");
+    cpSync(dirname(m.project), oldDir, { recursive: true });
+    const old = join(oldDir, basename(m.project));
+    writeFileSync(
+      old,
+      readFileSync(old, "utf8").replace(
+        /(<(?:Cur)?VernWss>\s*<Uni>ta)(<\/Uni>)/g,
+        "$1 qaa-x-two$2",
+      ),
+    );
+    await setSetting("grammarProjects", [old]);
+    await until(
+      () => api.extraProjects()[0]?.source === old,
+      "the project of the same name to open",
+      60_000,
+    );
+    const notes = join(m.workspace, "same-name");
+    mkdirSync(notes, { recursive: true });
+    const note = join(notes, "note.fw.md");
+    writeFileSync(note, `---\nfwmd: 1\n---\n\n[அவன் ${word}]{lang=ta} [செல்வான்]{lang=qaa-x-two}\n`);
+    const editor = await vscode.window.showTextDocument(vscode.Uri.file(note));
+    const line = editor.document.lineCount - 1;
+    editor.selection = new vscode.Selection(
+      editor.document.lineAt(line - 1).range.start,
+      editor.document.lineAt(line - 1).range.end,
+    );
+    await vscode.commands.executeCommand("vern.showAnalysis");
+    await until(
+      () => {
+        const sel = api.lastSelection();
+        return (
+          sel !== undefined &&
+          sel.done === sel.total &&
+          new Set(sel.items.map((x) => x.project)).size === 2
+        );
+      },
+      "the list of both projects' words",
+      90_000,
+    );
+    const both =
+      /Vern: .*tam \(tam\) ready.*tam \(tam-old\) ready|tam \(tam-old\) ready.*tam \(tam\) ready/;
+    await until(() => both.test(api.statusText()), "both told apart on the status bar", 60_000);
+    assert.match(api.statusTooltip(), /tam \(tam\): loaded/);
+    assert.match(api.statusTooltip(), /tam \(tam-old\): loaded/);
+    await takeScreenshot("same-name-projects", { theme: "both", settleMs: 2500 });
+
+    // Picking the other one as the main project: the first keeps its serve, and is still told apart by its own folder.
     await setSetting("grammarProjects", []);
+    await vscode.commands.executeCommand("vern.pickProject", { path: old });
+    await analyse(undefined, "go", "the picked project of the same name");
+    await until(() => both.test(api.statusText()), "the project picked before", 60_000);
+
     await vscode.commands.executeCommand("vern.pickProject", { path: m.project });
+    rmSync(notes, { recursive: true, force: true });
     rmSync(root, { recursive: true, force: true });
   });
   test("a second FieldWorks project is added with a command, checks its language, and is removed again (#607)", async () => {
