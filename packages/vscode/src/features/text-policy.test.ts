@@ -160,6 +160,8 @@ afterEach(() => {
 /** A fake that refuses, as PanGloss does, a document with a joiners delta in it or one that contains `bad`. */
 class RefusingEngine extends FakeEngine {
   bad: string[] = [];
+  /** While set, a document is not answered at all: what a serve that is down gives. */
+  down: { code: string; message: string } | undefined;
   /** Called with the document just before it is refused (a hand edit made meanwhile, in a test). */
   hook: ((document: string) => void) | undefined;
   override async textPolicy(
@@ -167,6 +169,7 @@ class RefusingEngine extends FakeEngine {
     opts?: RequestOptions,
   ): Promise<Result<TextPolicyOutcome>> {
     const doc = (request as { document?: string }).document;
+    if (doc !== undefined && this.down) return { ok: false, error: this.down };
     if (
       doc !== undefined &&
       (doc.includes("[segmentation.joiners]") || this.bad.some((b) => doc.includes(b)))
@@ -194,6 +197,8 @@ async function setup(
     tag?: string | undefined;
     vernaculars?: string[];
     noEngine?: boolean;
+    /** The languages the session holds: PanGloss refuses a file for another with reason `language`. */
+    held?: string[];
     /** A second grammar that is still loading: what it is sent, and the answers the test gives when it likes. */
     loading?: { document?: string; answer(r: Result<TextPolicyOutcome>): void }[];
   } = {},
@@ -201,7 +206,11 @@ async function setup(
   const engine =
     over.refuse || over.refuseOther
       ? new RefusingEngine({ known: [], analyses: {} })
-      : new FakeEngine({ known: [], analyses: {} });
+      : new FakeEngine({
+          known: [],
+          analyses: {},
+          ...(over.held ? { heldLanguages: over.held } : {}),
+        });
   if (engine instanceof RefusingEngine && over.refuseOther) engine.bad = [over.refuseOther];
   await engine.loadProject("/p");
   const sent: string[] = [];
@@ -529,7 +538,7 @@ describe("Text Policy feature", () => {
     h.languageAnswer = "ngq";
     await addJoiner("=");
     await finishLoading(loading, () => h.warnings.length > 1);
-    expect(h.warnings[1]).toContain("did not take another text policy file: no such switch");
+    expect(h.warnings[1]).toContain("did not take .pangloss/text-policy.swh.toml: no such switch");
   });
 
   it("does not start a grammar for a refusal that comes after the picker closed (#601)", async () => {
@@ -854,7 +863,7 @@ describe("Text Policy feature", () => {
     await answer(pick, "en");
     await until(() => h.warnings.length > 0);
     expect(readFileSync(textPolicyPath(root, "swh"), "utf8")).toContain('add = ["en"]');
-    expect(h.warnings.join("\n")).toContain("another text policy file");
+    expect(h.warnings.join("\n")).toContain("did not take .pangloss/text-policy.bad.toml: ");
     expect(h.warnings.join("\n")).toContain("the other file is broken");
     expect(h.warnings.join("\n")).not.toContain("did not take that change");
     pick.hide();
@@ -914,5 +923,103 @@ describe("Text Policy feature", () => {
     expect(pick.activeItems[0]?.list).toBe("equivalences");
     pick.hide();
     await shown;
+  });
+
+  const file = (tag: string) => textPolicyPath(root, tag);
+  /** A person, a pull or an undo writes the file; the watcher reports it (an atomic save reports twice). */
+  const save = (tag: string, text: string) => {
+    mkdirSync(join(root, ".pangloss"), { recursive: true });
+    writeFileSync(file(tag), text);
+    h.handlers.create?.({ fsPath: file(tag) });
+    h.handlers.change?.({ fsPath: file(tag) });
+  };
+  const policy = (language: string, rest = "") =>
+    `format = "pangloss-text-policy/v1"\nlanguage = "${language}"\n${rest}`;
+  const broken = policy("swh", '\n[segmentation.joiners]\nadd = ["\'"]\n');
+
+  it("warns once for a hand edit PanGloss refuses, however often the watcher reports it, and leaves the file (#660)", async () => {
+    await setup({ refuse: true });
+    save("swh", broken);
+    await until(() => h.warnings.length > 0, 2_000);
+    save("swh", broken);
+    await settle();
+    expect(h.warnings).toEqual([
+      "Vern: PanGloss did not take .pangloss/text-policy.swh.toml: segmentation.joiners: duplicate entry at 6:1",
+    ]);
+    expect(readFileSync(file("swh"), "utf8")).toBe(broken);
+  });
+
+  it("warns again when a refused text is fixed and then put back (#660)", async () => {
+    const { engine } = await setup({ refuse: true });
+    save("swh", broken);
+    await until(() => h.warnings.length === 1, 2_000);
+    save("swh", policy("swh"));
+    await until(
+      () => engine.textPolicyCalls.some((c) => (c as { document?: string }).document !== undefined),
+      2_000,
+    );
+    await settle();
+    save("swh", broken);
+    await until(() => h.warnings.length === 2, 2_000);
+  });
+
+  /** The loading grammar answers all it is asked, until it is asked no more: it refuses each document. */
+  const load = async (
+    asked: { document?: string; answer(r: Result<TextPolicyOutcome>): void }[],
+  ) => {
+    for (let i = 0; i < asked.length; i++) {
+      asked[i]?.answer(asked[i]?.document === undefined ? taken : refusal);
+      await settle();
+    }
+  };
+
+  it("warns once when a second grammar refuses the same text after it has loaded (#660)", async () => {
+    const loading: { document?: string; answer(r: Result<TextPolicyOutcome>): void }[] = [];
+    await setup({ refuse: true, loading });
+    save("swh", broken);
+    await until(() => h.warnings.length > 0 && loading.length > 0, 2_000);
+    await load(loading);
+    expect(h.warnings).toHaveLength(1);
+  });
+
+  it("does not warn twice when the watcher reports the picker's own refused write (#660)", async () => {
+    const loading: { document?: string; answer(r: Result<TextPolicyOutcome>): void }[] = [];
+    await setup({ loading });
+    await addJoiner("'");
+    await until(() => loading.length === 1 && existsSync(file("swh")), 2_000);
+    h.handlers.create?.({ fsPath: file("swh") });
+    await load(loading);
+    h.handlers.delete?.({ fsPath: file("swh") });
+    await settle();
+    await load(loading);
+    expect(h.warnings).toEqual([expect.stringContaining("did not take that change")]);
+    expect(existsSync(file("swh"))).toBe(false);
+  });
+
+  it("is silent about another vernacular's file that waits for its own session, but not about the default one's wrong language (#660)", async () => {
+    await setup({ vernaculars: ["swh", "ngq"], held: ["swh"] });
+    save("ngq", policy("ngq"));
+    await settle();
+    expect(h.warnings).toEqual([]);
+    save("swh", policy("sw"));
+    await until(() => h.warnings.length > 0, 2_000);
+    await settle();
+    expect(h.warnings).toEqual([
+      'Vern: PanGloss did not take .pangloss/text-policy.swh.toml: the text policy is for "sw", not this session\'s language',
+    ]);
+  });
+
+  it("says nothing when the send failed because serve is down, and warns when PanGloss then refuses that text (#660)", async () => {
+    const { engine, sent } = await setup({ refuse: true });
+    const refusing = engine as RefusingEngine;
+    refusing.down = { code: "crashed", message: "pangloss serve exited (code 137)" };
+    save("swh", broken);
+    await until(() => sent.length > 0, 2_000);
+    await settle();
+    expect(h.warnings).toEqual([]);
+    refusing.down = undefined;
+    save("swh", broken);
+    await until(() => h.warnings.length > 0, 2_000);
+    expect(h.warnings[0]).toContain("segmentation.joiners");
   });
 });

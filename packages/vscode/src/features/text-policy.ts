@@ -98,6 +98,11 @@ export function register(context: vscode.ExtensionContext, deps: TextPolicyDeps)
    * a file holds it: put back by hand, by a pull or by undo.
    */
   const undone = new Set<string>();
+  /**
+   * Refused documents already warned about, so that one refusal gives one warning however many file events and
+   * grammars report it. A text no file holds any more is forgotten: put back, it is news again.
+   */
+  const told = new Set<string>();
   /** One write at a time: a second one waits, so neither reads the file the other is changing. */
   let queue: Promise<void> = Promise.resolve();
 
@@ -120,26 +125,50 @@ export function register(context: vscode.ExtensionContext, deps: TextPolicyDeps)
         }`,
       );
     }
-    const inForce = new Set(
-      deps
-        .loadedEngines()
-        .flatMap((e) => deps.requestsFor(e.vernacular, e.defaultTag))
-        .map((r) => (r as { document?: string }).document),
-    );
-    const others = refused.filter(
-      (r) => r.document === undefined || !undone.has(r.document) || inForce.has(r.document),
-    );
-    if (others.length > 0)
+    if (refused.length === 0 && told.size === 0) return;
+    // The text each file holds now, with the tag in its name.
+    const inForce = new Map<string | undefined, string>();
+    for (const e of deps.loadedEngines())
+      for (const tag of new Set([...e.vernacular, ...(e.defaultTag ? [e.defaultTag] : [])]))
+        for (const r of deps.requestsFor([tag], tag))
+          inForce.set((r as { document?: string }).document, tag);
+    for (const document of told) if (!inForce.has(document)) told.delete(document);
+    const others = new Map<string | undefined, string>();
+    for (const { document, message } of refused) {
+      if (document !== undefined) {
+        if (told.has(document) || (undone.has(document) && !inForce.has(document))) continue;
+      }
+      const tag = inForce.get(document);
+      const file = tag ? `.pangloss/text-policy.${tag}.toml` : "a text policy file";
+      others.set(document, `${file}: ${message}`);
+    }
+    for (const document of others.keys()) if (document !== undefined) told.add(document);
+    if (others.size > 0)
       void vscode.window.showWarningMessage(
-        `Vern: PanGloss did not take another text policy file: ${others.map((r) => r.message).join(" ")}`,
+        `Vern: PanGloss did not take ${[...others.values()].join(" ")}`,
       );
+  }
+
+  /** What the watcher's send is refused is said too: a hand edit, a pull or an undo has nobody else to say it. */
+  async function send(): Promise<void> {
+    const hear = (refused: Refusal[]): void => {
+      // Behind the writes already queued, so the picker's own refusal is dealt with by the picker's rules first.
+      queue = queue.then(async () => {
+        try {
+          await settle(refused.filter((r) => !r.otherLanguage));
+        } catch (e) {
+          deps.log(`Vern text policy: ${(e as Error).message}`);
+        }
+      });
+    };
+    hear(await syncAll(hear));
   }
 
   const changed = (uri: vscode.Uri): void => {
     const root = deps.workspaceFolder();
     // A folder other than the first is not what PanGloss holds.
     if (!root || samePath(dirname(dirname(uri.fsPath))) !== samePath(root)) return;
-    void syncAll();
+    void send();
   };
   const watcher = vscode.workspace.createFileSystemWatcher("**/.pangloss/text-policy.*.toml");
 

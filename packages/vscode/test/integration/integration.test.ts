@@ -2630,6 +2630,56 @@ suite("vern integration on the tam sample", () => {
     }
   });
 
+  test("a text policy file PanGloss refuses after a hand edit is warned about once, and left as written (#660)", async () => {
+    const policyFile = join(m.workspace, ".pangloss", "text-policy.ta.toml");
+    // A switch is true or false: PanGloss does not take a word for it.
+    const written =
+      'format = "pangloss-text-policy/v1"\nlanguage = "ta"\n\n[non_word_rules]\nemails = "yes"\n';
+    rmSync(policyFile, { force: true });
+    const doc = await vscode.workspace.openTextDocument(file(m.story.file));
+    await vscode.window.showTextDocument(doc);
+    await until(() => api.spellStatusText() === "$(check) Spell: on", "Spell: on", 120_000);
+    await vscode.commands.executeCommand("notifications.clearAll");
+
+    // Heard, and still shown: the picture is of the real notification.
+    const window = vscode.window as unknown as {
+      showWarningMessage(message: string): Thenable<unknown>;
+    };
+    const original = window.showWarningMessage;
+    const warnings: string[] = [];
+    window.showWarningMessage = (message) => {
+      warnings.push(message);
+      return original.call(vscode.window, message);
+    };
+    const refusals = () =>
+      api.outputTrace().filter((l) => l.includes("PanGloss did not take the text policy")).length;
+    try {
+      writeFileSync(policyFile, written);
+      await until(() => warnings.length > 0, "the warning", 30_000);
+      await takeScreenshot("text-policy-refused", {
+        theme: "both",
+        settleMs: 2000,
+        keepNotifications: true,
+      });
+      // Saved again unchanged: PanGloss refuses it again, and it has been said.
+      const sent = refusals();
+      writeFileSync(policyFile, written);
+      await until(() => refusals() > sent, "PanGloss to refuse the second save", 30_000);
+      await sleep(1000);
+      assert.strictEqual(warnings.length, 1, warnings.join(" | "));
+      assert.match(
+        warnings[0] ?? "",
+        /^Vern: PanGloss did not take \.pangloss\/text-policy\.ta\.toml: /,
+      );
+      assert.strictEqual(readFileSync(policyFile, "utf8"), written, "a hand edit is not undone");
+    } finally {
+      window.showWarningMessage = original;
+      rmSync(policyFile, { force: true });
+      await vscode.commands.executeCommand("notifications.clearAll");
+      await vscode.commands.executeCommand("workbench.action.closeAllEditors");
+    }
+  });
+
   test("a number has no squiggle and is not an unknown word, until no_letter = false in the text policy (#524, PanGloss#1528)", async () => {
     const policyFile = join(m.workspace, ".pangloss", "text-policy.ta.toml");
     const note = join(m.workspace, "numbers-524.md");

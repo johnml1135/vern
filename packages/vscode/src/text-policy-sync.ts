@@ -15,15 +15,22 @@ import { awaitReady } from "./wait-ready.ts";
 export interface Refusal {
   message: string;
   document?: string | undefined;
+  reason?: string | undefined;
+  /**
+   * A file of another vernacular language than the default one, refused only because the session holds another
+   * language: it waits for a session of its own, so nobody's edit is at fault.
+   */
+  otherLanguage?: boolean;
 }
 
 /**
  * Brings one engine's text policy to what the workspace's files say, the same state a serve has when it starts: the
  * files' `set`s (default language last), or a `clear` when no file is left or none was taken. PanGloss answers `changed: false` for what it
  * already holds, so a call after Vern's own write, or a repeated file event, costs nothing. A refusal (a file for another
- * language than the session's, a document PanGloss will not read) is logged and skipped, and the next file is sent.
- * Returns false when the engine has no `textPolicy` (an older PanGloss). Each refusal (its message and the
- * document sent) is also added to `refused`, so a caller that just wrote a file can show PanGloss's own words.
+ * language than the session's, a document PanGloss will not read) is logged and skipped, and the next file is sent; so
+ * is a send that failed.
+ * Returns false when the engine has no `textPolicy` (an older PanGloss). Each refusal by PanGloss (its
+ * message and the document sent; not a failed send) is also added to `refused`, so a caller that just wrote a file can show PanGloss's own words.
  */
 export async function syncTextPolicy(
   engine: PanGlossEngine,
@@ -42,10 +49,14 @@ export async function syncTextPolicy(
       continue;
     }
     if (r.error.code === "unsupported_op") return false;
-    refused.push({
-      message: r.error.message,
-      document: (request as { document?: string }).document,
-    });
+    // PanGloss's answer about the document is `bad_request`. Anything else (serve down or restarting, a grammar that
+    // did not load) says nothing about the file.
+    if (r.error.code === "bad_request" && engine.state.kind !== "error")
+      refused.push({
+        message: r.error.message,
+        document: (request as { document?: string }).document,
+        reason: r.error.reason,
+      });
     log(
       `Vern text policy: PanGloss did not take the text policy for ${project}${r.error.reason ? ` (${r.error.reason})` : ""}: ${r.error.message}`,
     );
@@ -82,6 +93,15 @@ export function createPolicySync(deps: {
 }): (late?: (refused: Refusal[], last: boolean) => unknown) => Promise<Refusal[]> {
   const running = new Map<string, { again: boolean; done: Promise<Refusal[]> }>();
 
+  function markOtherLanguages(ref: PolicyEngineRef, refused: Refusal[]): void {
+    const language = refused.filter((r) => r.reason === "language");
+    if (language.length === 0 || ref.defaultTag === undefined) return;
+    const own = deps.requestsFor([ref.defaultTag], ref.defaultTag)[0] as
+      | { document?: string }
+      | undefined;
+    for (const r of language) r.otherLanguage = r.document !== own?.document;
+  }
+
   function start(ref: PolicyEngineRef): Promise<Refusal[]> {
     const held = running.get(ref.project);
     if (held) {
@@ -110,6 +130,7 @@ export function createPolicySync(deps: {
             );
           }
         } while (slot.again);
+        markOtherLanguages(ref, refused);
         return refused;
       } finally {
         running.delete(ref.project);

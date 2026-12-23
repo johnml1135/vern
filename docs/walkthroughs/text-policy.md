@@ -39,7 +39,7 @@ Select a row and press Enter. Vern writes only that one key to the file and make
 - *"Open the folder that holds your project files"*: Vern keeps the file in the first folder of the workspace, so open one.
 - *"this PanGloss cannot show a text policy; update Vern"*: the PanGloss in use is older than v0.48.0.
 
-A language other than the project's default is not the one PanGloss holds in this session. Its rows show only what the file itself sets (`on` or `off · set in this file`); a switch the file leaves out says `not set in this file`, and Vern does not work out a value for it: PanGloss decides that. Pressing Enter on such a row writes `true` for it, the same as for the default language. The top line says PanGloss applies the file once it has a session for that language. This works without PanGloss running, and a file that cannot be read shows a warning row with the reason instead of switches.
+A language other than the project's default is not the one PanGloss holds in this session. Its rows show only what the file itself sets (`on` or `off · set in this file`); a switch the file leaves out says `not set in this file`, and Vern does not work out a value for it: PanGloss decides that. Pressing Enter on such a row writes `true` for it, the same as for the default language. The top line says PanGloss applies the file once it has a session for that language. While a grammar is loaded, a change made here to such a file is at present refused and undone ([#673](https://github.com/johnml1135/vern/issues/673)). This works without PanGloss running, and a file that cannot be read shows a warning row with the reason instead of switches.
 
 ## 3. Edit a list
 
@@ -70,7 +70,7 @@ Taking out a value the file did not add (it comes from the language pack or PanG
 
 **If PanGloss refuses it**
 
-Vern writes the value as you typed it and does not check it: what is allowed (how many values, what an equivalence must contain, whether an id is already taken) is PanGloss's to say. When PanGloss refuses the change, Vern shows PanGloss's own message, for example *"Vern: PanGloss did not take that change: ... The file is unchanged."*, and puts the file back as it was. It does that only for the file it just wrote, and only if the file still holds exactly what Vern wrote: if you or a `git pull` changed it meanwhile, Vern leaves it and says so. A refusal of another file (for example another language's) is shown too, and changes nothing. Adding a rule with an id that already exists is therefore refused by PanGloss, not replaced.
+Vern writes the value as you typed it and does not check it: what is allowed (how many values, what an equivalence must contain, whether an id is already taken) is PanGloss's to say. When PanGloss refuses the change, Vern shows PanGloss's own message, for example *"Vern: PanGloss did not take that change: ... The file is unchanged."*, and puts the file back as it was. It does that only for the file it just wrote, and only if the file still holds exactly what Vern wrote: if you or a `git pull` changed it meanwhile, Vern leaves it and says so. A refusal of another file (for example another language's) is shown too, once, and changes nothing. If PanGloss cannot be reached at that moment (it has stopped or is restarting), that is not a refusal: the file keeps your change. Adding a rule with an id that already exists is therefore refused by PanGloss, not replaced.
 
 Vern does only the bookkeeping of its own delta: taking out a value this file added drops it from `add`, and adding a value this file removed drops it from `remove`. Two changes made quickly are written one after the other.
 
@@ -85,7 +85,17 @@ Vern does only the bookkeeping of its own delta: taking out a value this file ad
 
 The file is plain text and meant to be shared with the team (commit it with your project). A change on disk (your editor, a `git pull`, deleting the file) is sent to PanGloss at once, with no reload. Use the last row, **Open .pangloss/text-policy.ta.toml**, to open it.
 
-- A file whose `language` is not the project's language is refused by PanGloss with a message in the Vern output; the others are still used. If every file is refused, or you delete the last good one, Vern clears the policy PanGloss held, so a deleted file never stays in force.
+If PanGloss does not take what is on disk after a hand edit, a pull or an undo, Vern says so once, naming the file and giving PanGloss's own reason. For example, after saving `emails = "yes"`, where only `true` or `false` will do:
+
+![A warning at the lower right that begins Vern: PanGloss did not take .pangloss/text-policy.ta.toml, with the rest of the line cut off](img/text-policy-refused.light.png)
+
+![The same in the dark theme](img/text-policy-refused.dark.png)
+
+The warning shows one line at first. Open the bell at the right end of the status bar to read all of it: PanGloss's reason names the key (`"non_word_rules.emails" must be a boolean`) and where it is in the file.
+
+Vern leaves the file as you wrote it. Correct what the message names and save. The same text is not reported again until it has been out of the file. Nothing is shown when PanGloss could not be asked (it has stopped or is restarting), or for a file that is already wrong when the grammar starts; the Vern output has those.
+
+- A file whose `language` is not the project's language is refused by PanGloss; the others are still used. In the default language's file Vern warns about it. A file for another of the project's vernacular languages is waiting for a session of its own, so an edit to it on disk is only noted in the Vern output. If every file is refused, or you delete the last good one, Vern clears the policy PanGloss held, so a deleted file never stays in force.
 - Only the first folder of the workspace is read, and never a file named for no language (`default`).
 - A `[pack]` section in the file (a language pack to download) is shown but not downloaded yet: Vern has a safe downloader (HTTPS, a pinned `sha256`, only `github.com/sillsdev/` without asking), and nothing calls it in this version.
 
@@ -107,6 +117,8 @@ Morpheme Search is not affected: it never looks at a word with no letter.
 
 ## How the picture is made
 
+The warning comes from the integration test "a text policy file PanGloss refuses after a hand edit is warned about once, and left as written (#660)".
+
 `packages/vscode/test/integration/integration.test.ts` (test "Vern: Text Policy turns a switch on ...") runs the real pinned PanGloss on the public Tamil sample, opens the list, turns on **Email addresses**, asserts the file holds only that key and that the running PanGloss took it, takes the pictures, then deletes the file and asserts PanGloss gave the policy back. `packages/engine/test/live/tam-text-policy.test.ts` checks against a real PanGloss that a file for another language is refused and one for `ta` is taken, and that a joiner, an equivalence with a note and a mixed-in language written the way the list writes them are reported with source `workspace`. A second integration test ("... adds a word-joining character as a sparse delta ...") adds a joiner in the running editor and asserts the file holds only the `add` delta.
 
 The numbers pictures come from the integration test "a number has no squiggle and is not an unknown word, until no_letter = false".
@@ -115,11 +127,11 @@ The numbers pictures come from the integration test "a number has no squiggle an
 
 ### Writer
 
-Writes a few hundred lines of Tamil, with the odd web link or `@name` pasted in. Opens the list, switches **Web addresses** and **@mentions** on, and the underlines on them go away. Years and verse numbers are never underlined. With two vernacular languages, picks the language first and edits its file without leaving the list. Works. Gap: for the language that is not the project's default, the list shows the file, not what PanGloss will use (PanGloss answers per language only in a later version, vern#536), so a switch the file does not set has no value shown.
+Writes a few hundred lines of Tamil, with the odd web link or `@name` pasted in. Opens the list, switches **Web addresses** and **@mentions** on, and the underlines on them go away. Years and verse numbers are never underlined. With two vernacular languages, picks the language first and edits its file without leaving the list. Works. Gap: for the language that is not the project's default, the list shows the file, not what PanGloss will use (PanGloss answers per language only in a later version, vern#536), so a switch the file does not set has no value shown. A hand edit that PanGloss refuses is now said in a warning; one already in the file when Vern starts is only in the Vern output ([#674](https://github.com/johnml1135/vern/issues/674)).
 
 ### Translator
 
-A USFM book with references, footnote codes and names in capitals. Turns **ALL-CAPS words** on once and commits `.pangloss/text-policy.<language>.toml` so the whole team gets it. Works. The language-pack baseline row says when a pack, not Vern, decided a value.
+A USFM book with references, footnote codes and names in capitals. Turns **ALL-CAPS words** on once and commits `.pangloss/text-policy.<language>.toml` so the whole team gets it. A pull that brings a file PanGloss refuses is now said in a warning. Works. The language-pack baseline row says when a pack, not Vern, decided a value.
 
 ### Linguist
 
