@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
   AddedProjects,
+  addedMessage,
   addedProjects,
   addProject,
   addsEntry,
@@ -192,5 +193,38 @@ describe("Add Another FieldWorks Project (#607)", () => {
   it("knows a removal from an addition", () => {
     expect(addsEntry(["/a", "/b"], ["/a"])).toBe(false);
     expect(addsEntry(["/a"], ["/a", "/b"])).toBe(true);
+  });
+});
+
+describe("the message after a project is added (#612)", () => {
+  const main = { name: "tam", project: "/c/tam.fwdata", vernacular: ["ta"] };
+  const added = (...vernacular: string[]) => ({
+    name: "second",
+    project: "/c/second.fwdata",
+    vernacular,
+  });
+
+  it("names the languages the project brought", () => {
+    expect(addedMessage(added("sw"), main)).toBe(
+      "Vern: added second, for Swahili. Vern now uses it too.",
+    );
+    expect(addedMessage(added("sw", "de"), undefined)).toBe(
+      "Vern: added second, for Swahili and German. Vern now uses it too.",
+    );
+  });
+
+  it("says which of them the main project already checks", () => {
+    expect(addedMessage(added("ta", "sw"), main)).toBe(
+      "Vern: added second, for Tamil and Swahili. Vern now uses it too. " +
+        "Your main project, tam, already checks Tamil, so second is not used for Tamil.",
+    );
+    // An exact tag goes to the project that has it, so nothing is said.
+    expect(addedMessage(added("sw"), { ...main, vernacular: ["sw-TZ"] })).not.toContain("already");
+  });
+
+  it("says so when the project has no vernacular language", () => {
+    expect(addedMessage(added(), main)).toBe(
+      "Vern: added second. It has no vernacular language. Vern now uses it too.",
+    );
   });
 });

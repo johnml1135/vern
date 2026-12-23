@@ -4,6 +4,8 @@ Releases are also listed, with generated notes, on the [GitHub releases page](ht
 
 ## Unreleased
 
+The message after you add a project now names its languages, and says which of them your main project already checks ([#612](https://github.com/johnml1135/vern/issues/612)).
+
 The list of **Vern: Pick FieldWorks Project**, which a click on the status bar item also opens, now ends with **Add another project…** while a project is chosen ([#611](https://github.com/johnml1135/vern/issues/611)).
 
 Removing an added project now also takes its refused roots file off the status bar ([#615](https://github.com/johnml1135/vern/issues/615)).

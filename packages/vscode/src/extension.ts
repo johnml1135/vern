@@ -32,6 +32,7 @@ import * as vscode from "vscode";
 import {
   AddedProjects,
   addProject as addAnotherProject,
+  addedMessage,
   addedProjects,
   addsEntry,
   type ProjectListSetting,
@@ -72,6 +73,7 @@ import {
   type GrammarProject,
   GrammarProjects,
   openSetChanges,
+  vernacularOf,
 } from "./grammar-catalog.ts";
 import { GrammarChangeSet, reloadChanged, reloadProblems } from "./grammar-change.ts";
 import { releaseGrammar, reloadGrammar } from "./grammar-reload.ts";
@@ -509,11 +511,23 @@ export function activate(context: vscode.ExtensionContext): VernApi {
       const index = await ProjectIndex.build(handle.cachedPath, indexOptions);
       reportLoadProblems(basename(source), [...handle.problems, ...index.problems()], problemSink);
       const scope = added.opened(source);
-      if (scope)
-        void vscode.window.showInformationMessage(
-          `Vern: added ${basename(source, ".fwdata")}. Vern now uses it too, for its own languages.` +
-            (scope === "global" ? " It is in your user settings, so every window uses it." : ""),
-        );
+      if (scope) {
+        const open = openGrammar();
+        const main = grammarOf();
+        const message =
+          addedMessage(
+            {
+              name: basename(source, ".fwdata"),
+              project: handle.cachedPath,
+              vernacular: vernacularOf(index),
+            },
+            open && main
+              ? { name: main.name, project: open.cachedPath, vernacular: vernacularOf(open.index) }
+              : undefined,
+          ) + (scope === "global" ? " It is in your user settings, so every window uses it." : "");
+        output.appendLine(message);
+        void vscode.window.showInformationMessage(message);
+      }
       return { handle, index };
     },
     reindex: (cached) => ProjectIndex.build(cached, indexOptions),

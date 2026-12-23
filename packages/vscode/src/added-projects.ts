@@ -1,5 +1,7 @@
 import { basename } from "node:path";
+import { type CatalogProject, chooseGrammar } from "@vern/engine";
 import { comparable } from "./backup.ts";
+import { languageName } from "./spell-checker.ts";
 
 // The projects a person added beside the chosen one (`vern.grammarProjects`, #607). Only the setting changes; the
 // extension's settings listener opens and lets go of the projects. Pure of `vscode`: the host passes the setting.
@@ -37,6 +39,33 @@ export async function addedProjects(
 /** Whether a change of the list brought an entry in, so a removal alone is not answered. */
 export const addsEntry = (before: readonly string[], now: readonly string[]) =>
   now.some((p) => p.trim() !== "" && !before.includes(p));
+
+type Named = CatalogProject & { name: string };
+
+const and = (items: string[]) => new Intl.ListFormat("en").format(items);
+
+/**
+ * What to say once an added project is open (#612): its languages, and which of them the router still gives the
+ * chosen project (`chooseGrammar`), so that a project that changes nothing there does not seem to have failed.
+ */
+export function addedMessage(added: Named, chosen: Named | undefined): string {
+  const tags = added.vernacular;
+  const brought = tags.length
+    ? `, for ${and(tags.map(languageName))}.`
+    : ". It has no vernacular language.";
+  const covered = chosen
+    ? tags.filter(
+        (t) => chooseGrammar([t], [chosen, added], chosen.project)?.project === chosen.project,
+      )
+    : [];
+  const already = and(covered.map(languageName));
+  return (
+    `Vern: added ${added.name}${brought} Vern now uses it too.` +
+    (chosen && covered.length
+      ? ` Your main project, ${chosen.name}, already checks ${already}, so ${added.name} is not used for ${already}.`
+      : "")
+  );
+}
 
 export class AddedProjects {
   readonly #setting: ProjectListSetting;
