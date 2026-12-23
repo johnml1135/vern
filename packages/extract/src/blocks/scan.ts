@@ -216,10 +216,13 @@ function* identify(
         const at = { context: doc, offset: from, divs, fence };
         if (defines) for (const label of readDefinitions(block, at)) definitions.add(label);
         if (marks || fence) {
+          // Each of the two parses the whole block, which the parser has no stepped form for: not both in one step.
+          if (defines) yield;
           const after = advanceDivs(block, at);
           fence = after.fence;
           if (!sameDivs(divs, after.divs)) divs = after.divs;
         }
+        if (signal?.aborted) return undefined;
       }
       // The parser is still inside a code fence: what follows belongs to this block.
       if (!fence || i >= starts.length) break;

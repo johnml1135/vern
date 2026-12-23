@@ -113,7 +113,7 @@ describe("link definitions reach a block that is read on request", () => {
     expect(read?.spans.map((s) => s.text).join(" ")).toContain("zorp ref blento");
   });
 
-  it("a block over 256 KB with no cut point", () => {
+  it("a block over 128 KB with no cut point", () => {
     const text = `- top [ref]\n${Array.from({ length: 14_000 }, (_, i) => `      - item ${i} [ref]`).join("\n")}\n\n${defs}`;
     const { source, outline } = scanString(text, md);
     const i = outline.blocks.findIndex((b) => b.oversize === "block");

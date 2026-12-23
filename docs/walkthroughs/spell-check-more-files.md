@@ -51,7 +51,7 @@ A sentence with a footnote.[^1]
 
 - A span whose attributes are written wrong, such as `{lang=q q}`, is ordinary text and gets no language.
 - `.v` and `.a` give a language only in a file whose front matter says `fwmd: 1` and names `vernacular` or `analysis`.
-- A paragraph, list, quote or table over 64 KB with no blank line in it shows "This part is too long to check". Put a blank line in it, or choose to check it anyway.
+- A long list, quote, table, indented text or run of lines that Vern cannot divide, over 128 KB, shows "This part is too long to check". Put a heading, with a blank line before it, between two stretches of it, or choose to check it anyway. The choice is forgotten when you next edit that part ([#629](https://github.com/johnml1135/vern/issues/629)). A blank line is enough between ordinary paragraphs, but not inside a list or indented text.
 
 In the dark theme:
 
@@ -81,13 +81,13 @@ A Markdown file of 56,000 lines used to hold up the editor for a second or more 
 | Longest time the editor was held (20-line paragraphs) | 1.2 s | 0.06 s |
 | Memory while reading | 389 MB | 191 MB |
 
-Since Vern reads Markdown with FieldWorks Markdown's reader, a paragraph, list, quote or table over 64 KB with no blank line in it is no longer cut into pieces: it shows "This part is too long to check" and a way to check it anyway. The integration suite checks a 56,000-line Markdown file end to end (14.5 s on a CI runner; the longest time the editor was held there was 361 ms, and the suite fails above 1.5 s).
+Since Vern reads Markdown with FieldWorks Markdown's reader, a long list, quote, table, indented text or unbroken run of lines is no longer cut into pieces. It is read and checked as one part, so typing in it checks all of it again, and over 128 KB it shows "This part is too long to check" and a way to check it anyway ([#616](https://github.com/johnml1135/vern/issues/616)). The integration suite checks a 56,000-line Markdown file end to end (14.5 s on a CI runner; the longest time the editor was held there was 361 ms, and the suite fails above 1.5 s).
 
 ## Who this is for
 
 ### Writer
 
-Mwajuma-style: a draft in Markdown, 500 to 5,000 words. Her `.md` file is checked like her text files, and her headings, links and code are left alone; footnotes are checked where she wrote them. Works. A draft of more than 64 KB with no blank line anywhere is not checked until she says "check anyway" ([#616](https://github.com/johnml1135/vern/issues/616)).
+Mwajuma-style: a draft in Markdown, 500 to 5,000 words. Her `.md` file is checked like her text files, and her headings, links and code are left alone; footnotes are checked where she wrote them. Works. A draft of more than 128 KB that is one list, one indented text or one unbroken run of lines is not checked until she says "check anyway" ([#616](https://github.com/johnml1135/vern/issues/616)), and she has to say it again after the next edit ([#629](https://github.com/johnml1135/vern/issues/629)).
 
 ### Translator
 
@@ -95,8 +95,8 @@ A book as USFM, 27 to 66 files: each file is checked as she opens it; the Words 
 
 ### Linguist
 
-Markdown notes: checked in the language the file declares, or the project's default for unmarked text; in `.fw.md` a nested span, a footnote and a language block in a quote each get their own language. XML, JSON and code are not checked unless she adds them to the setting. Works. A word list written as one table or list over 64 KB is not checked without "check anyway" ([#616](https://github.com/johnml1135/vern/issues/616)).
+Markdown notes: checked in the language the file declares, or the project's default for unmarked text; in `.fw.md` a nested span, a footnote and a language block in a quote each get their own language. XML, JSON and code are not checked unless she adds them to the setting. Works. A word list written as one table or list is checked up to 128 KB, all of it again at each keystroke ([#616](https://github.com/johnml1135/vern/issues/616)); over that it is not checked without "check anyway" ([#629](https://github.com/johnml1135/vern/issues/629)).
 
 ### Academic
 
-A long paper in Markdown (50,000 words): the editor stays free while Vern reads it. A paper with no blank lines at all is over the limit for one part, and says so ([#616](https://github.com/johnml1135/vern/issues/616)).
+A long paper in Markdown (50,000 words): the editor stays free while Vern reads it. A list or appendix in it over 128 KB that cannot be divided says so instead of being checked ([#616](https://github.com/johnml1135/vern/issues/616)).

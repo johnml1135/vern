@@ -70,9 +70,10 @@ export const LIMITS = {
   blockMaxChars: 64 * 1024,
   /**
    * The same for Markdown and fwmd, where FieldWorks Markdown gives no cut point in a long list, table, quote or
-   * indented text, so one block is often this long in an ordinary file (#616).
+   * indented text, so one block is often this long in an ordinary file (#616). Higher would let the parser's two
+   * unstepped calls (`readDefinitions`, `advanceDivs`) and its read step pass 100 ms on a list of very short items.
    */
-  markdownBlockMaxChars: 256 * 1024,
+  markdownBlockMaxChars: 128 * 1024,
   /** A piece cut out of a long block is at least this long ... */
   minPieceChars: 1024,
   /** ... and at most about this long (the first cut point after it is taken). */
