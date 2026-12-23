@@ -359,6 +359,14 @@ describe("what the user is told", () => {
     expect(seen.at(-1)).toContain("(duplicate_entry_id)");
   });
 
+  it("does not hold a refused document that was sent twice at once", async () => {
+    const e = await loaded();
+    expect((await e.lexicon(docs.Active)).ok).toBe(true);
+    const twice = await Promise.all([e.lexicon(docs.Invalid), e.lexicon(docs.Invalid)]);
+    expect(twice.map((r) => r.ok)).toEqual([false, false]);
+    expect(e.sentLexicon()?.content).toBe(lexiconContent(docs.Active));
+  });
+
   it("a clean resend, even a compatible migration, shows nothing", async () => {
     const seen: (string | undefined)[] = [];
     const logs: string[] = [];

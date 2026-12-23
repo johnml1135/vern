@@ -222,8 +222,12 @@ export class ServeEngine implements PanGlossEngine {
   readonly #wordLists = new Map<string, WordListsRequest>();
   /** The document each language (lowercase) was last taken with, by the serve `client` alone. */
   #held: { client: ServeClient; byLanguage: Map<string, string> } | undefined;
-  /** The roots `client` was last sent; put back to what it was when it refuses them. */
+  /**
+   * The roots `client` was last sent, answered or not, and the last it took. A refusal goes back to the taken ones,
+   * never to another send still unanswered, which may be refused too.
+   */
   #lexiconSent: (SentLexicon & { client: ServeClient }) | undefined;
+  #lexiconTaken: (SentLexicon & { client: ServeClient }) | undefined;
   /** The project `#wordLists` were sent to. */
   #wordListsOf: string | undefined;
 
@@ -365,6 +369,7 @@ export class ServeEngine implements PanGlossEngine {
           if (report.inputsStamp !== undefined) inputsStamp = report.inputsStamp;
           const notice = inactiveNotice(report);
           if (this.#lexiconSent) this.#lexiconSent.notice = notice;
+          this.#lexiconTaken = this.#lexiconSent;
           if (notice) this.#opts.onLog?.(`lexicon resent after start: ${notice}`);
           else if (report.compatibleMigration)
             this.#opts.onLog?.(
@@ -943,9 +948,11 @@ export class ServeEngine implements PanGlossEngine {
         "this PanGloss does not list lexicon in its ready capabilities",
       );
     const client = ready.value;
-    const before = this.#lexiconSent;
     const sent: SentLexicon & { client: ServeClient } = { client, content: lexiconContent(doc) };
     this.#lexiconSent = sent;
+    const refused = () => {
+      if (this.#lexiconSent === sent) this.#lexiconSent = this.#lexiconTaken;
+    };
     try {
       const reply = await client.request(
         "lexicon",
@@ -953,8 +960,10 @@ export class ServeEngine implements PanGlossEngine {
         requestOptions(opts),
       );
       const mapped = mapLexicon(reply);
-      if (mapped.ok) sent.notice = inactiveNotice(mapped.value);
-      else this.#lexiconSent = before;
+      if (mapped.ok) {
+        sent.notice = inactiveNotice(mapped.value);
+        this.#lexiconTaken = sent;
+      } else refused();
       if (
         mapped.ok &&
         this.#client === client &&
@@ -966,7 +975,7 @@ export class ServeEngine implements PanGlossEngine {
       }
       return mapped;
     } catch (e) {
-      this.#lexiconSent = before;
+      refused();
       return this.#failed(client, e);
     }
   }
