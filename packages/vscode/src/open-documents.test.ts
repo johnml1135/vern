@@ -89,6 +89,20 @@ describe("OpenDocuments (slim ADR 0005 record)", () => {
     expect(closed).toEqual(["a@2"]);
   });
 
+  it("gives the scan of an edited document the last outline, to search only around the edit", async () => {
+    const { docs, rec } = setup();
+    const doc = new FakeDoc("a", `${"- zorp blento quix\n".repeat(2000)}`);
+    docs.open(doc);
+    const first = await rec().outline(mdFormat);
+    doc.edit(doc.text);
+    docs.change(doc);
+    const second = await rec().outline(mdFormat);
+    // The same text's cuts are taken over, not searched for again.
+    expect(second).not.toBe(first);
+    expect(second?.runs?.[0]?.cuts).toBe(first?.runs?.[0]?.cuts);
+    expect(second?.runs?.[0]?.cuts.length).toBeGreaterThan(100);
+  });
+
   it("aborts record.signal on change and on close", () => {
     const { docs, rec } = setup();
     const doc = new FakeDoc("a", "one");

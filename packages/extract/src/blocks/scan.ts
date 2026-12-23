@@ -251,7 +251,8 @@ function* identify(
       shape === undefined &&
       !cuts.oversize.has(start) &&
       end - start > LIMITS.maxPieceChars &&
-      end - start <= LIMITS.markdownCutMaxChars
+      end - start <= LIMITS.markdownCutMaxChars &&
+      source.lineAt(end) - source.lineAt(start) <= LIMITS.markdownCutMaxLines
     ) {
       const cutting = yield* cutRun(source, [start, end], doc, divs, meta, options);
       if (cutting === undefined) return undefined;

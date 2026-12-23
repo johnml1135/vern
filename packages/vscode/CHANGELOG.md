@@ -40,7 +40,7 @@ Vern now reads `.md`, `.fw.md` and `.fwmd` files with FieldWorks Markdown's own 
 - Footnotes are checked where they are written, in their own language; footnote labels are not.
 - A word ends where the language changes, so `[a]{.v}'s` is two words.
 - `.v` and `.a` give no language in a file whose front matter does not say `fwmd: 1`.
-- A long list, quote, table, indented text or unbroken run of lines is now read as one part, so typing in it checks all of it again. Over 128 KB it shows "This part is too long to check" and a way to check it anyway; a heading between two of its stretches, with a blank line before the heading, divides it. It was read in small pieces before ([#616](https://github.com/johnml1135/vern/issues/616)).
+- A long list, table, or indented or `{.note}` paragraphs are read in pieces, so typing in the middle checks the piece you are in. One paragraph, a quote, a footnote, or a list with a `{...}` line is still read as one part; over 128 KB it shows "This part is too long to check" and a way to check it anyway, as does a list or table over 512 KB or 20,000 lines ([#616](https://github.com/johnml1135/vern/issues/616)).
 
 In FieldWorks Markdown's Rich Text Editor, **Pick gloss** and **Pick morpheme** now offer the entries of your project's dictionary, found by form or gloss as you type. **Pick gloss** fills in the gloss and word class and leaves your morpheme as you wrote it; **Pick morpheme** writes the form too. The sense picked is recorded in the file ([#549](https://github.com/johnml1135/vern/issues/549)).
 

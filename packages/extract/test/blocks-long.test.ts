@@ -277,15 +277,21 @@ describe("a list, over 128 KB", () => {
     for (let i = 0; text.length < chars; i++) text += `- ${words(i)}\n`;
     return text;
   };
-  it("is read in pieces up to `markdownCutMaxChars`, and is one block with a notice over it", () => {
+  it("is read in pieces up to the limits `findCuts` is given, and is one block with a notice over them", () => {
     for (const ex of FORMATS) {
       const cut = scanString(list(LIMITS.markdownBlockMaxChars * 2), blockFormatOf(ex)).outline;
       expect(cut.blocks.filter((b) => b.oversize)).toEqual([]);
       expect(Math.max(...cut.blocks.map((b) => b.end - b.start))).toBeLessThan(
         2 * LIMITS.maxPieceChars,
       );
-      const whole = scanString(list(LIMITS.markdownCutMaxChars + 1), blockFormatOf(ex)).outline;
-      expect(whole.blocks.map((b) => b.oversize)).toEqual(["block"]);
+      // Too many characters, or too many lines (very short items), for one step of `findCuts`.
+      for (const text of [
+        list(LIMITS.markdownCutMaxChars + 1),
+        "- zorp\n".repeat(LIMITS.markdownCutMaxLines + 1),
+      ]) {
+        const whole = scanString(text, blockFormatOf(ex)).outline;
+        expect(whole.blocks.map((b) => b.oversize)).toEqual(["block"]);
+      }
     }
   });
 });

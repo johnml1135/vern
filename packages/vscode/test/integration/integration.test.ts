@@ -2849,6 +2849,54 @@ suite("vern integration on the tam sample", () => {
     }
   });
 
+  test("a list of 200 KB is spell checked to its last item, and again where you type in the middle of it (#616)", async () => {
+    const dir = join(m.workspace, "long-list");
+    mkdirSync(dir, { recursive: true });
+    const path = join(dir, "list.md");
+    const typo = m.wordList.misspelling;
+    const [first] = m.story.lines as [string, ...string[]];
+    const item = `- ${first}\n`;
+    // Over the 128 KB a list that is one part may be: it has to be read in pieces to be checked at all.
+    const items = Math.ceil((200 * 1024) / item.length);
+    writeFileSync(path, `${item.repeat(items)}- ${typo}\n`);
+    const doc = await vscode.workspace.openTextDocument(vscode.Uri.file(path));
+    const editor = await vscode.window.showTextDocument(doc);
+    const found = () => api.spellFindings(doc.uri);
+    await timed("spell", "a list of 200 KB", async () => {
+      await until(
+        () => found().length > 0 && api.spellStatusText() === "$(check) Spell: on",
+        "the last item found and the check over",
+        120_000,
+      );
+    });
+    assert.deepStrictEqual(
+      found().map((f) => [f.word, doc.positionAt(f.start).line]),
+      [[typo, items]],
+      "only the misspelling in the last item",
+    );
+    const line = items >> 1;
+    const at = doc.lineAt(line).range.end;
+    await editor.edit((e) => e.insert(at, ` ${typo} `));
+    await timed("spell", "after typing in the middle of a list of 200 KB", async () => {
+      await until(() => found().length === 2, "the typed misspelling marked", 30_000);
+    });
+    assert.deepStrictEqual(
+      found()
+        .map((f) => doc.positionAt(f.start).line)
+        .sort((a, b) => a - b),
+      [line, items],
+    );
+    assert.ok(
+      !vscode.languages.getDiagnostics(doc.uri).some((d) => d.message.includes("too long")),
+      "no part of the list is left unchecked",
+    );
+    editor.revealRange(new vscode.Range(at, at), vscode.TextEditorRevealType.InCenter);
+    await takeScreenshot("spell-long-list", { theme: "both", settleMs: 2000 });
+    await vscode.commands.executeCommand("workbench.action.files.revert");
+    await vscode.commands.executeCommand("workbench.action.closeAllEditors");
+    rmSync(dir, { recursive: true, force: true });
+  });
+
   // Last on purpose (vern#621): VS Code holds a document for minutes after its editor closes, and the Words view and
   // the Root finder read every open document. Any later test would read both lists again.
   test("a 56,000-line Markdown file is spell checked in full and the extension host stays free while it is read (#253)", async () => {

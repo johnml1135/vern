@@ -74,9 +74,10 @@ export const LIMITS = {
   /** A block longer than this is not read (`oversize: "block"`), unless it is a fence or HTML block. */
   blockMaxChars: 64 * 1024,
   /**
-   * The same for Markdown and fwmd, where FieldWorks Markdown gives no cut point in a long list, table, quote or
-   * indented text, so one block is often this long in an ordinary file (#616). Higher would let the parser's two
-   * unstepped calls (`readDefinitions`, `advanceDivs`) and its read step pass 100 ms on a list of very short items.
+   * The same for Markdown and fwmd, where FieldWorks Markdown gives no cut point in a long paragraph, quote, footnote
+   * or list with a `{...}` line, so one block can be this long in an ordinary file (#616). Higher would let the
+   * parser's two unstepped calls (`readDefinitions`, `advanceDivs`) and its read step pass 100 ms on very short lines.
+   * A long list, table or indented text is cut by `findCuts` and does not come near it.
    */
   markdownBlockMaxChars: 128 * 1024,
   /** A piece cut out of a long block is at least this long ... */
@@ -84,10 +85,13 @@ export const LIMITS = {
   /** ... and at most about this long (the first cut point after it is taken). */
   maxPieceChars: 12 * 1024,
   /**
-   * A run of Markdown longer than this is not given to `findCuts`, which parses it in one step. Up to it, a long list,
-   * table or indented text is read in pieces of at most `maxPieceChars`, or near it.
+   * A run of Markdown longer than this, in characters or lines, is not given to `findCuts`, which parses it in one step.
+   * The step goes by the lines: at these sizes it stays about 100 ms on a loaded machine (CPU time, load 72 on 20 CPUs:
+   * 89 ms for 512 KB of ordinary list items, 97 ms for 18,700 lines of very short ones). Up to them, a long list, table
+   * or indented text is read in pieces of at most `maxPieceChars`, or near it.
    */
   markdownCutMaxChars: 512 * 1024,
+  markdownCutMaxLines: 20_000,
   /** One line over this is its own block, flagged `line` (design.md: "a single line over 100 KB can't be cut"). */
   longLineChars: 100_000,
   /** A whole-file format over this is not read unless asked (design.md: XML, JSON, code over 100 KB). */

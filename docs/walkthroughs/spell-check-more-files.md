@@ -51,7 +51,7 @@ A sentence with a footnote.[^1]
 
 - A span whose attributes are written wrong, such as `{lang=q q}`, is ordinary text and gets no language.
 - `.v` and `.a` give a language only in a file whose front matter says `fwmd: 1` and names `vernacular` or `analysis`.
-- A long list, quote, table, indented text or run of lines that Vern cannot divide, over 128 KB, shows "This part is too long to check". Put a heading, with a blank line before it, between two stretches of it, or choose to check it anyway. The choice is forgotten when you next edit that part ([#629](https://github.com/johnml1135/vern/issues/629)). A blank line is enough between ordinary paragraphs, but not inside a list or indented text.
+- A paragraph, a quote, a footnote, or a list with a `{...}` line in it is one part. Over 128 KB it shows "This part is too long to check". Put a blank line between two stretches of a paragraph (in a quote, end the quote), or choose to check it anyway. The choice is forgotten when you next edit that part ([#629](https://github.com/johnml1135/vern/issues/629)). A list or table over 512 KB or 20,000 lines is also one part; put a heading, with a blank line before it, in the middle of it.
 
 In the dark theme:
 
@@ -81,13 +81,17 @@ A Markdown file of 56,000 lines used to hold up the editor for a second or more 
 | Longest time the editor was held (20-line paragraphs) | 1.2 s | 0.06 s |
 | Memory while reading | 389 MB | 191 MB |
 
-Since Vern reads Markdown with FieldWorks Markdown's reader, a long list, quote, table, indented text or unbroken run of lines is no longer cut into pieces. It is read and checked as one part, so typing in it checks all of it again, and over 128 KB it shows "This part is too long to check" and a way to check it anyway ([#616](https://github.com/johnml1135/vern/issues/616)). The integration suite checks a 56,000-line Markdown file end to end (14.5 s on a CI runner; the longest time the editor was held there was 361 ms, and the suite fails above 1.5 s).
+A long list, a table, or indented or `{.note}` paragraphs are read in pieces too, at the places FieldWorks Markdown allows, so typing in the middle of one checks the piece you are in (a few thousand characters) and not the whole of it ([#616](https://github.com/johnml1135/vern/issues/616)). One paragraph, a quote, a footnote and a list with a `{...}` line in it are still read as one part. The integration suite checks a 200 KB list, types in its middle, and checks a 56,000-line Markdown file end to end.
+
+![A 200 KB list with a misspelling typed in its middle, underlined](img/spell-long-list.light.png)
+
+![The same in the dark theme](img/spell-long-list.dark.png)
 
 ## Who this is for
 
 ### Writer
 
-Mwajuma-style: a draft in Markdown, 500 to 5,000 words. Her `.md` file is checked like her text files, and her headings, links and code are left alone; footnotes are checked where she wrote them. Works. A draft of more than 128 KB that is one list, one indented text or one unbroken run of lines is not checked until she says "check anyway" ([#616](https://github.com/johnml1135/vern/issues/616)), and she has to say it again after the next edit ([#629](https://github.com/johnml1135/vern/issues/629)).
+Mwajuma-style: a draft in Markdown, 500 to 5,000 words. Her `.md` file is checked like her text files, and her headings, links and code are left alone; footnotes are checked where she wrote them. A draft that is one long list or indented text is checked as she types, a piece at a time. Works. A draft of more than 128 KB that is one unbroken run of lines or one quote is not checked until she says "check anyway", and she has to say it again after the next edit ([#629](https://github.com/johnml1135/vern/issues/629)).
 
 ### Translator
 
@@ -95,8 +99,8 @@ A book as USFM, 27 to 66 files: each file is checked as she opens it; the Words 
 
 ### Linguist
 
-Markdown notes: checked in the language the file declares, or the project's default for unmarked text; in `.fw.md` a nested span, a footnote and a language block in a quote each get their own language. XML, JSON and code are not checked unless she adds them to the setting. Works. A word list written as one table or list is checked up to 128 KB, all of it again at each keystroke ([#616](https://github.com/johnml1135/vern/issues/616)); over that it is not checked without "check anyway" ([#629](https://github.com/johnml1135/vern/issues/629)).
+Markdown notes: checked in the language the file declares, or the project's default for unmarked text; in `.fw.md` a nested span, a footnote and a language block in a quote each get their own language. XML, JSON and code are not checked unless she adds them to the setting. Works. A word list written as one table or list is checked as she types, a piece at a time, up to 512 KB or 20,000 lines; over that it is not checked without "check anyway" ([#629](https://github.com/johnml1135/vern/issues/629)).
 
 ### Academic
 
-A long paper in Markdown (50,000 words): the editor stays free while Vern reads it. A list or appendix in it over 128 KB that cannot be divided says so instead of being checked ([#616](https://github.com/johnml1135/vern/issues/616)).
+A long paper in Markdown (50,000 words): the editor stays free while Vern reads it, and a long list or table in an appendix is read in pieces. Works. A quotation or one unbroken paragraph over 128 KB says it is too long instead of being checked.
