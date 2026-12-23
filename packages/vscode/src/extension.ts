@@ -251,17 +251,17 @@ export function activate(context: vscode.ExtensionContext): VernApi {
   });
   const renderChanges = () => {
     const time = (since: number) => new Date(since).toLocaleTimeString();
+    const changes = [
+      ...(session.project ? [{ source: session.project.sourcePath, change: session.change }] : []),
+      ...extraChanges.changes,
+    ];
     const v = grammarChangeStatus(
-      [
-        ...(session.project
-          ? [{ source: session.project.sourcePath, change: session.change }]
-          : []),
-        ...extraChanges.changes,
-      ].map(({ source, change }) => ({
+      changes.map(({ source, change }) => ({
         project: source,
         change,
         time: change.kind === "current" ? "" : time(change.since),
       })),
+      projectLabels(changes.map((c) => c.source)),
     );
     if (!changeItem) return;
     if (!v) {
@@ -385,15 +385,32 @@ export function activate(context: vscode.ExtensionContext): VernApi {
     session.project?.cachedPath === p
       ? session.project.sourcePath
       : extraProjects.find((x) => x.handle.cachedPath === p)?.source;
-  /** What each of these projects is called, two with one name told apart (#606). */
+  /** The own file of each copy named so far: a project picked before another keeps its serve and its status line. */
+  const sourcesSeen = new Map<string, string>();
+  /**
+   * What to call a project, given its copy or its own file. Two with one name are told apart (#606, #636), among
+   * the open projects and the `more` asked about.
+   */
+  const projectLabels = (more: readonly string[]) => {
+    const sources = new Map<string, string>();
+    for (const p of [
+      session.project?.cachedPath,
+      ...extraProjects.map((x) => x.handle.cachedPath),
+      ...more,
+    ]) {
+      if (p === undefined) continue;
+      const source = sourceOf(p) ?? sourcesSeen.get(p) ?? p;
+      sourcesSeen.set(p, source);
+      sources.set(p, source);
+    }
+    const own = [...new Set(sources.values())];
+    const names = toldApart(own.map((source) => ({ name: basename(source, ".fwdata"), source })));
+    const named = new Map(own.map((source, i) => [source, names[i] as string]));
+    return (path: string) => named.get(sources.get(path) ?? path) ?? basename(path, ".fwdata");
+  };
   const grammarLabels = (projects: readonly string[]) => {
-    const names = toldApart(
-      projects.map((p) => ({
-        name: grammarOf(p)?.name ?? basename(p, ".fwdata"),
-        source: sourceOf(p) ?? p,
-      })),
-    );
-    return new Map(projects.map((p, i) => [p, names[i]]));
+    const label = projectLabels(projects);
+    return new Map(projects.map((p) => [p, label(p)]));
   };
   const refusalTooltip = (markdown: string) => {
     const tooltip = new vscode.MarkdownString(markdown);
@@ -402,17 +419,23 @@ export function activate(context: vscode.ExtensionContext): VernApi {
   };
   context.subscriptions.push(
     vscode.commands.registerCommand(OPEN_REFUSED_COMMAND, async (path: unknown) => {
-      const file = await chooseRefused(path, rootsRefusals(), openRefusals(), async (files) => {
-        const picked = await vscode.window.showQuickPick(
-          files.map((f) => ({
-            label: basename(f.file),
-            description: f.detail,
-            file: f.file,
-          })),
-          { placeHolder: "Open which refused file?", matchOnDescription: true },
-        );
-        return picked?.file;
-      });
+      const file = await chooseRefused(
+        path,
+        rootsRefusals(),
+        openRefusals(),
+        async (files) => {
+          const picked = await vscode.window.showQuickPick(
+            files.map((f) => ({
+              label: basename(f.file),
+              description: f.detail,
+              file: f.file,
+            })),
+            { placeHolder: "Open which refused file?", matchOnDescription: true },
+          );
+          return picked?.file;
+        },
+        projectLabels(rootsRefusals().map((n) => n.project)),
+      );
       if (file) await vscode.window.showTextDocument(vscode.Uri.file(file));
     }),
   );
@@ -426,10 +449,19 @@ export function activate(context: vscode.ExtensionContext): VernApi {
       lists.length > 0 || roots.some((r) => r.file !== undefined),
     );
     if (!statusItem) return;
-    const v = statusView(loadedStates(), project(), roots, lists);
+    const loaded = loadedStates();
+    const picked = project();
+    const label = projectLabels([
+      ...loaded.map((l) => l.project),
+      ...roots.map((r) => r.project),
+      ...(picked ? [picked] : []),
+    ]);
+    const v = statusView(loaded, picked, roots, lists, label);
     statusItem.text = v.text;
     statusItem.tooltip = v.markdown === undefined ? v.tooltip : refusalTooltip(v.markdown);
     statusItem.show();
+    // It names the same projects, so an added one of the same name changes it too.
+    renderChanges();
   };
   lexiconNotices.onChange(render);
   context.subscriptions.push({ dispose: () => lexiconNotices.dispose() });
@@ -631,14 +663,20 @@ export function activate(context: vscode.ExtensionContext): VernApi {
   }
 
   /** The name and index of a project (the open one when none is named). */
-  function grammarOf(project?: string): { name: string; index: ProjectIndex } | undefined {
+  function grammarOf(
+    project?: string,
+  ): { name: string; source: string; index: ProjectIndex } | undefined {
     const open = session.project;
     if (!project || project === open?.cachedPath)
       return open && session.index
-        ? { name: basename(open.sourcePath, ".fwdata"), index: session.index }
+        ? {
+            name: basename(open.sourcePath, ".fwdata"),
+            source: open.sourcePath,
+            index: session.index,
+          }
         : undefined;
     const p = extraProjects.find((x) => x.handle.cachedPath === project);
-    return p && { name: basename(p.source, ".fwdata"), index: p.index };
+    return p && { name: basename(p.source, ".fwdata"), source: p.source, index: p.index };
   }
 
   /** What a routed search needs, or undefined when `vern.grammarProjects` adds no project to the open one. */

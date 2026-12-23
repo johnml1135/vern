@@ -46,7 +46,7 @@ export interface AnalysisDeps {
   /** The projects a span may go to and the default one, as search routes them (#95). Syncs `vern.grammarProjects`. */
   routing(): Promise<{ catalog: readonly CatalogProject[]; defaultProject?: string }>;
   /** A project's name and index (the open project when none is named); undefined when it is not open. */
-  grammar(project?: string): { name: string; index: ProjectIndex } | undefined;
+  grammar(project?: string): { name: string; source: string; index: ProjectIndex } | undefined;
   /** A line for the Vern output channel. */
   log(line: string): void;
   /** Webview method names in call order, for the integration test. */

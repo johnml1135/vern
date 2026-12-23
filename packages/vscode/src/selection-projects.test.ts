@@ -16,10 +16,15 @@ const sel = (...projects: (string | undefined)[]): SelectionState => ({
 });
 const ws = [{ id: "x", kind: "vern", rtl: false, isDefault: true, ldml: "none" }] as const;
 const lookup =
-  (open: Record<string, string>, openName = "Open"): GrammarLookup =>
+  (
+    open: Record<string, string>,
+    openName = "Open",
+    sources: Record<string, string> = {},
+  ): GrammarLookup =>
   (p) => {
     const name = p === undefined ? openName : open[p];
-    return name ? { name, index: { ws: () => [...ws] } } : undefined;
+    const source = sources[p ?? ""] ?? p ?? `/open/${openName}.fwdata`;
+    return name ? { name, source, index: { ws: () => [...ws] } } : undefined;
   };
 
 describe("withProjects", () => {
@@ -52,6 +57,18 @@ describe("withProjects", () => {
     );
     expect(r.projects?.["/a/P.fwdata"]?.name).toBe("P (a)");
     expect(r.projects?.["/b/P.fwdata"]?.name).toBe("P (b)");
+  });
+
+  it("adds the project's own folder, not that of the copy Vern reads (#635)", () => {
+    const r = withProjects(
+      sel(undefined, "/cache/9f3a-2/P.fwdata"),
+      lookup({ "/cache/9f3a-2/P.fwdata": "P" }, "P", {
+        "": "/fw/north/P.fwdata",
+        "/cache/9f3a-2/P.fwdata": "/fw/south/P.fwdata",
+      }),
+      "/cache/1b2c-1/P.fwdata",
+    );
+    expect(Object.values(r.projects ?? {}).map((p) => p.name)).toEqual(["P (north)", "P (south)"]);
   });
 
   it("does not change its input", () => {

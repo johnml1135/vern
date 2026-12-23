@@ -332,3 +332,55 @@ describe("grammarChangeStatus (#327, #336)", () => {
     );
   });
 });
+
+describe("two projects with one file name (#636)", () => {
+  const names = new Map([
+    ["/cache/1/P.fwdata", "P (north)"],
+    ["/cache/2/P.fwdata", "P (south)"],
+  ]);
+  const nameOf = (path: string) => names.get(path) ?? path;
+  const loaded = [...names.keys()].map((project) => ({
+    project,
+    state: { kind: "idle" } as const,
+  }));
+  const refusal = { project: "/cache/2/P.fwdata", message: "no", file: "/w/roots.ta.json" };
+
+  it("names each in the status bar, its engine lines and the roots refusal line", () => {
+    const v = statusView(loaded, undefined, [refusal], [], nameOf);
+    expect(v.text).toBe("$(book) Vern: P (north) idle, $(book) P (south) idle $(warning)");
+    expect(v.tooltip.split("\n").slice(0, 3)).toEqual([
+      "P (south): PanGloss refused the roots: no",
+      "P (north): stopped",
+      "P (south): stopped",
+    ]);
+  });
+
+  it("names the picked project so while nothing is loaded", () => {
+    expect(statusView([], "/cache/1/P.fwdata", [], [], nameOf).text).toBe(
+      "$(book) Vern: P (north)",
+    );
+  });
+
+  it("names the refused roots file's project so in the list to open", async () => {
+    let shown: string[] = [];
+    await chooseRefused(
+      undefined,
+      [refusal, { project: "/cache/1/P.fwdata", message: "no", file: "/w2/roots.ta.json" }],
+      [],
+      async (files) => {
+        shown = files.map((f) => f.detail);
+        return undefined;
+      },
+      nameOf,
+    );
+    expect(shown).toEqual(["P (south): no", "P (north): no"]);
+  });
+
+  it("names a changed project so", () => {
+    const v = grammarChangeStatus(
+      [{ project: "/cache/2/P.fwdata", change: { kind: "changed", since: 0 }, time: "1:00" }],
+      nameOf,
+    );
+    expect(v?.text).toBe("$(warning) P (south): changed in FieldWorks, click to reload");
+  });
+});

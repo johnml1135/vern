@@ -26,6 +26,9 @@ export interface RefusedFile {
   detail: string;
 }
 
+/** What to call a project given by a path. Two with one file name need more than it (`toldApart`, #636). */
+export type ProjectNameOf = (path: string) => string;
+
 /**
  * What "Open Refused File" opens: the link's `path` when it is a refused file, otherwise the only refused file, or the
  * one `pick` answers with when there are several.
@@ -35,6 +38,7 @@ export async function chooseRefused(
   notices: readonly RootsRefusal[],
   refusedLists: readonly { path: string; reason: string; grammar?: string | undefined }[],
   pick: (files: readonly RefusedFile[]) => PromiseLike<string | undefined>,
+  nameOf: ProjectNameOf = baseName,
 ): Promise<string | undefined> {
   if (path !== undefined) return refusedFile(path, notices, refusedLists);
   // A list file is listed once, however many reasons it was refused for.
@@ -46,7 +50,7 @@ export async function chooseRefused(
     ]);
   const files = [
     ...notices.flatMap((n) =>
-      n.file ? [{ file: n.file, detail: `${baseName(n.project)}: ${n.message}` }] : [],
+      n.file ? [{ file: n.file, detail: `${nameOf(n.project)}: ${n.message}` }] : [],
     ),
     ...[...lists].map(([file, details]) => ({ file, detail: details.join("; ") })),
   ];
@@ -115,12 +119,13 @@ export function statusView(
   project: string | undefined,
   notices: readonly RootsRefusal[] = [],
   refusedLists: readonly { path: string; reason: string; grammar?: string | undefined }[] = [],
+  nameOf: ProjectNameOf = baseName,
 ): StatusView {
-  const base = statusBase(loaded, project);
+  const base = statusBase(loaded, project, nameOf);
   if (notices.length === 0 && refusedLists.length === 0) return base;
   const refusals = [
     ...notices.map((n) => ({
-      line: `${baseName(n.project)}: PanGloss refused the roots: ${n.message}`,
+      line: `${nameOf(n.project)}: PanGloss refused the roots: ${n.message}`,
       file: n.file,
     })),
     ...refusedLists.map((l) => ({
@@ -138,21 +143,25 @@ export function statusView(
   };
 }
 
-function statusBase(loaded: readonly LoadedState[], project: string | undefined): StatusView {
+function statusBase(
+  loaded: readonly LoadedState[],
+  project: string | undefined,
+  nameOf: ProjectNameOf,
+): StatusView {
   if (loaded.length === 0) {
     return project
       ? {
-          text: `$(book) Vern: ${baseName(project)}`,
+          text: `$(book) Vern: ${nameOf(project)}`,
           tooltip: "Engine starts on first use. Click to pick another project.",
         }
       : { text: "$(book) Vern: no project", tooltip: "Click to pick a FieldWorks project." };
   }
   const parts = loaded.map((l) => ({ l, ...part(l) }));
   const text = parts
-    .map((p, i) => `${p.icon} ${i === 0 ? "Vern: " : ""}${baseName(p.l.project)} ${p.label}`)
+    .map((p, i) => `${p.icon} ${i === 0 ? "Vern: " : ""}${nameOf(p.l.project)} ${p.label}`)
     .join(", ");
   const tooltip = [
-    ...parts.map((p) => `${baseName(p.l.project)}: ${p.detail}`),
+    ...parts.map((p) => `${nameOf(p.l.project)}: ${p.detail}`),
     "Click to pick another project.",
   ].join("\n");
   return { text, tooltip };
@@ -239,22 +248,19 @@ export function languageStatus(
  */
 export function grammarChangeStatus(
   projects: readonly { project: string; change: GrammarChange; time: string }[],
+  nameOf: ProjectNameOf = baseName,
 ): StatusView | undefined {
   const pending = projects.filter((p) => p.change.kind !== "current");
   if (pending.length === 0) return undefined;
-  const changed = pending
-    .filter((p) => p.change.kind === "changed")
-    .map((p) => baseName(p.project));
-  const writing = pending
-    .filter((p) => p.change.kind === "writing")
-    .map((p) => baseName(p.project));
+  const changed = pending.filter((p) => p.change.kind === "changed").map((p) => nameOf(p.project));
+  const writing = pending.filter((p) => p.change.kind === "writing").map((p) => nameOf(p.project));
   const what = [
     "Reloading builds the grammar again from the project as FieldWorks saved it, checks every open document,",
     "the Words list, Search, the analysis panel, the Root finder again, and keeps no answer from before.",
     "Vern never reloads by itself.",
   ];
   const lines = pending.map((p) => {
-    const name = baseName(p.project);
+    const name = nameOf(p.project);
     return p.change.kind === "writing"
       ? `You asked to reload at ${p.time}, but FieldWorks was still writing ${name}, so nothing was loaded for it. Click again when FieldWorks has finished saving.`
       : `${name} changed in FieldWorks (seen at ${p.time}). Vern is still using the older grammar.`;
