@@ -2586,7 +2586,12 @@ suite("vern integration on the tam sample", () => {
         { rule: { id: "saltillo", from: "ʼ", to: "'", note: "epenthetic glottal" } },
       ],
     });
-    await until(() => existsSync(policyFile), "the policy file to be written", 30_000);
+    // One write per added value: the file is there after the first, so wait for the last.
+    await until(
+      () => existsSync(policyFile) && readFileSync(policyFile, "utf8").includes("saltillo"),
+      "both values to be written",
+      30_000,
+    );
     assert.strictEqual(
       readFileSync(policyFile, "utf8"),
       'format = "pangloss-text-policy/v1"\nlanguage = "ta"\n\n[segmentation.joiners]\nadd = ["\'"]\n\n[normalization.equivalences]\nadd = [\n  { id = "saltillo", from = "ʼ", to = "\'", note = "epenthetic glottal" },\n]\n',
@@ -2595,8 +2600,19 @@ suite("vern integration on the tam sample", () => {
     // PanGloss took the file (it answered `changed`); packages/engine/test/live/tam-text-policy.test.ts asserts that a real
     // PanGloss then reports the joiner with source workspace.
     await until(() => sent() > before, "the running serve to take the policy", 30_000);
-    await vscode.commands.executeCommand("workbench.action.closeQuickOpen");
-    await closed;
+    // The picker is shown only once every value is applied, and closing it before that does nothing.
+    let open = true;
+    void closed.then(() => {
+      open = false;
+    });
+    await until(
+      () => {
+        if (open) void vscode.commands.executeCommand("workbench.action.closeQuickOpen");
+        return !open;
+      },
+      "the picker to close",
+      30_000,
+    );
     await until(watched.reported, "the watcher to report the policy file", 30_000);
     watched.dispose();
     const clearsBefore = policyClears();
