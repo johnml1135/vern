@@ -31,6 +31,8 @@ export interface PickerHost {
   projectChosen(): boolean;
   /** Vern's "Add Another FieldWorks Project". */
   addProject(): void;
+  /** The icon of the button that does. */
+  addIcon: vscode.QuickInputButton["iconPath"];
   /** The open projects, the chosen one first. */
   grammars(): Promise<readonly PickerGrammar[]>;
   engine(project: string): Promise<Result<PanGlossEngine>>;
@@ -158,6 +160,7 @@ export function pickFromLexicon(
           ...message(`No open project has the language "${request.exampleLang ?? request.lang}"`),
           detail: "Press Enter to add another FieldWorks project that has it",
           addProject: true,
+          buttons: [{ iconPath: host.addIcon, tooltip: "Add Another FieldWorks Project" }],
         },
       ];
       qp.busy = false;
@@ -214,15 +217,18 @@ export function pickFromLexicon(
     let picked: PickerResult | null = null;
     qp.onDidChangeValue((value) => void search?.(value).catch(failed));
     const close = () => qp.hide();
+    const addProject = () => {
+      qp.hide();
+      host.addProject();
+    };
+    qp.onDidTriggerItemButton(({ item }) => {
+      if (item.addProject) addProject();
+    });
     qp.onDidAccept(() => {
       // The rows shown are for older text until the running search answers.
       if (qp.busy) return;
       const item = qp.selectedItems[0] ?? qp.activeItems[0];
-      if (item?.addProject) {
-        qp.hide();
-        host.addProject();
-        return;
-      }
+      if (item?.addProject) return addProject();
       if (item?.didYouMean !== undefined) {
         qp.value = item.didYouMean;
         void search?.(item.didYouMean).catch(failed);

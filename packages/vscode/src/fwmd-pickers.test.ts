@@ -53,7 +53,12 @@ const swh: PickerGrammar = {
 };
 
 function quickPick() {
-  const on: Record<string, ((v?: string) => void)[]> = { value: [], accept: [], hide: [] };
+  const on: Record<string, ((v?: string) => void)[]> = {
+    value: [],
+    accept: [],
+    hide: [],
+    button: [],
+  };
   const listen = (name: string) => (f: (v?: string) => void) => {
     on[name]?.push(f);
     return { dispose() {} };
@@ -77,9 +82,13 @@ function quickPick() {
     onDidChangeValue: listen("value"),
     onDidAccept: listen("accept"),
     onDidHide: listen("hide"),
+    onDidTriggerItemButton: listen("button"),
     type(value: string) {
       qp.value = value;
       for (const f of on.value ?? []) f(value);
+    },
+    press(item: PickerItem | undefined) {
+      for (const f of on.button ?? []) f({ item, button: item?.buttons?.[0] } as never);
     },
     accept(item: PickerItem | undefined) {
       qp.selectedItems = item ? [item] : [];
@@ -111,6 +120,7 @@ function setup(
     engine: async () => engine,
     costTable: async () => undefined,
     addProject: () => {},
+    addIcon: { id: "add" } as never,
     ...more,
   };
   const result = pickFromLexicon(
@@ -292,6 +302,16 @@ describe("FieldWorks Markdown pickers", () => {
     expect(qp.items[0]?.detail).toContain("add another FieldWorks project");
     expect(JSON.stringify(qp.items)).not.toContain("vern.");
     qp.accept(qp.items[0]);
+    expect(addProject).toHaveBeenCalledTimes(1);
+    await expect(result).resolves.toBeNull();
+  });
+
+  it("gives the missing-language message a button that adds a project (#604)", async () => {
+    const addProject = vi.fn();
+    const { qp, result } = setup(ok(await fake({})), { addProject }, { lang: "fr" });
+    await settle();
+    expect(qp.items[0]?.buttons?.map((b) => b.tooltip)).toEqual(["Add Another FieldWorks Project"]);
+    qp.press(qp.items[0]);
     expect(addProject).toHaveBeenCalledTimes(1);
     await expect(result).resolves.toBeNull();
   });
