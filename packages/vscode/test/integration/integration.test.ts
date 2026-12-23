@@ -1800,11 +1800,16 @@ suite("vern integration on the tam sample", () => {
         added() ?? "",
         /added second, for Tamil and qaa-x-two\..*Your main project, tam, already checks Tamil/,
       );
+      // A toast shows one line until it has the focus, and the picture is of the whole message.
+      await vscode.commands.executeCommand("notifications.focusToasts");
+      await vscode.commands.executeCommand("notification.expand");
       await takeScreenshot("add-project-message", {
         theme: "both",
         keepNotifications: true,
         settleMs: 800,
       });
+      await vscode.commands.executeCommand("notifications.clearAll");
+      await vscode.commands.executeCommand("workbench.action.focusActiveEditorGroup");
       await until(
         () => api.spellFindings(doc.uri).length === 1,
         "the second language to be checked",
