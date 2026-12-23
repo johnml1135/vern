@@ -15,7 +15,11 @@ Open a file in your second language. The status bar says **Spell: off: no gramma
 
 ## 2. Add the second project
 
-Click that status bar message, or run **Vern: Add Another FieldWorks Project**. You get the same list as **Vern: Pick FieldWorks Project**, without the projects that are already open. It can also browse for a project or open a backup.
+Click that status bar message, or run **Vern: Add Another FieldWorks Project**. You can also click the project name on the status bar, or run **Vern: Pick FieldWorks Project**, and choose **Add another project…**, the last row. Picking any other project there replaces your main one.
+
+![The last row of the project list adds another project](img/add-project-pick-row.light.png)
+
+You get the same list as **Vern: Pick FieldWorks Project**, without the projects that are already open. It can also browse for a project or open a backup.
 
 ![The list of projects to add](img/add-project-list.light.png)
 
@@ -23,9 +27,14 @@ Pick the project. Vern only reads it.
 
 **What you should see**
 
-- A message that the project was added.
+- A message that the project was added. It names the project's languages, and says which of them your main project already checks; the added project is not used for those. For a project of one region's form of a language your main project has, it also says where text marked only with the language goes.
+
+![The message names the languages](img/add-project-message.light.png)
+
+The message shows one line until you open it with its arrow. Here it goes on to say: *Your main project, tam, already checks Tamil, so second is not used for Tamil.*
+
 - Your second language is now checked. Your main project is still your main project.
-- The **Words** view, if you have it open, reads your folder again and lists those words under their own project instead of **No grammar for the span's language**.
+- The **Words** view and the **Root finder**, if you have them open, follow. The Words view reads your folder again and lists those words under their own project instead of **No grammar for the span's language**. The Root finder offers the added language; it keeps a run and its rows unless the change affects the words of the language it shows.
 
 ![The second language checked, with the misspelled word marked](img/add-project-checked.light.png)
 
@@ -46,12 +55,14 @@ Run **Vern: Remove a FieldWorks Project** and pick it. The command is offered on
 
 **What you should see**
 
-- That language has no grammar again, and its marks go. The project's files are not changed.
+- That language has no grammar again, and its marks go. The Root finder no longer offers it. The project's files are not changed.
 
 ## In the dark theme
 
 ![No grammar for the second language, dark](img/add-project-no-grammar.dark.png)
+![The last row of the project list, dark](img/add-project-pick-row.dark.png)
 ![The list of projects to add, dark](img/add-project-list.dark.png)
+![The added message, dark](img/add-project-message.dark.png)
 ![The second language checked, dark](img/add-project-checked.dark.png)
 ![The list of added projects, dark](img/remove-project-list.dark.png)
 
@@ -59,12 +70,12 @@ Run **Vern: Remove a FieldWorks Project** and pick it. The command is offered on
 
 ### Writer
 
-Mwajuma can follow the status bar message to the list without knowing what a setting is. She may not find the command otherwise, because the project list she clicks has no **Add** row ([#611](https://github.com/johnml1135/vern/issues/611)).
+Mwajuma can follow the status bar message to the list without knowing what a setting is, and the project list she clicks ends with **Add another project…**.
 
 ### Translator
 
-A back-translation in a second language is checked as soon as its project is added. The same missing row applies ([#611](https://github.com/johnml1135/vern/issues/611)). Refused word lists from two projects with one name are hard to tell apart ([#606](https://github.com/johnml1135/vern/issues/606)).
+A back-translation in a second language is checked as soon as its project is added. Refused word lists from two projects with one name are hard to tell apart ([#606](https://github.com/johnml1135/vern/issues/606)).
 
 ### Linguist
 
-Ana can keep two grammars open without editing JSON. Vern does not say which languages the added project brought, or that her main project already covers one ([#612](https://github.com/johnml1135/vern/issues/612)). The Words view asks only one grammar about each word ([#536](https://github.com/johnml1135/vern/issues/536)).
+Ana can keep two grammars open without editing JSON, and the message says which languages the added one brought and which her main project already checks. A project that changes the words of the language shown in the Root finder starts it again, so rows not yet accepted are gone ([#631](https://github.com/johnml1135/vern/issues/631)). The Words view asks only one grammar about each word ([#536](https://github.com/johnml1135/vern/issues/536)).
