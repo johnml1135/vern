@@ -2875,6 +2875,22 @@ suite("vern integration on the tam sample", () => {
         "PanGloss to take the file that came with its folder",
         30_000,
       );
+      // Another folder put in its place in one go: VS Code reports only that `.pangloss` changed.
+      const next = join(aside, "next");
+      mkdirSync(next);
+      writeFileSync(
+        join(next, "text-policy.ta.toml"),
+        'format = "pangloss-text-policy/v1"\nlanguage = "ta"\n\n[non_word_rules]\nurls = true\n',
+      );
+      await sleep(2000);
+      const beforeSwap = taken();
+      renameSync(folder, join(aside, "old"));
+      renameSync(next, folder);
+      await until(
+        () => taken().some((l) => !beforeSwap.includes(l)),
+        "PanGloss to take the file of the folder put in its place",
+        30_000,
+      );
       const clearsBefore = policyClears();
       renameSync(folder, arriving);
       await until(

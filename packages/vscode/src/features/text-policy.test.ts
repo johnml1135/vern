@@ -324,6 +324,29 @@ describe("Text Policy feature", () => {
     expect(sent).toHaveLength(2);
   });
 
+  it("sends a replaced .pangloss folder's file, and nothing for a change that leaves the files as sent (#682)", async () => {
+    const { engine } = await setup();
+    const documents = () =>
+      engine.textPolicyCalls.flatMap((c) => (c as { document?: string }).document ?? []);
+    const folder = { fsPath: join(root, ".pangloss") };
+    const text = (rules: string) =>
+      `format = "pangloss-text-policy/v1"\nlanguage = "swh"\n\n[non_word_rules]\n${rules}\n`;
+    mkdirSync(folder.fsPath);
+    writeFileSync(textPolicyPath(root, "swh"), text("urls = true"));
+    h.folder.create?.(folder);
+    await until(() => documents().length === 1, 2_000);
+    // Vern's own writes can raise a change of the folder: the policy files are as sent, so nothing goes out.
+    writeFileSync(join(folder.fsPath, "roots.swh.json"), "{}");
+    h.folder.change?.(folder);
+    await settle();
+    expect(documents()).toHaveLength(1);
+    // Another folder renamed into its place raises only a change.
+    writeFileSync(textPolicyPath(root, "swh"), text("emails = true"));
+    h.folder.change?.(folder);
+    await until(() => documents().length === 2, 2_000);
+    expect(documents()[1]).toBe(text("emails = true"));
+  });
+
   it("ignores a change when no folder is open", async () => {
     const { sent } = await setup({ folder: undefined });
     h.handlers.change?.({ fsPath: join(root, ".pangloss", "text-policy.swh.toml") });

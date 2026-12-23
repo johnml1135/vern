@@ -83,7 +83,7 @@ Vern does only the bookkeeping of its own delta: taking out a value this file ad
 
 ## 4. Edit the file by hand, or share it
 
-The file is plain text and meant to be shared with the team (commit it with your project). A change on disk (your editor, a `git pull`, deleting the file) is sent to PanGloss at once, with no reload. That includes a first pull that brings the `.pangloss` folder itself, and removing the folder. Use the last row, **Open .pangloss/text-policy.ta.toml**, to open it.
+The file is plain text and meant to be shared with the team (commit it with your project). A change on disk (your editor, a `git pull`, deleting the file) is sent to PanGloss at once, with no reload. That includes a first pull that brings the `.pangloss` folder itself, and removing or replacing the folder. Use the last row, **Open .pangloss/text-policy.ta.toml**, to open it.
 
 If PanGloss does not take what is on disk after a hand edit, a pull or an undo, Vern says so once, naming the file and giving PanGloss's own reason. For example, after saving `emails = "yes"`, where only `true` or `false` will do:
 

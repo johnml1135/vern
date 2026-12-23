@@ -74,9 +74,16 @@ export interface TextPolicyDeps {
  * it again once it is up, because what it refused while loading is only in the log.
  */
 export function register(context: vscode.ExtensionContext, deps: TextPolicyDeps): void {
+  /** What each grammar's files said when they were last read for a send, by its tags. */
+  const lastSent = new Map<string, string>();
+  const keyOf = (tags: readonly string[], def: string | undefined) => `${tags.join(",")}|${def}`;
   const syncAll = createPolicySync({
     engines: () => deps.loadedEngines(),
-    requestsFor: (tags, defaultTag) => deps.requestsFor(tags, defaultTag),
+    requestsFor: (tags, defaultTag) => {
+      const requests = deps.requestsFor(tags, defaultTag);
+      lastSent.set(keyOf(tags, defaultTag), JSON.stringify(requests));
+      return requests;
+    },
     log: (line) => deps.log(line),
   });
 
@@ -191,6 +198,20 @@ export function register(context: vscode.ExtensionContext, deps: TextPolicyDeps)
   // reports only the folder when the folder goes (#682). PanGloss answers `changed: false` for what it holds.
   const folder = vscode.workspace.createFileSystemWatcher("**/.pangloss");
   const moved = (uri: vscode.Uri): void => sendIfIn(dirname(uri.fsPath));
+  /**
+   * A folder put in the place of another reports only that `.pangloss` changed. Anything written in it may report the
+   * same, Vern's own files included, so this sends only when the policy files are not as last sent.
+   */
+  const replaced = (uri: vscode.Uri): void => {
+    const changedFiles = deps
+      .loadedEngines()
+      .some(
+        (e) =>
+          JSON.stringify(deps.requestsFor(e.vernacular, e.defaultTag)) !==
+          lastSent.get(keyOf(e.vernacular, e.defaultTag)),
+      );
+    if (changedFiles) moved(uri);
+  };
 
   async function get(engine: PanGlossEngine): Promise<TextPolicyOutcome | undefined> {
     const r = await engine.textPolicy?.({});
@@ -671,6 +692,7 @@ export function register(context: vscode.ExtensionContext, deps: TextPolicyDeps)
     watcher.onDidDelete(changed),
     folder,
     folder.onDidCreate(moved),
+    folder.onDidChange(replaced),
     folder.onDidDelete(moved),
   );
 }
