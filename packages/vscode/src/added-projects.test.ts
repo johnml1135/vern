@@ -219,7 +219,31 @@ describe("the message after a project is added (#612)", () => {
         "Your main project, tam, already checks Tamil, so second is not used for Tamil.",
     );
     // An exact tag goes to the project that has it, so nothing is said.
-    expect(addedMessage(added("sw"), { ...main, vernacular: ["sw-TZ"] })).not.toContain("already");
+    expect(addedMessage(added("ta-IN"), { ...main, vernacular: ["sw"] })).not.toContain("main");
+  });
+
+  it("does not say Vern uses a project whose every language is already checked", () => {
+    expect(addedMessage(added("ta"), main)).toBe(
+      "Vern: added second, for Tamil. " +
+        "Your main project, tam, already checks Tamil, so second is not used for Tamil.",
+    );
+  });
+
+  it("says where text of the plain language goes when the project is for one region's form", () => {
+    expect(addedMessage(added("sw-TZ"), { ...main, vernacular: ["sw"] })).toBe(
+      "Vern: added second, for Swahili (Tanzania). Vern now uses it too. " +
+        "Text marked only as Swahili still goes to your main project, tam.",
+    );
+    // With the main project on another form of the language it is the same answer of the router.
+    expect(addedMessage(added("sw-TZ"), { ...main, vernacular: ["sw-KE"] })).toContain(
+      "Text marked only as Swahili still goes to your main project",
+    );
+  });
+
+  it("leaves audio and phonetic writing systems out", () => {
+    expect(addedMessage(added("sw", "sw-Zxxx-x-audio", "sw-fonipa-x-etic"), main)).toBe(
+      "Vern: added second, for Swahili. Vern now uses it too.",
+    );
   });
 
   it("says so when the project has no vernacular language", () => {

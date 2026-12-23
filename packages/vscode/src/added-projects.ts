@@ -49,22 +49,32 @@ const and = (items: string[]) => new Intl.ListFormat("en").format(items);
  * chosen project (`chooseGrammar`), so that a project that changes nothing there does not seem to have failed.
  */
 export function addedMessage(added: Named, chosen: Named | undefined): string {
-  const tags = added.vernacular;
+  // Audio and phonetic writing systems are not languages a person reads here, and have no name to show.
+  const tags = added.vernacular.filter((t) => !/-(zxxx|fonipa|fonupa)(-|$)/i.test(t));
   const brought = tags.length
     ? `, for ${and(tags.map(languageName))}.`
     : ". It names no language of its own.";
-  const covered = chosen
-    ? tags.filter(
-        (t) => chooseGrammar([t], [chosen, added], chosen.project)?.project === chosen.project,
-      )
-    : [];
-  const already = and(covered.map(languageName));
-  return (
-    `Vern: added ${added.name}${brought} Vern now uses it too.` +
-    (chosen && covered.length
-      ? ` Your main project, ${chosen.name}, already checks ${already}, so ${added.name} is not used for ${already}.`
-      : "")
+  const toChosen = (t: string) =>
+    chosen !== undefined &&
+    chooseGrammar([t], [chosen, added], chosen.project)?.project === chosen.project;
+  const covered = tags.filter(toChosen);
+  // Text marked with the language alone (`sw` beside an added `sw-TZ`) may still be the chosen project's.
+  const plain = [...new Set(tags.map((t) => t.split("-")[0] as string))].filter(
+    (p) => !tags.includes(p) && !covered.some((c) => c.split("-")[0] === p) && toChosen(p),
   );
+  const already = and(covered.map(languageName));
+  return [
+    `Vern: added ${added.name}${brought}`,
+    tags.length && covered.length === tags.length ? "" : "Vern now uses it too.",
+    covered.length
+      ? `Your main project, ${chosen?.name}, already checks ${already}, so ${added.name} is not used for ${already}.`
+      : "",
+    plain.length
+      ? `Text marked only as ${and(plain.map(languageName))} still goes to your main project, ${chosen?.name}.`
+      : "",
+  ]
+    .filter(Boolean)
+    .join(" ");
 }
 
 export class AddedProjects {

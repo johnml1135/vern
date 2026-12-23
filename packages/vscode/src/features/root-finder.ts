@@ -1,9 +1,14 @@
-import { type CatalogProject, factsOfClass, type PanGlossEngine, type Result } from "@vern/engine";
+import {
+  type CatalogProject,
+  chooseGrammar,
+  factsOfClass,
+  type PanGlossEngine,
+  type Result,
+} from "@vern/engine";
 import type { ProjectIndex } from "@vern/fieldworks";
 import type { Api, Handlers } from "@vern/ui/host";
 import * as vscode from "vscode";
 import { type StemStoreDeps, storeTarget } from "../added-stems.ts";
-import { routingOf } from "../grammar-catalog.ts";
 import type { LexiconNotices } from "../lexicon-notices.ts";
 import { RootFinderController } from "../root-finder-controller.ts";
 import { pageRoot, wirePage } from "../webview-panel.ts";
@@ -36,6 +41,22 @@ export interface RootFinderDeps {
 
 export interface RootFinderFeature {
   controller: RootFinderController;
+}
+
+/**
+ * What the words of one project depend on: that it is open, its writing systems, and which of the open languages
+ * the router (`chooseGrammar`) gives it.
+ */
+function usedBy(
+  catalog: readonly CatalogProject[],
+  project: string,
+  tags: readonly string[],
+  defaultProject: string | undefined,
+): string {
+  return JSON.stringify([
+    catalog.find((c) => c.project === project)?.vernacular,
+    tags.filter((t) => chooseGrammar([t], catalog, defaultProject)?.project === project),
+  ]);
 }
 
 /**
@@ -101,10 +122,10 @@ export function register(
   });
 
   /** The grammars the view last offered; undefined until it was first opened. */
-  let routed: string | undefined;
+  let offered: readonly CatalogProject[] | undefined;
   const refreshProjects = async (read?: CatalogProject[]) => {
     const catalog = read ?? (await deps.catalog());
-    routed = routingOf(catalog);
+    offered = catalog;
     projects = catalog.map((c) => ({ project: c.project, label: deps.nameOf(c.project) }));
   };
 
@@ -189,10 +210,19 @@ export function register(
       if (view) void refreshProjects().then(() => controller.open());
     }),
     deps.onGrammarsChanged(() => {
-      if (routed === undefined) return;
+      if (offered === undefined) return;
       void deps.catalog().then(async (catalog) => {
-        if (routingOf(catalog) === routed) return;
+        const before = offered ?? [];
+        const shownFor = controller.state().project;
+        // A run, its rows and the rejected ones are kept unless the words of the language in the view change.
+        const tags = [...before, ...catalog].flatMap((c) => c.vernacular);
+        const same =
+          shownFor !== undefined &&
+          usedBy(before, shownFor, tags, deps.defaultProject()) ===
+            usedBy(catalog, shownFor, tags, deps.defaultProject());
         await refreshProjects(catalog);
+        if (same) return notify();
+        deps.words.follow(catalog);
         reading.invalidate();
         await controller.reroute(view?.visible === true);
       });

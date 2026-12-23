@@ -143,6 +143,8 @@ export interface WordsFeature {
   provenance(): Promise<ReportProvenance>;
   /** A saved, renamed, deleted or new file made the shared scan stale and it was dropped. */
   onScanInvalidated: vscode.Event<void>;
+  /** Drops the shared scan, and reads again, when `catalog` routes words differently than it did. */
+  follow(catalog: readonly CatalogProject[]): void;
   /** Starts watching the disk for changes made outside VS Code; dispose stops it. Run it while a project is chosen. */
   watchFiles(): vscode.Disposable;
   /** Reads of the workspace begun so far, whole and patched (changed files only), and whether the view is stale while hidden. For tests (#470). */
@@ -823,6 +825,14 @@ export function register(context: vscode.ExtensionContext, deps: WordsDeps): Wor
     if (treeView.visible) ensureStarted();
   };
 
+  /**
+   * Reads again when the open grammars route words differently than the scan in hand did. Doing it twice is doing it
+   * once, so each view that follows the grammars calls it before it reads, in whatever order they hear of them.
+   */
+  const follow = (catalog: readonly CatalogProject[]) => {
+    if (routed !== undefined && routingOf(catalog) !== routed) readAgain();
+  };
+
   context.subscriptions.push(
     treeView,
     treeChanged,
@@ -873,9 +883,7 @@ export function register(context: vscode.ExtensionContext, deps: WordsDeps): Wor
     deps.onGrammarsChanged(() => {
       // A view nobody opened has read nothing, so it asks for nothing here either.
       if (routed === undefined) return;
-      void deps.catalog().then((catalog) => {
-        if (routed !== undefined && routingOf(catalog) !== routed) readAgain();
-      });
+      void deps.catalog().then(follow);
     }),
     deps.spell.onIgnoreChanged((word) => {
       // One word on a list moves the stamp but alters no other word's class: the next stamp is adopted.
@@ -1084,6 +1092,7 @@ export function register(context: vscode.ExtensionContext, deps: WordsDeps): Wor
       });
     },
     onScanInvalidated: invalidated.event,
+    follow,
     watchFiles,
     scanCounts: () => ({
       ...counts,
