@@ -22,14 +22,29 @@ export async function sendRoots(
 ): Promise<boolean> {
   const sent = await Promise.all(
     engines.map(async ({ project, engine }) => {
-      const doc = read(project);
-      if (doc === undefined) return false;
-      if ((engine.sentLexicon?.() ?? NOTHING) === lexiconContent(doc)) return false;
-      const applied = await engine.lexicon(doc);
-      if (applied.ok) heard(project, inactiveNotice(applied.value));
-      else if (applied.error.code !== "disposed" && applied.error.code !== "cancelled")
-        heard(project, refusalNotice(applied.error));
-      return applied.ok;
+      let taken = false;
+      let tried: string | undefined;
+      // Read again after each answer: a send waits for a grammar that is loading, and the file can change meanwhile.
+      for (;;) {
+        const doc = read(project);
+        if (doc === undefined) return taken;
+        const content = lexiconContent(doc);
+        if (content === tried) return taken;
+        const held = engine.sentLexicon?.();
+        if ((held?.content ?? NOTHING) === content) {
+          // The file is what PanGloss holds: a refusal said of another text of it no longer holds.
+          heard(project, held?.notice);
+          return taken;
+        }
+        tried = content;
+        const applied = await engine.lexicon(doc);
+        if (applied.ok) {
+          taken = true;
+          heard(project, inactiveNotice(applied.value));
+        } else if (applied.error.code === "disposed" || applied.error.code === "cancelled")
+          return taken;
+        else heard(project, refusalNotice(applied.error));
+      }
     }),
   );
   return sent.includes(true);

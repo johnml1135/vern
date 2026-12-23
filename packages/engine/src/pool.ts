@@ -1,5 +1,5 @@
 import { CachingEngine } from "./caching-engine.ts";
-import { callCheckStamped, type PanGlossEngine } from "./engine.ts";
+import { callCheckStamped, type PanGlossEngine, type SentLexicon } from "./engine.ts";
 import { fail } from "./internal/util.ts";
 import { type CatalogProject, chooseGrammar } from "./language/grammar.ts";
 import type { ClassSignature, LexiconDocument } from "./roots/types.ts";
@@ -462,7 +462,7 @@ class PooledEngine implements PanGlossEngine {
     );
   }
 
-  sentLexicon(): string | undefined {
+  sentLexicon(): SentLexicon | undefined {
     return this.#pool.resident(this.#project)?.sentLexicon?.();
   }
 

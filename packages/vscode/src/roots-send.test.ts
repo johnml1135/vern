@@ -17,14 +17,18 @@ function engine(held?: LexiconDocument) {
   const sent: LexiconDocument[] = [];
   let content = held && lexiconContent(held);
   const port = {
-    sentLexicon: () => content,
+    sentLexicon: () => (content === undefined ? undefined : { content }),
     lexicon: async (d: LexiconDocument) => {
       sent.push(d);
       content = lexiconContent(d);
       return { ok: false, error: { code: "bad_request", message: "no" } };
     },
   } as unknown as PanGlossEngine;
-  return { sent, engines: [{ project: "p", engine: port }] };
+  /** PanGloss keeps what it held before a refused send. */
+  const hold = (d: LexiconDocument) => {
+    content = lexiconContent(d);
+  };
+  return { sent, hold, engines: [{ project: "p", engine: port }] };
 }
 
 describe("sendRoots", () => {
@@ -57,4 +61,54 @@ describe("sendRoots", () => {
     await sendRoots(broken.engines, () => undefined, heard);
     expect([same.sent, never.sent, broken.sent]).toEqual([[], [], []]);
   });
+
+  it("takes its refusal back when the file is again what PanGloss holds (#689 review)", async () => {
+    const e = engine(doc("a"));
+    let file = doc("refused");
+    const said: (string | undefined)[] = [];
+    const hear = (_: string, n: string | undefined) => said.push(n);
+    await sendRoots(e.engines, () => file, hear);
+    expect(said.at(-1)).toContain("no");
+    e.hold(doc("a"));
+    file = doc("a");
+    await sendRoots(e.engines, () => file, hear);
+    expect(said.at(-1)).toBeUndefined();
+  });
+
+  it.each([
+    ["arrive and go", undefined, ["b", "none"]],
+    ["go and come back", "a", ["none", "a"]],
+  ])("leaves the file in force when roots %s while a grammar loads", async (_, at, steps) => {
+    const e = loading(at === undefined ? undefined : doc(at));
+    const of = (s: string) => (s === "none" ? emptyDocument("g", "", null) : doc(s));
+    let file = of(at ?? "none");
+    const calls = steps.map((s) => {
+      file = of(s);
+      return sendRoots(e.engines, () => file, heard);
+    });
+    e.ready();
+    await Promise.all(calls);
+    expect(e.holds()).toBe(lexiconContent(file));
+  });
 });
+
+/** A serve still loading: it takes what it is sent, in order, once ready. */
+function loading(held?: LexiconDocument) {
+  let content = held && lexiconContent(held);
+  let ready = () => {};
+  const up = new Promise<void>((done) => {
+    ready = done;
+  });
+  const port = {
+    sentLexicon: () => (content === undefined ? undefined : { content }),
+    lexicon: async (d: LexiconDocument) => {
+      await up;
+      content = lexiconContent(d);
+      return {
+        ok: true,
+        value: { inactiveEntries: [], inactive: [] },
+      };
+    },
+  } as unknown as PanGlossEngine;
+  return { ready: () => ready(), holds: () => content, engines: [{ project: "p", engine: port }] };
+}

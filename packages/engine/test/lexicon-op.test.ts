@@ -247,7 +247,7 @@ describe("ServeEngine lexicon: the typed answer", () => {
       stampResent,
     ]);
     // What the host compares a changed roots file with (#689).
-    expect(e.sentLexicon()).toBe(lexiconContent(docs.Active));
+    expect(e.sentLexicon()).toEqual({ content: lexiconContent(docs.Active) });
 
     const r1 = await e.lexicon(docs.Exact);
     expect(r1.ok && r1.value.inputsStamp).toBe(stampNext);
@@ -259,7 +259,7 @@ describe("ServeEngine lexicon: the typed answer", () => {
     const r2 = await e.lexicon(docs.Exact);
     expect(r2.ok && r2.value.inputsStamp).toBe(stampNext);
     expect(states.length).toBe(countAfterChange);
-    expect(e.sentLexicon()).toBe(lexiconContent(docs.Exact));
+    expect(e.sentLexicon()).toEqual({ content: lexiconContent(docs.Exact) });
     await e.dispose();
     expect(e.sentLexicon()).toBeUndefined();
   });

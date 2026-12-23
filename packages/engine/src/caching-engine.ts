@@ -1,4 +1,4 @@
-import { callCheckStamped, type PanGlossEngine } from "./engine.ts";
+import { callCheckStamped, type PanGlossEngine, type SentLexicon } from "./engine.ts";
 import { fail } from "./internal/util.ts";
 import type { ClassSignature, LexiconDocument } from "./roots/types.ts";
 import type {
@@ -146,7 +146,7 @@ export class CachingEngine implements PanGlossEngine {
       : Promise.resolve(fail("unsupported_op", "this engine has no keyboardCostTable"));
   }
 
-  sentLexicon(): string | undefined {
+  sentLexicon(): SentLexicon | undefined {
     return this.#inner.sentLexicon?.();
   }
 

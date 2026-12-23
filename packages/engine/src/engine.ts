@@ -37,6 +37,12 @@ import type {
 } from "./types.ts";
 
 /** The one interface every view uses. Backends: `pangloss serve` now, WASM later. */
+/** `content` is `lexiconContent` of the document; `notice` what PanGloss said it cannot use of it, once it has answered. */
+export interface SentLexicon {
+  content: string;
+  notice?: string | undefined;
+}
+
 export interface PanGlossEngine {
   readonly state: EngineState;
   /** Called on every state change; returns an unsubscribe function. */
@@ -166,10 +172,10 @@ export interface PanGlossEngine {
    */
   acceptedWordList?(language: string): string | undefined;
   /**
-   * `lexiconContent` of the document the serve running now was last sent, at its start or since; undefined when none is
+   * The roots the serve running now was last sent, at its start or since, and did not refuse; undefined when none is
    * running or it was sent none. Never starts one.
    */
-  sentLexicon?(): string | undefined;
+  sentLexicon?(): SentLexicon | undefined;
   /**
    * PanGloss serve op `textPolicy` (v0.48.0, #1460): reads (`get`), replaces (`set`, a `pangloss-text-policy/v1` document or
    * path) or removes (`clear`) the workspace layer of the session's text policy, and answers the merged policy with the

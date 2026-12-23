@@ -1,6 +1,6 @@
 import { statSync } from "node:fs";
 import type { ConfigLimits } from "./config/types.ts";
-import { type PanGlossEngine, supportsOp } from "./engine.ts";
+import { type PanGlossEngine, type SentLexicon, supportsOp } from "./engine.ts";
 import { mapGenerate } from "./generate.ts";
 import { fail } from "./internal/util.ts";
 import { mapInventory } from "./inventory.ts";
@@ -222,8 +222,8 @@ export class ServeEngine implements PanGlossEngine {
   readonly #wordLists = new Map<string, WordListsRequest>();
   /** The document each language (lowercase) was last taken with, by the serve `client` alone. */
   #held: { client: ServeClient; byLanguage: Map<string, string> } | undefined;
-  /** `lexiconContent` of the document `client` was last sent; cleared when it did not take it. */
-  #lexiconSent: { client: ServeClient; content: string } | undefined;
+  /** The roots `client` was last sent; put back to what it was when it refuses them. */
+  #lexiconSent: (SentLexicon & { client: ServeClient }) | undefined;
   /** The project `#wordLists` were sent to. */
   #wordListsOf: string | undefined;
 
@@ -364,6 +364,7 @@ export class ServeEngine implements PanGlossEngine {
           const report = answer.value;
           if (report.inputsStamp !== undefined) inputsStamp = report.inputsStamp;
           const notice = inactiveNotice(report);
+          if (this.#lexiconSent) this.#lexiconSent.notice = notice;
           if (notice) this.#opts.onLog?.(`lexicon resent after start: ${notice}`);
           else if (report.compatibleMigration)
             this.#opts.onLog?.(
@@ -943,7 +944,8 @@ export class ServeEngine implements PanGlossEngine {
       );
     const client = ready.value;
     const before = this.#lexiconSent;
-    this.#lexiconSent = { client, content: lexiconContent(doc) };
+    const sent: SentLexicon & { client: ServeClient } = { client, content: lexiconContent(doc) };
+    this.#lexiconSent = sent;
     try {
       const reply = await client.request(
         "lexicon",
@@ -951,7 +953,8 @@ export class ServeEngine implements PanGlossEngine {
         requestOptions(opts),
       );
       const mapped = mapLexicon(reply);
-      if (!mapped.ok) this.#lexiconSent = before;
+      if (mapped.ok) sent.notice = inactiveNotice(mapped.value);
+      else this.#lexiconSent = before;
       if (
         mapped.ok &&
         this.#client === client &&
@@ -968,9 +971,10 @@ export class ServeEngine implements PanGlossEngine {
     }
   }
 
-  sentLexicon(): string | undefined {
+  sentLexicon(): SentLexicon | undefined {
     const sent = this.#lexiconSent;
-    return sent && sent.client === this.#client && sent.client.alive ? sent.content : undefined;
+    if (!sent || sent.client !== this.#client || !sent.client.alive) return undefined;
+    return { content: sent.content, notice: sent.notice };
   }
 
   acceptedWordList(language: string): string | undefined {
