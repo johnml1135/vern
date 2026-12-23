@@ -457,14 +457,17 @@ export function register(context: vscode.ExtensionContext, deps: WordsDeps): Wor
       void controller.refresh();
     },
   );
-  const reading: Pick<WordsControllerDeps, "scan" | "generation" | "classify" | "labelOf" | "log"> =
-    {
-      scan: (signal, fresh) => shared.get(readWorkspace, signal, fresh),
-      generation: () => shared.generation,
-      classify: guarded.classify,
-      labelOf: (project) => (project ? deps.nameOf(project) : "No grammar for the span's language"),
-      log: deps.log,
-    };
+  const reading: Pick<
+    WordsControllerDeps,
+    "scan" | "generation" | "classify" | "labelOf" | "log" | "engine"
+  > = {
+    scan: (signal, fresh) => shared.get(readWorkspace, signal, fresh),
+    generation: () => shared.generation,
+    engine: deps.engine,
+    classify: guarded.classify,
+    labelOf: (project) => (project ? deps.nameOf(project) : "No grammar for the span's language"),
+    log: deps.log,
+  };
   const controller = new WordsController({
     ...reading,
     changed: () => {

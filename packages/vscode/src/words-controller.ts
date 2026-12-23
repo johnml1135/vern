@@ -29,6 +29,9 @@ export type WordGroupKey = (typeof WORD_GROUPS)[number];
 /** Words classified per `classify` call: results stream into the view and a cancel lands between chunks. */
 export const CLASSIFY_CHUNK = 500;
 
+/** How often one run starts again after PanGloss was stopped under it, before the view says so. */
+export const MAX_ENGINE_RESTARTS = 5;
+
 /** What the host gives the controller; no `vscode` in it. */
 export interface WordsDeps {
   /**
@@ -36,6 +39,8 @@ export interface WordsDeps {
    * scan another view already made may be reused (`SharedScan`).
    */
   scan(signal: AbortSignal, fresh: boolean): Promise<Result<WorkspaceWords>>;
+  /** PanGloss's restarts: `epoch` moves at each one, `settled` resolves when none is under way. */
+  engine?: { epoch(): number; settled(): Promise<void> };
   /** The shared scan's generation; a scan of an older one is stale and is read again at the next use. */
   generation?(): number;
   /**
@@ -710,8 +715,9 @@ export class WordsController {
     return this.#go(mine, rescan, fresh);
   }
 
-  async #go(mine: AbortController, rescan: boolean, fresh: boolean): Promise<void> {
+  async #go(mine: AbortController, rescan: boolean, fresh: boolean, restarts = 0): Promise<void> {
     const signal = mine.signal;
+    const epoch = this.#deps.engine?.epoch();
     try {
       // A bad pattern is shown at once, before any file is read.
       const test = compileWordPattern(this.#filter);
@@ -721,7 +727,7 @@ export class WordsController {
         const asked = this.#deps.generation?.() ?? 0;
         const r = await this.#deps.scan(signal, fresh);
         if (signal.aborted) return;
-        if (!r.ok) return this.#fail(mine, r.error);
+        if (!r.ok) return this.#again(mine, r.error, true, epoch, restarts);
         this.#scan = r.value;
         this.#scanGeneration = asked;
         this.#status = "checking";
@@ -744,7 +750,7 @@ export class WordsController {
           if (signal.aborted) return;
           const r = await this.#deps.classify(g.project, todo.slice(i, i + CLASSIFY_CHUNK), signal);
           if (signal.aborted) return;
-          if (!r.ok) return this.#fail(mine, r.error);
+          if (!r.ok) return this.#again(mine, r.error, false, epoch, restarts);
           for (const [w, c] of r.value) known.set(w, c);
           this.#checked += r.value.size;
           this.#deps.changed();
@@ -756,6 +762,35 @@ export class WordsController {
     }
     if (this.#run === mine) this.#run = undefined;
     this.#deps.changed();
+  }
+
+  /**
+   * A call of a run that is still wanted came back `cancelled` or `disposed`: PanGloss was stopped under it (a changed
+   * setting), and no newer run will follow, so this one goes on once PanGloss has settled. Classes read before a
+   * restart are dropped: the new PanGloss may judge them differently.
+   */
+  async #again(
+    mine: AbortController,
+    error: EngineError,
+    rescan: boolean,
+    epoch: number | undefined,
+    restarts: number,
+  ): Promise<void> {
+    if (!cancelled(error) && error.code !== "disposed") return this.#fail(mine, error);
+    const wanted = () => !mine.signal.aborted && this.#run === mine;
+    if (!wanted()) return;
+    if (restarts >= MAX_ENGINE_RESTARTS)
+      return this.#fail(mine, {
+        code: "engine_restarting",
+        message: "PanGloss kept stopping while the words were checked. Click Refresh.",
+      });
+    await this.#deps.engine?.settled();
+    if (!wanted()) return;
+    if (this.#deps.engine?.epoch() !== epoch) {
+      this.#classes.clear();
+      this.#deps.changed();
+    }
+    return this.#go(mine, rescan, false, restarts + 1);
   }
 
   #fail(mine: AbortController, error: EngineError): void {

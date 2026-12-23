@@ -11,6 +11,7 @@ import {
   GROUP_ICON,
   groupDescription,
   languageChoices,
+  MAX_ENGINE_RESTARTS,
   MESSAGE_LEAD_WIDTH,
   messageLead,
   placesOf,
@@ -849,5 +850,98 @@ describe("guardClassify: classes do not outlive the PanGloss inputs (#524)", () 
     await t.controller.setFilter({ pattern: "^k" });
     await flush();
     expect(t.asked.flat().sort()).toEqual([]);
+  });
+});
+
+describe("WordsController when PanGloss is stopped under a run (#627)", () => {
+  const stop = (code: string) => ({ ok: false as const, error: { code, message: code } });
+  const unknown = (words: string[]) => ({
+    ok: true as const,
+    value: new Map(words.map((w) => [w, vd("unknown")])),
+  });
+  /** `answers` says what each classify call of the `swh` words gets; the calls past it are answered. */
+  function stopping(answers: (string | undefined)[], restarts = true) {
+    let epoch = 0;
+    const asked: string[] = [];
+    const s = setup({
+      engine: { epoch: () => epoch, settled: async () => {} },
+      async classify(project, words) {
+        if (project === undefined) return unknown(words);
+        asked.push(project);
+        const code = answers[asked.length - 1];
+        if (!code) return unknown(words);
+        if (restarts) epoch++;
+        return stop(code);
+      },
+    });
+    return { ...s, asked };
+  }
+
+  for (const code of ["cancelled", "disposed"])
+    it(`checks the words again after a ${code} answer it did not ask for`, async () => {
+      const { c, asked } = stopping([code]);
+      await c.refresh();
+      expect(asked).toHaveLength(2);
+      expect(c.view().status).toBe("done");
+      expect(c.view().error).toBeUndefined();
+    });
+
+  it("reads the words again when the read was stopped", async () => {
+    let reads = 0;
+    const { c } = setup({
+      scan: async () => (++reads === 1 ? stop("disposed") : { ok: true, value: scan }),
+    });
+    await c.refresh();
+    expect(reads).toBe(2);
+    expect(c.view().status).toBe("done");
+  });
+
+  it("does not start again after its own run was cancelled", async () => {
+    let calls = 0;
+    const s = setup({
+      async classify() {
+        calls++;
+        s.c.invalidate();
+        return stop("cancelled");
+      },
+    });
+    await s.c.refresh();
+    expect(calls).toBe(1);
+    expect(s.c.view().status).toBe("idle");
+  });
+
+  it("gives up with a message when PanGloss keeps being stopped", async () => {
+    const { c, asked } = stopping(Array(100).fill("disposed"), false);
+    await c.refresh();
+    expect(asked).toHaveLength(MAX_ENGINE_RESTARTS + 1);
+    expect(c.view().status).toBe("error");
+    expect(c.view().errorCode).toBe("engine_restarting");
+  });
+
+  it("keeps the classes read so far only while PanGloss was not restarted", async () => {
+    for (const restarted of [false, true]) {
+      const two: WorkspaceWords = {
+        ...scan,
+        groups: [
+          { project: "swh", wordforms: new Map([["kitabu", occ(1)]]) },
+          { project: "tam", wordforms: new Map([["maram", occ(1)]]) },
+        ],
+      };
+      let epoch = 0;
+      const asked: (string | undefined)[] = [];
+      const { c } = setup({
+        scan: async () => ({ ok: true, value: two }),
+        engine: { epoch: () => epoch, settled: async () => {} },
+        async classify(project, words) {
+          asked.push(project);
+          if (asked.length !== 2) return unknown(words);
+          if (restarted) epoch++;
+          return stop("cancelled");
+        },
+      });
+      await c.refresh();
+      expect(asked).toEqual(restarted ? ["swh", "tam", "swh", "tam"] : ["swh", "tam", "tam"]);
+      expect(c.view().status).toBe("done");
+    }
   });
 });
