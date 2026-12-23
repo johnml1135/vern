@@ -1,15 +1,15 @@
 {
   "source": "https://github.com/johnml1135/Fieldworks-Markdown",
-  "commit": "721ffbe60463342864f3a90e432a9a0a46cb950c",
+  "commit": "18a0d97fa785b08299b628196391949ec08672ca",
   "sha256": {
     "LICENSE": "f75dfee2b7607ac8a6815d677c103c69a6ac6141544cf2ba74f1f9497ecd1c04",
     "THIRD-PARTY-LICENSES.md": "ecfc088f8470d9fc12742340a70386b3beb8e0f4bdfdb3a68936a7633c977ccb",
     "check.d.ts": "45bc0f2c46d283fd4dd96243540b6c725e9d00fb06b9e91d09862331cf73680c",
     "cut-points.json": "aa240419ae58670fbbfb490d22dce7a2fc5350ed7050b254423b562eef238caa",
     "cut.d.ts": "6515626c2035167329fa856781f6a04b39f24b6ede65dac6756de0f9e89fe0bd",
-    "expected-runs.json": "68765d9d8927a8f543bfa730a189559af9219b05857a7157e5f98c826774818b",
+    "expected-runs.json": "e556c6965bbef5c86262fe867dee595d0e8a58555144b613ab393c5122f6499d",
     "runs.d.ts": "7977c63f82ab6000cdf4c44ddeb2bf1ce8e4ccce7e32015a647289d514197c78",
-    "runs.js": "fbd7d1dc503c096d5bd5f4fd7c2a59c55cc1dba56044dcd450370a689dbec4fe",
+    "runs.js": "8186e01ad73320cc4bef94b7b9e554e58a62f5d75ccb3fd9ad8a815a8fa6f582",
     "ws.d.ts": "e54a61dd5e111b57698185e0b4c49cc523d8bd88f46ba7ec2dc64c4930bd5811",
     "yaml.d.ts": "4812fbcdee759d7fc9d94d172792b2a9c0c44c1b46473fa418139c6ae239fc18"
   }

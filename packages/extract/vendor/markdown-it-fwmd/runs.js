@@ -1,4 +1,4 @@
-// markdown-it-fwmd/runs of johnml1135/Fieldworks-Markdown at 721ffbe60463342864f3a90e432a9a0a46cb950c. MIT; see LICENSE.
+// markdown-it-fwmd/runs of johnml1135/Fieldworks-Markdown at 18a0d97fa785b08299b628196391949ec08672ca. MIT; see LICENSE.
 // Built by scripts/vendor-fwmd-runs.mjs. Do not edit.
 var __create = Object.create;
 var __defProp = Object.defineProperty;
@@ -71,7 +71,7 @@ var require_markdown_it_bracketed_spans = __commonJS({
 });
 
 // src/runs.ts
-import MarkdownIt from "markdown-it";
+import MarkdownIt2 from "markdown-it";
 
 // src/plugin.ts
 var import_markdown_it_bracketed_spans = __toESM(require_markdown_it_bracketed_spans());
@@ -568,9 +568,10 @@ function scriptOf(tag) {
   for (let i = 1; i < parts.length; i++) {
     const p = parts[i];
     if (p.toLowerCase() === "x") break;
-    if (!script && /^[A-Za-z]{4}$/.test(p) && !/^Qa[a-b][a-x]$/i.test(p)) script = p[0].toUpperCase() + p.slice(1).toLowerCase();
+    if (!script && /^[A-Za-z]{4}$/.test(p)) script = p[0].toUpperCase() + p.slice(1).toLowerCase();
     else if (p.toLowerCase() === "fonipa") ipa = true;
   }
+  if (script && /^Qa[ab][a-x]$/i.test(script)) return { ipa };
   if (!script) script = likelyScript(parts[0], parts[1]);
   return { script, ipa };
 }
@@ -652,8 +653,9 @@ function scanKeyboards(lines) {
 }
 
 // src/locate.ts
+import MarkdownIt from "markdown-it";
 var NAME = "\\p{L}\\p{M}\\p{N}_";
-var VALUE = `"[^"\\n]*"|[^\\s"'=<>\`}]+`;
+var VALUE = `"[^"\\n]*(?:\\n(?![ \\t]*\\n)[^"\\n]*)*"|[^\\s"'=<>\`}]+`;
 var TOKEN = new RegExp(`(#[${NAME}.:-]+)|(\\.[${NAME}-]+)|([A-Za-z_:][A-Za-z0-9_.:-]*)=(${VALUE})`, "uy");
 var SPACE = /[^\S\n]*/y;
 function blockAt(text, open) {
@@ -679,7 +681,11 @@ function blockAt(text, open) {
     }
   }
 }
-var attrPairs = (block) => block.toks.map((t) => t.kind === "kv" ? [t.name, t.value] : [t.kind, t.name]);
+var { unescapeAll } = new MarkdownIt().utils;
+var REFERENCE = /&(?:#[xX][0-9a-fA-F]+|#\d+|[A-Za-z][A-Za-z0-9]*);/g;
+var hasReference = (text) => (text.match(REFERENCE) || []).some((m) => unescapeAll(m) !== m);
+var readValue = (value) => value.replace(/[\t\n]/g, " ").replace(REFERENCE, (m) => unescapeAll(m));
+var attrPairs = (block) => block.toks.map((t) => t.kind === "kv" ? [t.name, readValue(t.value)] : [t.kind, t.name]);
 function attrBlocks(text, at) {
   const pairs = [];
   let end = at;
@@ -760,7 +766,7 @@ function scanInline(text, isNote) {
     } else if (c === "]") {
       const o = stack.pop();
       if (!o || isNote?.(text.slice(o.at, i + 1))) continue;
-      if (o.image) {
+      if (o.image && !(text[i + 1] === "{" && blockAt(text, i + 1))) {
         if (text[i + 1] === "(") {
           const close = closeParen(text, i + 1);
           if (close > 0) {
@@ -822,6 +828,9 @@ var Region = class {
 };
 
 // src/attrs.ts
+function noteRaw(t, raw) {
+  t.meta = { ...t.meta, fwmdRaw: [...t.meta?.fwmdRaw || [], raw] };
+}
 function addAttrs(t, pairs) {
   if (!pairs.length) return;
   const own = new Map(t.attrs || []);
@@ -864,9 +873,38 @@ function attrLineRule(state, startLine, endLine, silent) {
   state.line = line;
   return true;
 }
+var ruleOf = (ruler, name) => ruler.__rules__.find((r) => r.name === name).fn;
+function spanBeforeLabel(md, name, bracket) {
+  const read = ruleOf(md.inline.ruler, name);
+  md.inline.ruler.at(name, (state, silent) => {
+    const at = state.pos + bracket;
+    if (state.env.references && state.src.charCodeAt(at) === 91 && (!bracket || state.src.charCodeAt(state.pos) === 33)) {
+      const after = state.md.helpers.parseLinkLabel(state, at, false) + 1;
+      if (after > 0 && after < state.posMax && state.src.charCodeAt(after) === 123 && blockAt(state.src, after)) return false;
+    }
+    return read(state, silent);
+  });
+}
+function quietSpans(md) {
+  const read = ruleOf(md.inline.ruler, "bracketed-spans");
+  md.inline.ruler.at("bracketed-spans", (state, silent) => !silent && read(state, silent));
+}
+function keepClosers(md) {
+  const read = ruleOf(md.inline.ruler, "backticks");
+  md.inline.ruler.at("backticks", (state, silent) => {
+    const start = state.pos;
+    if (!read(state, silent)) return false;
+    let length = 1;
+    while (state.src.charCodeAt(start + length) === 96) length++;
+    if (state.pos > start + length) {
+      const known = state.backticks;
+      known[length] = Math.max(known[length] || 0, state.pos - length);
+    }
+    return true;
+  });
+}
 function noteDefinitions(md) {
-  const rules = md.block.ruler.__rules__;
-  const read = rules.find((r) => r.name === "reference").fn;
+  const read = ruleOf(md.block.ruler, "reference");
   md.block.ruler.at("reference", (state, startLine, endLine, silent) => {
     if (!read(state, startLine, endLine, silent)) return false;
     if (!silent) {
@@ -925,6 +963,8 @@ function sliceSegments(seg, from, to) {
 var WORD_CHAR = /[\p{L}\p{M}\p{N}]/u;
 function wordStart(text) {
   let at = text.length;
+  while (at > 0 && text[at - 1] === "`") at--;
+  if (at < text.length) return at;
   while (at > 0) {
     const size = /[\uDC00-\uDFFF]/.test(text[at - 1]) && at > 1 ? 2 : 1;
     if (!WORD_CHAR.test(text.slice(at - size, at))) return at < text.length ? at : at - size;
@@ -959,10 +999,12 @@ function attach(state, out, pairs, raw) {
   if (last.type === "html_inline") return false;
   if (last.type === "image" || last.type === "code_inline") {
     addAttrs(last, pairs);
+    noteRaw(last, raw);
     return true;
   }
   if (last.type === "softbreak" || last.type === "hardbreak" || last.type === "fwmd_note_ref") {
     wrap(state, out, i, pairs, raw);
+    noteRaw(out[i], raw);
     return true;
   }
   if (last.type === "text" || last.type === "text_special") {
@@ -973,16 +1015,21 @@ function attach(state, out, pairs, raw) {
     const after = out.splice(i);
     if (from) out.push(textPiece(state, last, 0, from));
     out.push(tail, ...after.slice(1));
-    wrap(state, out, out.indexOf(tail), pairs, raw);
+    const at = out.indexOf(tail);
+    wrap(state, out, at, pairs, raw);
+    noteRaw(out[at], raw);
     return true;
   }
   let open = i - 1;
   while (open >= 0 && !(out[open].nesting === 1 && out[open].level === last.level)) open--;
   if (open < 0) return false;
-  if (WRAPPED.has(last.type)) wrap(state, out, open, pairs, raw);
-  else {
+  if (WRAPPED.has(last.type)) {
+    wrap(state, out, open, pairs, raw);
+    noteRaw(out[open], raw);
+  } else {
     addAttrs(out[open], pairs);
-    if (out[open].meta?.fwmdBlock) out[open].meta = { fwmdBlock: out[open].meta.fwmdBlock + raw };
+    if (out[open].meta?.fwmdBlock) out[open].meta = { ...out[open].meta, fwmdBlock: out[open].meta.fwmdBlock + raw };
+    noteRaw(out[open], raw);
   }
   return true;
 }
@@ -1022,6 +1069,7 @@ function headingAttrs(state, heading, inline) {
       continue;
     }
     addAttrs(heading, found.pairs);
+    noteRaw(heading, last.content.slice(at));
     children[i] = textPiece(state, last, 0, last.content.slice(0, at).trimEnd().length);
     return;
   }
@@ -1036,7 +1084,7 @@ function fenceAttrs(t) {
       at = found.end - 1;
       continue;
     }
-    addAttrs(t, found.pairs);
+    addAttrs(t, found.pairs.map(([k, v]) => [k, v.replace(/\\([!-/:-@[-`{-~])/g, "$1")]));
     t.info = info.slice(0, at).trimEnd();
     return;
   }
@@ -1079,7 +1127,31 @@ function attrsOnPre(md) {
     return html.replace(/^<pre(?=[ >])/, () => `<pre${self.renderAttrs(token)}`);
   };
 }
+var headings = /* @__PURE__ */ new WeakSet();
+var ATTRIBUTED = /[\])`*_~>}]/;
+function bracesRule(state, silent) {
+  if (state.src.charCodeAt(state.pos) !== 123) return false;
+  const block = blockAt(state.src, state.pos);
+  if (!block || block.close > state.posMax) return false;
+  const before = state.src.charAt(state.pos - 1);
+  const ends = headings.has(state.tokens) && /\s/.test(before) && !!attrBlocks(state.src.trimEnd(), state.pos);
+  if (!ATTRIBUTED.test(before) && !ends) return false;
+  if (!silent) state.pending += state.src.slice(state.pos, block.close);
+  state.pos = block.close;
+  return true;
+}
 function attrSyntax(md) {
+  md.inline.ruler.after("text", "fwmd_braces", bracesRule);
+  quietSpans(md);
+  keepClosers(md);
+  spanBeforeLabel(md, "link", 0);
+  spanBeforeLabel(md, "image", 1);
+  md.core.ruler.before("inline", "fwmd_headings", (state) => {
+    for (let i = 1; i < state.tokens.length; i++) {
+      const t = state.tokens[i];
+      if (t.type === "inline" && state.tokens[i - 1].type === "heading_open") headings.add(t.children ||= []);
+    }
+  });
   md.block.ruler.before("table", "fwmd_attr_line", attrLineRule, { alt: ["paragraph", "reference", "blockquote", "list"] });
   noteDefinitions(md);
   md.core.ruler.after("inline", "fwmd_attrs", textAttrs);
@@ -1544,8 +1616,12 @@ function hideMalformedAttrs(state) {
   });
 }
 function restoreHidden(state) {
+  const shown = (s) => s.split(HIDDEN).join("{");
   const fix = (t) => {
-    if (t.content.includes(HIDDEN)) t.content = t.content.split(HIDDEN).join("{");
+    t.content = shown(t.content);
+    for (const a of t.attrs || []) if (typeof a[1] === "string") a[1] = shown(a[1]);
+    const raw = t.meta?.fwmdRaw;
+    if (raw) t.meta = { ...t.meta, fwmdRaw: raw.map(shown) };
     t.children?.forEach(fix);
   };
   state.tokens.forEach(fix);
@@ -1622,9 +1698,214 @@ function canCutBefore(line, lineAt) {
   return "yes";
 }
 
+// src/attr-values.ts
+var BARE = /^[A-Za-z0-9\-_.:#/]+$/;
+function refused(value) {
+  if (BARE.test(readValue(value))) return void 0;
+  if (value === "") return "a quoted value is not empty";
+  if (/[\x00-\x1f\x7f-\x9f]/.test(value)) return "a quoted value is on one line, with no tab or control character";
+  if (value.includes("\\")) return "a quoted value has no escapes and no backslash";
+  if (value.includes('"')) return 'a quoted value holds no "';
+  return hasReference(value) ? "a quoted value holds no character reference, escape or line break" : void 0;
+}
+function literalBlock(w) {
+  let i = 1;
+  let found;
+  const at = (pattern, from) => {
+    pattern.lastIndex = from;
+    return pattern.test(w) ? pattern.lastIndex : -1;
+  };
+  for (; ; ) {
+    i = at(/\s*/y, i);
+    if (w[i] === "}") return found && { ...found, close: i + 1 };
+    let e = at(/[#.][^\s{}"'=]+/y, i);
+    if (e < 0) {
+      const v = at(/[^\s={}"'#.]+=/y, i);
+      if (v < 0) return void 0;
+      if (w[v] === "'") {
+        e = at(/'[^'}\n]*'/y, v);
+        found = { from: v, to: e, why: "single quotes do not quote a value" };
+      } else if (w[v] === '"') {
+        e = at(/"[^"\n]*"/y, v);
+        if (e < 0 || at(/[\s}]/y, e) < 0) {
+          const q = /"[^}\n]*"(?=\s*\})/y;
+          e = at(q, v);
+          const inner = w.slice(v + 1, e - 1);
+          if (e < 0 || !inner.includes('"') || /"[^\s"=]*=/.test(inner)) return void 0;
+          found = { from: v, to: e, why: 'a quoted value holds no "' };
+        }
+      } else e = at(/[^\s{}"'=<>`]+/y, v);
+    }
+    if (e < 0 || at(/[\s}]/y, e) < 0) return void 0;
+    i = e;
+  }
+}
+function decoded(text) {
+  let out = "";
+  const at = [];
+  const each = /\\[!-/:-@[-`{-~]|&#?\w+;|[^]/g;
+  for (let m = each.exec(text); m; m = each.exec(text)) {
+    const read = m[0][0] === "\\" && m[0].length > 1 ? m[0][1] : readValue(m[0]);
+    for (let i = 0; i < read.length; i++) at.push(m.index + (read === m[0] ? i : 0));
+    out += read;
+  }
+  at.push(text.length);
+  return { text: out, at };
+}
+function codeSpans(text) {
+  const out = [];
+  const runs = /\\.|`+/gs;
+  for (let m = runs.exec(text); m; m = runs.exec(text)) {
+    if (m[0][0] !== "`") continue;
+    const close = new RegExp("(?<!`)`{" + m[0].length + "}(?!`)", "g");
+    close.lastIndex = runs.lastIndex;
+    const end = close.exec(text);
+    if (!end) continue;
+    out.push([m.index, end.index + m[0].length]);
+    runs.lastIndex = end.index + m[0].length;
+  }
+  return out;
+}
+var isGloss = (t) => (t.attrGet("class") || "").split(/\s+/).includes("gloss");
+function badValues(tokens, offset, srcLines) {
+  const found = /* @__PURE__ */ new Map();
+  const report = (line, why, col, end) => {
+    const d = col === void 0 ? { line, why } : { line, why, column: col + 1, endColumn: end + 1 };
+    found.set(`${line}:${col}:${why}`, d);
+  };
+  let table = false;
+  const values = (text, open, line, gloss, place2) => {
+    for (let b = blockAt(text, open); b; b = blockAt(text, b.close)) {
+      for (const t of b.toks) {
+        if (t.kind !== "kv") continue;
+        const quoted = t.vStart !== void 0 && text[t.vStart - 1] === '"';
+        let why = quoted ? refused(table ? t.value.replace(/\\\|/g, "|") : t.value) : void 0;
+        if (gloss && t.value.includes("`")) why = "a value on a gloss fence holds no backtick";
+        if (!why) continue;
+        const from = quoted && !t.value.includes("\n") ? place2(t.vStart - 1) : void 0;
+        if (from) report(from.line, why, from.col, from.col + t.vEnd - t.vStart + 2);
+        else report(line, why);
+      }
+    }
+  };
+  const lineValues = (n, from, gloss = false) => {
+    const text = srcLines[n - 1];
+    if (text !== void 0 && from >= 0) values(text, from, n, gloss, (at) => ({ line: n, col: at }));
+  };
+  const regions = /* @__PURE__ */ new Map();
+  const linesOf = (first, end, copy) => {
+    const key = `${first}:${end}:${copy}`;
+    let l = regions.get(key);
+    if (!l) {
+      const region = new Region(srcLines, first, end);
+      regions.set(key, l = { region, code: codeSpans(region.text), used: /* @__PURE__ */ new Set(), from: /* @__PURE__ */ new Map(), readFrom: /* @__PURE__ */ new Map() });
+    }
+    return l;
+  };
+  const inCode = (code, at) => {
+    let low = 0;
+    for (let high = code.length; low < high; ) {
+      const mid = low + high >> 1;
+      if (code[mid][1] <= at) low = mid + 1;
+      else high = mid;
+    }
+    return low < code.length && code[low][0] <= at;
+  };
+  const next = (l, raw) => {
+    const find = (text, part, from, placeOf) => {
+      let i2 = text.indexOf(part, from.get(part));
+      while (i2 >= 0 && (l.used.has(placeOf(i2)) || inCode(l.code, placeOf(i2)))) i2 = text.indexOf(part, i2 + 1);
+      from.set(part, i2 < 0 ? text.length : i2 + 1);
+      if (i2 >= 0) l.used.add(placeOf(i2));
+      return i2;
+    };
+    for (const written of raw.includes("|") ? [raw, raw.replace(/\|/g, "\\|")] : [raw]) {
+      const at = find(l.region.text, written, l.from, (i2) => i2);
+      if (at >= 0) return { at, end: at + written.length };
+    }
+    const d = l.read ||= decoded(l.region.text);
+    const i = find(d.text, raw, l.readFrom, (j) => d.at[j]);
+    return i < 0 ? void 0 : { at: d.at[i], end: d.at[i + raw.length] };
+  };
+  const inText = (l, raw, line, gloss) => {
+    const where = next(l, raw);
+    const written = where ? l.region.text.slice(where.at, where.end) : raw;
+    values(
+      written,
+      0,
+      where ? l.region.at(where.at).line : line,
+      gloss,
+      (at) => where ? l.region.at(where.at + at) : void 0
+    );
+  };
+  const literal = (children, l, line) => {
+    let s = "";
+    let link = 0;
+    for (const c of children) {
+      if (c.type === "link_close") link--;
+      else if (link) continue;
+      else if (c.type === "link_open") {
+        link++;
+        s += "";
+      } else if (c.type === "text" || c.type === "text_special") s += c.content;
+      else if (c.type === "softbreak" || c.type === "hardbreak") s += "\n";
+      else if (c.type === "code_inline" || c.type === "image") s += "";
+      else s += c.nesting === -1 ? "" : "";
+    }
+    if (!/['"]/.test(s)) return;
+    const last = s.trimEnd().length;
+    for (let i = s.indexOf("{"); i >= 0; i = s.indexOf("{", i + 1)) {
+      const before = s.slice(Math.max(0, i - 1), i);
+      const starts = i === 0 || before === "]" || before === "";
+      if (!starts && !/[\s.,:;!?%)]/.test(before)) continue;
+      const w = s.slice(i, i + 501);
+      if (!/^\{[^{}]*?['"]/.test(w)) continue;
+      const bad = literalBlock(w);
+      if (!bad || !(starts || i + bad.close === last)) continue;
+      const where = next(l, w.slice(0, bad.close));
+      if (!where) report(line, bad.why);
+      else if (l.region.text[where.at - 1] !== "\\") {
+        const written = decoded(l.region.text.slice(where.at, where.end));
+        const a = l.region.at(where.at + written.at[bad.from]);
+        const b = l.region.at(where.at + written.at[bad.to - 1]);
+        if (a.line === b.line) report(a.line, bad.why, a.col, b.col + 1);
+        else report(a.line, bad.why);
+      }
+    }
+  };
+  let block = [offset, offset + 1];
+  for (const t of tokens) {
+    if (t.type === "table_open") table = true;
+    else if (t.type === "table_close") table = false;
+    if (t.map && t.type !== "inline") block = [offset + t.map[0], offset + t.map[1]];
+    const line = (t.map ? offset + t.map[0] : block[0]) + 1;
+    const meta = t.meta;
+    const own = t.type === "fwmd_attr_line" && t.map && !meta?.lost ? [t.map] : [];
+    for (const [from, to] of [...own, ...meta?.fwmdLines || []]) {
+      for (let n = offset + from + 1; n <= offset + to; n++) lineValues(n, (srcLines[n - 1] || "").indexOf("{"));
+    }
+    const gloss = isGloss(t);
+    if (t.type === "div_open") lineValues(line, /:{3,}\s*(?=\{)/.exec(srcLines[line - 1] || "") ? srcLines[line - 1].indexOf("{") : -1);
+    else if (t.type === "fence" && t.attrs) lineValues(line, (srcLines[line - 1] || "").indexOf("{"), gloss);
+    for (const raw of t.type === "heading_open" ? meta?.fwmdRaw || [] : []) {
+      const at = (srcLines[line - 1] || "").lastIndexOf(raw);
+      values(raw, 0, line, false, (i) => at < 0 ? void 0 : { line, col: at + i });
+    }
+    if (t.type !== "inline" || !t.children) continue;
+    const l = linesOf(line - 1, t.map ? offset + t.map[1] : block[1], t.meta?.copy);
+    for (const c of t.children) {
+      for (const raw of c.meta?.fwmdRaw || []) {
+        if (/["`]/.test(raw)) inText(l, raw, line, isGloss(c));
+      }
+    }
+    literal(t.children, l, line);
+  }
+  return [...found.values()].sort((a, b) => a.line - b.line || (a.column ?? 0) - (b.column ?? 0));
+}
+
 // src/check-rules.ts
 var hasClass = (t, c) => (t.attrGet("class") || "").split(/\s+/).includes(c);
-var isGloss = (t) => t.type === "fence" && hasClass(t, "gloss");
+var isGloss2 = (t) => t.type === "fence" && hasClass(t, "gloss");
 var GUID2 = /^[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$/;
 function letter(i) {
   let s = "";
@@ -1699,6 +1980,16 @@ function checkTokens(tokens, ctx, srcLines, whole) {
     }
     return void 0;
   };
+  for (const b of badValues(tokens, ctx.offset, srcLines)) {
+    report(
+      "error",
+      "fwmd.attr.bad-value",
+      b.line,
+      b.why,
+      void 0,
+      b.column === void 0 ? void 0 : { line: b.line, col: b.column - 1, end: b.endColumn - 1 }
+    );
+  }
   const seenIds = /* @__PURE__ */ new Set();
   const numbers = {};
   const registered = /* @__PURE__ */ new Set();
@@ -1715,7 +2006,7 @@ function checkTokens(tokens, ctx, srcLines, whole) {
     if (t.type === "div_open" && hasClass(t, "example")) {
       let j = i + 1;
       while (j < tokens.length && !(tokens[j].type === "div_close" && tokens[j].level === t.level)) j++;
-      const members = tokens.slice(i + 1, j).filter((x) => isGloss(x) && x.level === t.level + 1);
+      const members = tokens.slice(i + 1, j).filter((x) => isGloss2(x) && x.level === t.level + 1);
       if (members.length === 0) {
         if (whole) report("error", "fwmd.example.empty", lineOf(t), "an .example group has no gloss block", endOf(t));
         continue;
@@ -1728,7 +2019,7 @@ function checkTokens(tokens, ctx, srcLines, whole) {
         registered.add(m);
         register(m.attrGet("id"), g ? num + letter(++k) : void 0, lineOf(m));
       }
-    } else if (isGloss(t) && !registered.has(t)) {
+    } else if (isGloss2(t) && !registered.has(t)) {
       const g = parse(t);
       register(t.attrGet("id"), g ? String(++n) : void 0, lineOf(t));
     }
@@ -1865,7 +2156,7 @@ function checkTokens(tokens, ctx, srcLines, whole) {
       blockMap = [ctx.offset + t.map[0], ctx.offset + t.map[1]];
     }
     if (resolvable(t)) resolve2(t, lineOf(t), marked(t, lineOf(t), t.type === "div_open" ? divLoc(t) : {}));
-    else if (isGloss(t)) resolve2(t, lineOf(t), marked(t, lineOf(t), fenceLoc(t)));
+    else if (isGloss2(t)) resolve2(t, lineOf(t), marked(t, lineOf(t), fenceLoc(t)));
     if (t.type !== "inline" || !t.children) continue;
     const ch = t.children;
     let line = t.map ? lineOf(t) : blockStart;
@@ -2071,7 +2362,7 @@ function readContext(head, options = {}) {
 var inlineStep = () => {
 };
 function makeParser(fwmd) {
-  const md = new MarkdownIt({ html: true });
+  const md = new MarkdownIt2({ html: true });
   if (fwmd) {
     fwmdSyntax(md);
     md.core.ruler.disable("fwmd_front_matter");
@@ -2093,9 +2384,9 @@ function normalizeLabel(label) {
   return key.length > 1 && key.startsWith("^") ? noteKey(md, label) : key;
 }
 var hasClass2 = (t, c) => (t.attrGet("class") || "").split(/\s+/).includes(c);
-var isGloss2 = (t) => t.type === "fence" && hasClass2(t, "gloss");
+var isGloss3 = (t) => t.type === "fence" && hasClass2(t, "gloss");
 function isGlossFenceLine(line) {
-  return parserFor(true).md.parse(line.trimStart(), {}).some(isGloss2);
+  return parserFor(true).md.parse(line.trimStart(), {}).some(isGloss3);
 }
 function splitLines(text, offset) {
   const out = [];
@@ -2433,14 +2724,14 @@ function* readBlockSteps(block, at) {
         continue;
       }
     }
-    if (context.fwmd && (resolvable(t) || isGloss2(t))) resolveToken(ctx, t);
+    if (context.fwmd && (resolvable(t) || isGloss3(t))) resolveToken(ctx, t);
     if (t.map && t.type !== "inline") blockLine = t.map[0];
     if (t.type === "heading_open") atx = t.markup[0] === "#";
     else if (t.type === "heading_close") atx = false;
     if (t.nesting === 1) langs.push(t.type === "fwmd_note_open" ? void 0 : ownLang(t, langs[langs.length - 1]));
     else if (t.nesting === -1) {
       if (langs.length > 1) langs.pop();
-    } else if (isGloss2(t) && t.map) {
+    } else if (isGloss3(t) && t.map) {
       emitGloss(p, t, lines, ctx, ownLang(t, langs[langs.length - 1]));
       yield;
     } else if (t.type === "inline") {
