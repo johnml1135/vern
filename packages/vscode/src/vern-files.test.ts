@@ -163,7 +163,10 @@ const addRootsFile = () => {
 };
 
 const feature = () =>
-  register({ subscriptions: [], extensionPath: h.root } as never, { session: {} } as never);
+  register(
+    { subscriptions: [], extensionPath: h.root } as never,
+    { session: {}, onProjectChanged: () => ({ dispose() {} }) } as never,
+  );
 
 async function scan(search: ReturnType<typeof feature>) {
   const ws = await search.workspace(new AbortController().signal);

@@ -113,6 +113,19 @@ describe("Build a Word follows the open project (#639)", () => {
     expect(after.resetKey).not.toBe(before.resetKey);
   });
 
+  it("keeps the half-built word when the project did not change: the same one picked, or an added one reloaded (#644)", async () => {
+    const w = await setup();
+    await w.feature.setRoot(root);
+    await w.feature.setAffixes([affix]);
+    const before = await w.current();
+    w.posted.length = 0;
+
+    w.switchTo("/cache/one");
+
+    expect(w.posted).toEqual([]);
+    expect(await w.current()).toEqual(before);
+  });
+
   it("drops an answer that arrives after the switch", async () => {
     const w = await setup();
     let answer: (r: Result<PanGlossEngine>) => void = () => {};

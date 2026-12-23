@@ -974,3 +974,32 @@ describe("SearchView with Added stems (#592)", () => {
     );
   });
 });
+
+describe("SearchView when another project is picked (#644)", () => {
+  const view = (state: SearchState) => (
+    <SearchView
+      state={state}
+      onRun={() => {}}
+      onCancel={() => {}}
+      onScope={() => {}}
+      onOpen={() => {}}
+      onExport={() => {}}
+      onTrace={() => {}}
+      onEntries={async () => [{ id: "e1", form: "padi", category: "v", gloss: "read" }]}
+      onMorphemes={async () => ({ kind: "no-project" })}
+    />
+  );
+
+  it("drops the chosen morphemes and keeps the typed text", async () => {
+    const state: SearchState = { query: "AV | entry:e1", status: "idle", projectEpoch: 0 };
+    const { rerender } = render(view(state));
+    expect(await screen.findByText(/padi/)).toBeTruthy();
+    const box = screen.getByRole<HTMLInputElement>("combobox", { name: "Query" });
+    fireEvent.change(box, { target: { value: "typed" } });
+
+    rerender(view({ ...state, projectEpoch: 1 }));
+
+    expect(screen.queryByText(/padi/)).toBeNull();
+    expect(screen.getByRole<HTMLInputElement>("combobox", { name: "Query" }).value).toBe("typed");
+  });
+});

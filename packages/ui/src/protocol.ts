@@ -194,6 +194,10 @@ export interface SearchState {
   showFullFeatureNames?: boolean;
   /** Monotonic counter incremented when the project switches or reloads, to invalidate webview caches. */
   resetKey?: number;
+  /** Counts the times another project was picked or the project closed: the view drops its chosen morphemes. */
+  projectEpoch?: number;
+  /** Counts the queries the host started: the view takes a new one as its draft. */
+  draft?: number;
   /** Test-only seed to open the morpheme picker in integration screenshots. */
   picker?: MorphemeSearchParams;
 }

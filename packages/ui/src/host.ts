@@ -39,5 +39,6 @@ export type {
   SelectionState,
 } from "./protocol.ts";
 export { ENTRY_CHOICE_LIMIT } from "./protocol.ts";
+export { splitQuery } from "./query.ts";
 export { createRpcServer, type Handlers } from "./rpc.ts";
 export { type StatusView, signNoun, statusView } from "./status.ts";

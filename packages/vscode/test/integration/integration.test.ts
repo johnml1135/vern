@@ -1703,9 +1703,19 @@ suite("vern integration on the tam sample", () => {
     });
     assert.ok(api.buildWordState().root, "a root is chosen");
 
+    // Picking the project already open, here after its reload, changes nothing in either view (#644).
+    await vscode.commands.executeCommand("vern.pickProject", { path: copy });
+    assert.ok(api.buildWordState().root, "the same project's pick dropped the root");
+    assert.ok(api.searchState().outcome, "the same project's pick dropped the results");
+
     // Back to the sample project for anything that runs after.
     await vscode.commands.executeCommand("vern.pickProject", { path: m.project });
     assert.strictEqual(api.buildWordState().root, undefined, "the root stayed after the switch");
+    // Search keeps no result, and no entry of the query, of the project it was run in (#644).
+    const searched = api.searchState();
+    assert.strictEqual(searched.status, "idle", "the search stayed after the switch");
+    assert.strictEqual(searched.outcome, undefined);
+    assert.strictEqual(searched.query, "");
     rmSync(dirname(copyDir), { recursive: true, force: true });
   });
   test("an extra grammar project changed in FieldWorks is named on the status bar and reloaded with the same click (#336)", async () => {

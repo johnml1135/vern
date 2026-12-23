@@ -62,6 +62,7 @@ export interface SearchDeps {
    */
   routing(): Promise<Omit<RoutedSearchDeps, "sources"> | undefined>;
   session: ProjectSession;
+  onProjectChanged: vscode.Event<void>;
   /** Language per span from every declared source (#20). */
   languages: LanguageHost;
   /** Active keyboard cost table provider for fuzzy morpheme search scoring. */
@@ -378,6 +379,8 @@ export function register(context: vscode.ExtensionContext, deps: SearchDeps): Se
       if (search && !search.ok) return search;
       const sources = await deps.languages.sourcesResolver();
       if (routing && !sources) return noProject();
+      // Replaced while waiting: the maps and Problems below are the newer run's.
+      if (signal.aborted) return { ok: false, error: { code: "cancelled", message: "cancelled" } };
       // The run's own map: the files are read as the search reaches them, so a click can open a hit at once.
       const into = { uris: new Map<string, vscode.Uri>(), open: new Set<string>() };
       uris = into.uris;
@@ -464,15 +467,29 @@ export function register(context: vscode.ExtensionContext, deps: SearchDeps): Se
     () => void view?.webview.postMessage({ type: "vern.changed" } satisfies HostPush),
   );
   let lastCachedPath = deps.session.project?.cachedPath;
+  let lastSource = deps.session.project?.sourcePath;
   let resetKey = 0;
+  /** Counts the changes to another project, or to none. */
+  let projectEpoch = 0;
 
+  /**
+   * Makes the view's state that of the open project. Called when the project changes and before the state is read,
+   * so the old project's results are never told under the new name.
+   */
   const syncProject = () => {
     const p = deps.session.project;
     const name = p ? basename(p.sourcePath, ".fwdata") : undefined;
     if (p?.cachedPath !== lastCachedPath) {
+      // Before the first project (a search run during the start-up restore) there is nothing of another to drop.
+      if (lastCachedPath !== undefined || controller.state.status === "error") forget();
       lastCachedPath = p?.cachedPath;
-      cachedFeatureAbbrs = undefined;
-      resetKey += 1;
+    }
+    if (p?.sourcePath !== lastSource) {
+      if (lastSource !== undefined) {
+        projectEpoch += 1;
+        controller.otherProject();
+      }
+      lastSource = p?.sourcePath;
     }
     if (name !== controller.state.project) controller.setProject(name);
   };
@@ -535,6 +552,7 @@ export function register(context: vscode.ExtensionContext, deps: SearchDeps): Se
         : {}),
       ...(pickerSeed ? { picker: pickerSeed } : {}),
       resetKey,
+      projectEpoch,
       showFullFeatureNames: showFullFeatureNamesSetting(),
     };
   }
@@ -857,8 +875,24 @@ export function register(context: vscode.ExtensionContext, deps: SearchDeps): Se
     );
   }
 
+  function forget(): void {
+    // Rows of the old outcome still waiting for their trace must not be parsed with the new grammar.
+    traces.cancel();
+    controller.reset();
+    cachedFeatureAbbrs = undefined;
+    pickerSeed = undefined;
+    resetKey += 1;
+    uris = new Map();
+    openPaths = new Set();
+    shown.clear();
+    unrouted.clear();
+    problems.clear();
+    void view?.webview.postMessage({ type: "vern.changed" } satisfies HostPush);
+  }
+
   context.subscriptions.push(
     problems,
+    deps.onProjectChanged(syncProject),
     vscode.workspace.onDidChangeConfiguration((e) => {
       if (e.affectsConfiguration("vern.morphemes.showFullFeatureNames")) {
         void view?.webview.postMessage({ type: "vern.changed" } satisfies HostPush);
@@ -917,18 +951,7 @@ export function register(context: vscode.ExtensionContext, deps: SearchDeps): Se
       void view?.webview.postMessage({ type: "vern.changed" } satisfies HostPush);
     },
     state: () => enrichedState(),
-    reset() {
-      controller.reset();
-      cachedFeatureAbbrs = undefined;
-      pickerSeed = undefined;
-      resetKey += 1;
-      uris = new Map();
-      openPaths = new Set();
-      shown.clear();
-      unrouted.clear();
-      problems.clear();
-      void view?.webview.postMessage({ type: "vern.changed" } satisfies HostPush);
-    },
+    reset: forget,
     async morphemeWords(text, files, read, signal, onProgress) {
       const q = parseQueryText(text);
       if (!q.ok) return q;

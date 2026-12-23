@@ -26,8 +26,8 @@ function App() {
   if (!state) return <p>Loading...</p>;
   return (
     <SearchView
-      // A new run replaces the input's draft with its own query.
-      key={state.query}
+      // A new run replaces the input's draft with its own query. A project change rewrites `query` and keeps the draft.
+      key={state.draft ?? 0}
       state={state}
       onRun={(query) => void rpc.call("search.run", { query })}
       onCancel={() => void rpc.call("search.cancel", undefined)}

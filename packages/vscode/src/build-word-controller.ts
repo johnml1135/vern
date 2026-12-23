@@ -100,6 +100,8 @@ export class BuildWordController {
     | undefined;
   #cachedTemplates = new Map<string, TemplatesOutcome>();
   #templatesProjectKey: string | undefined;
+  /** The project copy the root and affixes were chosen under. */
+  #chosenFor: string | undefined;
 
   constructor(deps: BuildWordControllerDeps) {
     this.#deps = deps;
@@ -138,6 +140,15 @@ export class BuildWordController {
     };
   }
 
+  /**
+   * The project was picked, closed or reloaded. The same copy of the same project (picked again, or an added project
+   * reloaded) leaves the half-built word as it is (#644).
+   */
+  projectChanged(): void {
+    const key = this.#deps.projectKey();
+    if (key === undefined || key !== this.#chosenFor) this.reset();
+  }
+
   refreshSettings(): void {
     this.#deps.changed();
   }
@@ -166,6 +177,7 @@ export class BuildWordController {
     this.#inflight?.abort();
     this.#inflight = undefined;
     const seq = ++this.#runSeq;
+    this.#chosenFor = this.#deps.projectKey();
 
     this.#affixes = [];
     this.#templates = undefined;

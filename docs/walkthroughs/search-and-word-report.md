@@ -39,6 +39,8 @@ The suffix search's result rows (light theme):
 ![Suffix search rows, light: the matching words with their morph lines](img/search-suffix-rows.light.png)
 ![Suffix search rows, dark](img/search-suffix-rows.dark.png)
 
+Search works on the project that is open. When you pick another project or close it, the results and the entries you chose go, and the text you typed stays; press **Search** to run it in the new project. Reloading a grammar also drops the results. Picking the project that is already open changes nothing.
+
 ## 2. Read the headline
 
 When it finishes:
@@ -94,5 +96,7 @@ The cause is in PanGloss ([sillsdev/PanGloss#1582](https://github.com/sillsdev/P
 **Academic (Dr Rao, 50,000 to 500,000 distinct words).** This is the person the change is for: every count comes with its denominator ("27,048 of 27,048 words in 281 of 281 files"), words and tokens are separate numbers, and the export carries a first line saying what it covered and a reason per row. The report's Provenance gives the grammar id, config hash and engine version. Gaps: the streamed search keeps the first 500,000 distinct words in file order, not the most frequent, when it hits `vern.search.maxWordforms` (the headline says Partial, but she cannot choose the order); a search is not reproducible across PanGloss versions beyond the version recorded in the report.
 
 **Translator (a Paratext project, 5,000 to 15,000 distinct words).** The Word Report is the page she sends to a consultant: coverage first, provenance, a per-file table, and the counts of every word as a TSV that opens in Excel. Gaps: she has to read "Partial" and "of up to" correctly, which needs a plain-words explanation in the report; the morpheme section of the report parses every word it could not rule out with only the "Checking words" notification, which can sit for minutes.
+
+**Switching projects ([#644](https://github.com/johnml1135/vern/issues/644)).** Ana compares two related languages in one workspace: after she picks the other project, nothing on the page is from the first, so she cannot cite a count under the wrong name. Her typed query waits for her to press **Search**. Gap: there is no way to see the two projects' results side by side.
 
 **Added stems ([#592](https://github.com/johnml1135/vern/issues/592)).** Ana adds a name as a stem and then searches for a suffix: the line under the counts tells her the words built on that name are missing, so she does not cite the count as complete. The Academic's exported file carries the same sentence on its first line. The Translator, who adds stems for names, reads it in the Word Report's morpheme section. Gaps: the line cannot say which words or how many are missing ([sillsdev/PanGloss#1582](https://github.com/sillsdev/PanGloss/issues/1582)); it also shows when the files hold no word built on an added stem.

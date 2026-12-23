@@ -90,6 +90,9 @@ export class ProjectSession implements vscode.Disposable {
 
   async open(fwdataPath: string): Promise<boolean> {
     try {
+      // Picking the project already open keeps its copy while the files are unchanged: a new one would have another
+      // path, after a reload, and the views would take it for a changed grammar (#644).
+      if (this.project?.sourcePath === fwdataPath && !(await this.project.isStale())) return true;
       await mkdir(this.cacheDir, { recursive: true });
       const handle = await openProject(fwdataPath, { cacheDir: this.cacheDir });
       this.index = await ProjectIndex.build(handle.cachedPath, this.indexOpts);

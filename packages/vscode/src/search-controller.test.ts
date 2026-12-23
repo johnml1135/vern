@@ -48,13 +48,25 @@ describe("SearchController", () => {
     await p;
     expect(c.state.outcome).toBeDefined();
     c.reset();
-    expect(c.state).toEqual({ query: "AV", status: "idle", project: "Indo" });
+    expect(c.state).toEqual({ query: "AV", draft: 1, status: "idle", project: "Indo" });
     const q = c.start("AV");
     c.reset();
     expect(calls[1]?.signal.aborted).toBe(true);
     calls[1]?.settle({ ok: true, value: outcome(2) });
     await q;
-    expect(c.state).toEqual({ query: "AV", status: "idle", project: "Indo" });
+    expect(c.state).toEqual({ query: "AV", draft: 1, status: "idle", project: "Indo" });
+  });
+
+  it("another project drops the entries the query named, and keeps the typed text and the view's draft (#644)", async () => {
+    const { run, calls } = manual();
+    const c = new SearchController(run, () => {}, "Indo");
+    const p = c.start("AV | entry:e1 | msa:m1 | entry:e2:m2");
+    calls[0]?.settle({ ok: true, value: outcome(1) });
+    await p;
+    c.otherProject();
+    expect(c.state).toEqual({ query: "AV", draft: 1, status: "idle", project: "Indo" });
+    void c.start("BV");
+    expect(c.state.draft).toBe(2);
   });
 
   it("goes idle, running, done and tells the view each time", async () => {
@@ -63,7 +75,7 @@ describe("SearchController", () => {
     const c = new SearchController(run, onChange, "Indo");
     expect(c.state).toEqual({ query: "", status: "idle", project: "Indo" });
     const p = c.start("AV");
-    expect(c.state).toEqual({ query: "AV", status: "running", project: "Indo" });
+    expect(c.state).toEqual({ query: "AV", draft: 1, status: "running", project: "Indo" });
     calls[0]?.settle({ ok: true, value: outcome(1) });
     await p;
     expect(c.state).toMatchObject({ status: "done", outcome: outcome(1), project: "Indo" });
@@ -96,7 +108,7 @@ describe("SearchController", () => {
     const p = c.start("AV");
     c.cancel();
     expect(calls[0]?.signal.aborted).toBe(true);
-    expect(c.state).toEqual({ query: "AV", status: "cancelled" });
+    expect(c.state).toEqual({ query: "AV", draft: 1, status: "cancelled" });
     calls[0]?.settle({ ok: true, value: outcome(9) });
     await p;
     expect(c.state.status).toBe("cancelled");

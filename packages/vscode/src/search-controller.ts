@@ -11,6 +11,7 @@ import {
   type MorphemeSearchReply,
   type SearchProgress,
   type SearchState,
+  splitQuery,
 } from "@vern/ui/host";
 
 /** What a running search tells the controller: how far it has got, and the hits so far. */
@@ -38,6 +39,7 @@ export class SearchController {
   readonly #onChange: () => void;
   #running: { abort: AbortController; done: Promise<void> } | undefined;
   #scope: string | undefined;
+  #draft = 0;
   #onProgress: ((p: SearchProgress) => void) | undefined;
 
   constructor(run: SearchRun, onChange: () => void, project?: string) {
@@ -52,6 +54,12 @@ export class SearchController {
     this.#onChange();
   }
 
+  /** Another project's entries mean nothing here: forgets the last search and the entries its query named (#644). */
+  otherProject(): void {
+    this.state = { ...this.state, query: splitQuery(this.state.query).free };
+    this.reset();
+  }
+
   /**
    * Forgets the last search: stops a running one and drops its results and error. What was found under the old
    * grammar must not stay on the page after a reload (#327). The query text, scope and project stay.
@@ -59,9 +67,10 @@ export class SearchController {
   reset(): void {
     this.#running?.abort.abort();
     this.#running = undefined;
-    const { project, scope, query } = this.state;
+    const { project, scope, query, draft } = this.state;
     this.state = {
       query,
+      ...(draft ? { draft } : {}),
       status: "idle",
       ...(project ? { project } : {}),
       ...(scope ? { scope } : {}),
@@ -77,14 +86,20 @@ export class SearchController {
     this.#onChange();
   }
 
+  #drafted(): { draft?: number } {
+    return this.#draft ? { draft: this.#draft } : {};
+  }
+
   /** Runs the query; resolves when it has finished, failed or been cancelled or replaced. */
   start(query: string, onProgress?: (p: SearchProgress) => void): Promise<void> {
     this.#running?.abort.abort();
     const abort = new AbortController();
     const { project } = this.state;
+    if (query !== this.state.query) this.#draft += 1;
     this.#onProgress = onProgress;
     this.state = {
       query,
+      ...this.#drafted(),
       status: "running",
       ...(project ? { project } : {}),
       ...(this.#scope ? { scope: this.#scope } : {}),
@@ -109,6 +124,7 @@ export class SearchController {
       const outcome = rep.partial ?? kept;
       this.state = {
         query,
+        ...this.#drafted(),
         status: "running",
         ...(project ? { project } : {}),
         ...(scope ? { scope } : {}),
@@ -137,7 +153,12 @@ export class SearchController {
     if (this.#running !== mine) return;
     this.#running = undefined;
     const { project, scope } = this.state;
-    const base = { query, ...(project ? { project } : {}), ...(scope ? { scope } : {}) };
+    const base = {
+      query,
+      ...this.#drafted(),
+      ...(project ? { project } : {}),
+      ...(scope ? { scope } : {}),
+    };
     if (r.ok) this.state = { ...base, status: "done", outcome: r.value };
     else if (r.error.code === "cancelled") this.state = { ...base, status: "cancelled" };
     else this.state = { ...base, status: "error", error: r.error };
@@ -160,6 +181,7 @@ export class SearchController {
     const { project, scope } = this.state;
     this.state = {
       query: this.state.query,
+      ...this.#drafted(),
       status: "cancelled",
       ...(project ? { project } : {}),
       ...(scope ? { scope } : {}),

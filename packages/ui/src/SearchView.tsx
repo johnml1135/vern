@@ -38,6 +38,7 @@ import type {
   MorphemeSearchReply,
   SearchState,
 } from "./protocol.ts";
+import { splitQuery } from "./query.ts";
 import { reasonText } from "./reasons.ts";
 
 export interface SearchViewProps {
@@ -391,9 +392,6 @@ function errorGroups(errors: WorkspaceOutcome["readErrors"]): [string, string[]]
   return [...by];
 }
 
-const ENTRY_PREFIX = /^entry:([^:\s]+)$/;
-const RESTRICTED_ENTRY_PREFIX = /^entry:([^:\s]+):([^:\s]+)$/;
-const MSA_PREFIX = /^msa:(\S+)$/;
 const labelOf = (c: EntryChoice) =>
   [c.form, c.category, c.gloss ? `'${c.gloss}'` : ""].filter((x) => x !== "").join(" \u00B7 ");
 const UNKNOWN_ENTRY: Omit<EntryChoice, "id"> = {
@@ -418,29 +416,6 @@ function resolvedName(r: { kind: string; token: string }, picked: readonly Entry
   if (hit) return `entry ${hit.form}`;
   if (r.kind === "entry" || r.kind === "msa" || GUID.test(r.token)) return "an entry";
   return `${r.kind} ${r.token}`;
-}
-
-interface QueryChipRef {
-  token: string;
-  lookupId: string;
-}
-
-/** The query's `entry:<id>`, `entry:<id>:<msa>`, and `msa:<id>` items are chips; the rest is free text. */
-function splitQuery(query: string): { chips: QueryChipRef[]; free: string } {
-  const parts = query.split("|").map((x) => x.trim());
-  const chips: QueryChipRef[] = [];
-  const free: string[] = [];
-  for (const p of parts) {
-    const plain = ENTRY_PREFIX.exec(p);
-    if (plain?.[1]) {
-      chips.push({ token: p, lookupId: plain[1] });
-    } else if (RESTRICTED_ENTRY_PREFIX.test(p) || MSA_PREFIX.test(p)) {
-      chips.push({ token: p, lookupId: p });
-    } else if (p !== "") {
-      free.push(p);
-    }
-  }
-  return { chips, free: free.join(" | ") };
 }
 
 /** Builds the query token for one sense pick per vern#293 owner rulings. */
@@ -494,13 +469,22 @@ export function SearchView({
   const [pickerDismiss, setPickerDismiss] = useState(0);
   const [shown, setShown] = useState<Filter>({ confirmed: true, maybe: true, undecided: true });
   const running = state.status === "running";
+  // Another project was picked or the project closed: the chosen morphemes were its entries. The typed text stays.
+  const [epoch, setEpoch] = useState(state.projectEpoch);
+  if (epoch !== state.projectEpoch) {
+    setEpoch(state.projectEpoch);
+    setPicked([]);
+    setNoLexicon(false);
+  }
 
   const lookup = useRef(onEntries);
   lookup.current = onEntries;
   const openRef = useRef(onOpen);
   openRef.current = onOpen;
   const open = useCallback((o: Occurrence) => openRef.current(o), []);
-  // A query that names entries or MSAs shows their labels; the ids never reach the screen.
+  // A query that names entries or MSAs shows their labels; the ids never reach the screen. A change of project
+  // cancels a lookup still under way, so it cannot put the old project's chips back.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: projectEpoch cancels the lookup, it is not read
   useEffect(() => {
     let live = true;
     const { chips } = splitQuery(state.query);
@@ -522,7 +506,7 @@ export function SearchView({
     return () => {
       live = false;
     };
-  }, [state.query]);
+  }, [state.query, state.projectEpoch]);
 
   // When nothing matches, the grammar's own entries show what can be typed (#297).
   const noMatch = state.status === "error" && state.error?.code === "no_match";

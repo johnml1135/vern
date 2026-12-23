@@ -31,7 +31,6 @@ export interface BuildWordFeature {
   state(): BuildWordState;
   setRoot(root: BuildWordMorpheme | undefined): Promise<void>;
   setAffixes(affixes: BuildWordMorpheme[]): Promise<void>;
-  reset(): void;
 }
 
 /** Build a Word (`vern#292`): inflectional word synthesis via `templates` and `generate`. */
@@ -111,7 +110,7 @@ export function register(context: vscode.ExtensionContext, deps: BuildWordDeps):
 
   context.subscriptions.push(
     // A pick, a close or a reload: nothing chosen in the old project stays, and its late answers are dropped.
-    deps.onProjectChanged(() => controller.reset()),
+    deps.onProjectChanged(() => controller.projectChanged()),
     vscode.workspace.onDidChangeConfiguration((e) => {
       if (e.affectsConfiguration("vern.morphemes.showFullFeatureNames")) {
         controller.refreshSettings();
@@ -130,6 +129,5 @@ export function register(context: vscode.ExtensionContext, deps: BuildWordDeps):
     state: () => controller.state(),
     setRoot: (root) => controller.setRoot(root),
     setAffixes: (affixes) => controller.setAffixes(affixes),
-    reset: () => controller.reset(),
   };
 }

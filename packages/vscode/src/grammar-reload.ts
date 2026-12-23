@@ -9,10 +9,9 @@ export interface ReloadTargets {
   listRefusals: { forget(project: string): void };
   spell: { clearCaches(): void };
   search: { reset(): void };
-  buildWord?: { reset(): void } | undefined;
   analysis: { invalidate(): void } | undefined;
   openDocs?: { invalidate(): void } | undefined;
-  /** Tells every view the project changed (Words, Root finder, languages, spell recheck). */
+  /** Tells every view the project changed (Words, Root finder, Build a Word, languages, spell recheck). */
   announce(): void;
 }
 
@@ -22,7 +21,6 @@ export async function reloadGrammar(t: ReloadTargets, previousCachedPath: string
   t.listRefusals.forget(previousCachedPath);
   t.spell.clearCaches();
   t.search.reset();
-  t.buildWord?.reset();
   t.analysis?.invalidate();
   t.openDocs?.invalidate();
   t.announce();
