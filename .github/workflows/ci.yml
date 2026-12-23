@@ -50,7 +50,6 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run check
-      - run: npm run build
 
   package:
     needs: plan
@@ -312,9 +311,3 @@ jobs:
           export PANGLOSS_BIN="$PWD/packages/vscode/dist/bin/pangloss-linux-x64"
           export VERN_TEST_FWDATA="$(node scripts/witness-copy.mjs "witness-src/$WITNESS_DIR" "$RUNNER_TEMP/witness-vscode")"
           xvfb-run -a npm run test -w vern -- --grep "on the witness|on the tam sample|getPanGloss"
-      - name: screen timing note (#107, never gates)
-        continue-on-error: true
-        run: |
-          export PANGLOSS_BIN="$PWD/packages/vscode/dist/bin/pangloss-linux-x64"
-          export VERN_TEST_FWDATA="$(node scripts/witness-copy.mjs "witness-src/$WITNESS_DIR" "$RUNNER_TEMP/witness-timing")"
-          node scripts/time-screen.mjs
