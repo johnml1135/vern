@@ -737,12 +737,25 @@ suite("vern integration on the tam sample", () => {
       const at = new vscode.Position(m.story.misspellingLine, m.story.misspellingColumn + 1);
       editor.selection = new vscode.Selection(at, at);
       await vscode.commands.executeCommand("editor.action.quickFix");
-      // The warning is shown and the same line logged in one step: the output trace proves the refusal was surfaced.
+      // The warning is shown and the same line logged in one step: the output trace proves the refusal was surfaced, and
+      // without the line neither happened. What Vern and the editor held then is in the message (#634).
       await until(
         () => api.outputTrace().some((l) => l.includes("PanGloss refused the suggest request")),
         "the refusal to be logged and shown",
         30_000,
-      );
+      ).catch((e: Error) => {
+        const held = {
+          spell: api.spellStatusText(),
+          engines: api.loadedProjects().map((p) => p.state.kind),
+          diagnosticsAtCursor: vscode.languages
+            .getDiagnostics(doc.uri)
+            .filter((d) => d.range.contains(at))
+            .map((d) => d.message),
+          activeEditor: vscode.window.activeTextEditor?.document.uri.fsPath,
+          trace: api.outputTrace().slice(-15),
+        };
+        assert.fail(`${e.message}: neither the log line nor the warning; ${JSON.stringify(held)}`);
+      });
       await takeScreenshot("suggest-refused", {
         theme: "light",
         settleMs: 3000,
