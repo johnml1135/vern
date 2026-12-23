@@ -89,7 +89,7 @@ The coloured language underlines and the box round a look-alike letter are drawn
 You need FieldWorks Markdown, 0.5.0 or later, which installing Vern brings with it. Mark your language or nothing is checked. Do not type your only copy here.
 
 ### Linguist
-The analysis follows the cursor as in a text file. Language underlines are missing ([#578](https://github.com/johnml1135/vern/issues/578)).
+The analysis follows the cursor as in a text file. Language underlines are missing ([#578](https://github.com/johnml1135/vern/issues/578)). Beside bold, some suggestions can be missing from the menu without a line saying so ([#693](https://github.com/johnml1135/vern/issues/693)).
 
 ### Translator
 This covers Markdown files only, not your USFM books.
