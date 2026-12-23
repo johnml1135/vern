@@ -153,6 +153,8 @@ suite("vern integration on the tam sample", () => {
     assert.ok(ext, "extension is installed in the test host");
     api = await ext.activate();
     await quietWindow();
+    // Made long before the Text Policy tests: the watcher can miss a file written in a folder made just before it (#669).
+    mkdirSync(join(m.workspace, ".pangloss"), { recursive: true });
     await setSetting("pangloss.path", bin);
     await excluded({ [LISTS]: true });
     await timed("open", "pick the tam sample project", async () => {
