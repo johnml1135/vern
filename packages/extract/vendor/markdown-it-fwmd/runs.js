@@ -1,4 +1,4 @@
-// markdown-it-fwmd/runs of johnml1135/Fieldworks-Markdown at 18a0d97fa785b08299b628196391949ec08672ca. MIT; see LICENSE.
+// markdown-it-fwmd/runs of johnml1135/Fieldworks-Markdown at 7a74c898eabea4116054fc0236ce7bed4b1e7409. MIT; see LICENSE.
 // Built by scripts/vendor-fwmd-runs.mjs. Do not edit.
 var __create = Object.create;
 var __defProp = Object.defineProperty;
@@ -2406,7 +2406,19 @@ var toCtx = (context) => ({
   ws: wsEntries(context),
   offset: 0
 });
-var reopen = (divs, fence) => divs.map((d) => ":".repeat(d.fence) + " x\n").join("") + (fence ? fence.char.repeat(fence.length) + "\n" : "");
+function itemLine({ marker, indent, content }) {
+  const ordered = marker === "." || marker === ")";
+  const written = ordered ? "1".padStart(content - indent - 5, "0") + marker : marker;
+  return " ".repeat(indent) + written + " ".repeat(content - indent - written.length) + "x";
+}
+function reopen(divs, inside, fence) {
+  let out = divs.map((d) => ":".repeat(d.fence) + " x\n").join("");
+  if (inside?.list) out += inside.list.map((item) => itemLine(item) + "\n\n").join("");
+  else if (inside) out += `|${"x|".repeat(inside.table)}
+|${"-|".repeat(inside.table)}
+`;
+  return fence ? out + fence.char.repeat(fence.length) + "\n" : out;
+}
 var ownLang = (t, inherited) => {
   const lang = t.hidden ? null : t.attrGet("lang");
   return lang === null ? inherited : lang || void 0;
@@ -2421,11 +2433,12 @@ function parseBlocks(block, at, fence) {
   let body = block.slice(headLength(block, at.context, at.offset));
   if (body && !/[\r\n]$/.test(body)) body += "\n";
   const open = at.context.fwmd ? at.divs || [] : [];
-  const src = (reopen(open, fence) + body).replace(/\r\n?/g, "\n").replace(/\0/g, "�");
+  const prefix = reopen(open, at.inside, fence);
+  const src = (prefix + body).replace(/\r\n?/g, "\n").replace(/\0/g, "�");
   const env = {};
   const tokens = [];
   md.block.parse(src, md, env, tokens);
-  return { tokens, src, open, env };
+  return { tokens, src, open, env, prefix };
 }
 function readDefinitions(block, at) {
   const { env } = parseBlocks(block, at, at.fence);
@@ -2462,6 +2475,138 @@ function advanceDivs(block, at) {
     }
   }
   return code ? { divs: stack, fence: code } : { divs: stack };
+}
+var MARKER2 = /^[ \t>]*(?:[-+*]|\d{1,9}[.)])(?=[ \t]|$)/;
+function markerDoubt(text, tokens) {
+  const items = new Set(tokens.filter((t) => t.type === "list_item_open").map((t) => t.map[0]));
+  let next = 0;
+  let doubt = false;
+  let lost = false;
+  return {
+    /** An outermost div opens at line `n`: nothing above reaches its scan. */
+    from(n) {
+      next = n + 1;
+      doubt = lost = false;
+    },
+    /** Whether no piece may start at line `n`, which is inside a div. */
+    at(n) {
+      for (; next < n; next++) {
+        const line = text[next];
+        if (/^[^ \t]/.test(line)) doubt = false;
+        else if (doubt && /^[ \t]+:{3,}[ \t]*[^: \t]/.test(line)) lost = true;
+        const m = MARKER2.exec(line);
+        if (!m) continue;
+        const rest = line.slice(m[0].length);
+        if (!items.has(next) && rest.includes(":::")) lost = true;
+        if (!rest.trim() || rest[0] === "	" || !items.has(next)) doubt = true;
+      }
+      return lost || doubt && /^[ \t]/.test(text[n]);
+    }
+  };
+}
+var DELIMITER_ROW = /^[ \t]*(?!- )[|:-][|:\- \t]+$/;
+function findCuts(block, at) {
+  const { context, inside } = at;
+  const { tokens, src, open, prefix } = parseBlocks(block, at);
+  if (context.fwmd) {
+    markLostLines(tokens);
+    applyAttrLines(tokens);
+  }
+  const ctx = toCtx(context);
+  const skip = headLength(block, context, at.offset);
+  const headLines = splitLines(block.slice(0, skip).replace(/^\uFEFF/, ""), 0).length;
+  const lines = splitLines(block.slice(skip), at.offset + skip);
+  const text = src.split("\n");
+  const first = prefix.split("\n").length - 1;
+  const markers = markerDoubt(text, tokens);
+  const found = [];
+  const divs = [];
+  const items = [];
+  let others = 0;
+  let seen = 0;
+  let itemLineSeen = -1;
+  let pending = false;
+  let previous = "";
+  let started = -1;
+  let list;
+  let held = !inside;
+  let table;
+  const cut = (into, n, within) => {
+    if (n <= first || n - first >= lines.length - 1 || divs.length && markers.at(n)) return;
+    const line = (at.line ?? 1) + headLines + n - first;
+    into.push({ offset: lines[n - first].start, line, divs: divs.slice(), ...within && { inside: within } });
+  };
+  for (const t of tokens) {
+    if (t.type === "inline") continue;
+    const before = previous;
+    previous = t.type;
+    if (t.nesting === -1) {
+      if (t.type === "div_close") divs.pop();
+      else if (t.type === "table_close") table = void 0;
+      else if (t.type === "list_item_close") {
+        others--;
+        if (others < items.length) items.pop();
+      } else if (t.type === "blockquote_close" || t.type === "fwmd_note_close") others--;
+      else if (list && t.level === list.level && /_list_close$/.test(t.type)) {
+        if (!list.marked) for (const c of list.cuts) found.push(c);
+        else if (list.carried) return null;
+        list = void 0;
+      }
+      continue;
+    }
+    const n = t.map ? t.map[0] : -1;
+    if (!others && !list && !pending && n > first && n > started && /^[ \t]*$/.test(text[n - 1]) && !(/_list_open$/.test(t.type) && /_list_close$/.test(before))) cut(found, n);
+    started = Math.max(started, n);
+    if (t.type === "fwmd_attr_line") {
+      pending = true;
+      if (list) list.marked = true;
+      continue;
+    }
+    if (t.type !== "fwmd_refdef" && t.type !== "fwmd_note_open") pending = false;
+    if (t.type === "div_open") {
+      const meta = t.meta;
+      let lang;
+      if (seen < open.length) lang = open[seen].lang;
+      else {
+        resolveToken(ctx, t);
+        lang = ownLang(t, divs[divs.length - 1]?.lang);
+      }
+      seen++;
+      if (!divs.length) markers.from(n);
+      divs.push(lang === void 0 ? { fence: meta.fence } : { fence: meta.fence, lang });
+    } else if (t.type === "blockquote_open" || t.type === "fwmd_note_open") others++;
+    else if (/_list_open$/.test(t.type) && !list && !others) {
+      const carried = !!inside?.list && n >= open.length && !held;
+      if (context.fwmd && resolvable(t)) resolveToken(ctx, t);
+      const lang = carried ? inside.lang : ownLang(t, divs[divs.length - 1]?.lang);
+      list = { level: t.level, line: n, divs: divs.length, lang, carried, marked: false, cuts: [] };
+    } else if (t.type === "list_item_open") {
+      if (list && others === items.length) {
+        if (n === first && items.length === inside?.list?.length) held = true;
+        if (n !== itemLineSeen && (items.length || n !== list.line) && divs.length === list.divs && !DELIMITER_ROW.test(text[n + 1] ?? "")) {
+          const within = { list: items.slice() };
+          if (list.lang !== void 0) within.lang = list.lang;
+          cut(list.cuts, n, within);
+        }
+        items.push({ marker: t.markup, ...t.meta });
+      }
+      itemLineSeen = n;
+      others++;
+    } else if (t.type === "table_open") {
+      if (!others && !list) {
+        const carried = inside?.table !== void 0 && n >= open.length && n < first;
+        table = { columns: 0, lang: carried ? inside.lang : ownLang(t, divs[divs.length - 1]?.lang) };
+      }
+    } else if (t.type === "th_open") {
+      if (table) table.columns++;
+    } else if (t.type === "tr_open" && table && (before === "tbody_open" || before === "tr_close")) {
+      if (n === first && inside?.table === table.columns) held = true;
+      const within = { table: table.columns };
+      if (table.lang !== void 0) within.lang = table.lang;
+      cut(found, n, within);
+    }
+  }
+  return held ? found : null;
 }
 function alignLine(where, from, content, line) {
   if (!line) return;
@@ -2522,13 +2667,31 @@ function cellsOf(text, from) {
     return { text: t, at: c.at.slice(start, start + t.length) };
   });
 }
+function itemColumns(state) {
+  const { line, src } = state;
+  const start = state.bMarks[line] + state.tShift[line];
+  let pos = start;
+  while (src[pos] >= "0" && src[pos] <= "9") pos++;
+  pos++;
+  const indent = state.sCount[line];
+  const after = indent + pos - start;
+  let column = after;
+  for (; pos < state.eMarks[line]; pos++) {
+    if (src[pos] === "	") column += 4 - (column + state.bsCount[line]) % 4;
+    else if (src[pos] === " ") column++;
+    else break;
+  }
+  const space = pos >= state.eMarks[line] || column - after > 4 ? 1 : column - after;
+  return { indent, content: after + space };
+}
 function noteRows(md) {
   const Base = md.block.State;
   class RowState extends Base {
     push(type, tag, nesting) {
       const self = this;
       const t = super.push(type, tag, nesting);
-      if (type === "tr_open") {
+      if (type === "list_item_open") t.meta = itemColumns(self);
+      else if (type === "tr_open") {
         self.row = t;
         self.cell = 0;
       } else if (type === "inline" && self.parentType === "table" && self.row?.map) {
@@ -2668,8 +2831,9 @@ function* readBlockSteps(block, at) {
   const parser = parserFor(context.fwmd);
   const { md } = parser;
   const divs = context.fwmd ? at.divs || [] : [];
-  const prefix = reopen(divs);
-  const lines = divs.map(() => ({ text: "", start: -1 })).concat(splitLines(body, at.offset + skip));
+  const prefix = reopen(divs, at.inside);
+  const added = prefix.split("\n").length - 1;
+  const lines = Array.from({ length: added }, () => ({ text: "", start: -1 })).concat(splitLines(body, at.offset + skip));
   const references = {};
   const notes = {};
   for (const label of at.definitions || []) {
@@ -2696,8 +2860,9 @@ function* readBlockSteps(block, at) {
   const ctx = toCtx(context);
   let diagnostics = [];
   if (context.fwmd) {
-    const found = checkTokens(tokens, ctx, lines.map((l) => l.start < 0 ? "::: x" : l.text), false);
-    const move = (line) => line - divs.length + headLines.length;
+    const source = lines.map((l, i) => i < divs.length ? "::: x" : l.text);
+    const found = checkTokens(tokens, ctx, source, false);
+    const move = (line) => line - added + headLines.length;
     for (const d of found) {
       d.line = move(d.line);
       if (d.endLine !== void 0) d.endLine = move(d.endLine);
@@ -2717,6 +2882,7 @@ function* readBlockSteps(block, at) {
   let row = -1;
   let cells = [];
   let seen = 0;
+  let carried = at.inside;
   for (const t of tokens) {
     if (t.type === "div_open") {
       if (seen < divs.length) {
@@ -2728,7 +2894,10 @@ function* readBlockSteps(block, at) {
     if (t.map && t.type !== "inline") blockLine = t.map[0];
     if (t.type === "heading_open") atx = t.markup[0] === "#";
     else if (t.type === "heading_close") atx = false;
-    if (t.nesting === 1) langs.push(t.type === "fwmd_note_open" ? void 0 : ownLang(t, langs[langs.length - 1]));
+    if (carried && t.map && t.map[0] >= divs.length && (carried.list ? /_list_open$/.test(t.type) : t.type === "table_open")) {
+      langs.push(carried.lang);
+      carried = void 0;
+    } else if (t.nesting === 1) langs.push(t.type === "fwmd_note_open" ? void 0 : ownLang(t, langs[langs.length - 1]));
     else if (t.nesting === -1) {
       if (langs.length > 1) langs.pop();
     } else if (isGloss3(t) && t.map) {
@@ -2736,6 +2905,7 @@ function* readBlockSteps(block, at) {
       yield;
     } else if (t.type === "inline") {
       const meta = t.meta;
+      if ((meta ? meta.row : t.map ? t.map[0] : blockLine) < added) continue;
       let where;
       let line;
       if (meta) {
@@ -2770,6 +2940,7 @@ function readBlock(block, at) {
 export {
   advanceDivs,
   canCutBefore,
+  findCuts,
   isGlossFenceLine,
   normalizeLabel,
   readBlock,

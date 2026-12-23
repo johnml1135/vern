@@ -53,12 +53,41 @@ export interface FenceState {
     char: '`' | '~';
     length: number;
 }
+/** A list item around a cut: its marker (`-`, `+`, `*`, `.` or `)`) and the columns of the marker and of its text. */
+export interface OpenItem {
+    marker: string;
+    indent: number;
+    content: number;
+}
+/**
+ * What a piece that starts at a cut of findCuts() is inside of, besides divs: a list, with the items around its
+ * first line, or a table, with its number of columns; and the language of that list or table. Plain data: compare
+ * two with JSON.stringify.
+ */
+export type Inside = {
+    list: readonly OpenItem[];
+    table?: undefined;
+    lang?: string;
+} | {
+    table: number;
+    list?: undefined;
+    lang?: string;
+};
+/** A place where a piece may start: what readBlock() takes as `offset`, `line`, `divs` and `inside`. */
+export interface Cut {
+    offset: number;
+    line: number;
+    divs: DivStack;
+    inside?: Inside;
+}
 export interface BlockAt {
     context: DocContext;
     /** UTF-16 offset of the block in the file, a byte order mark counted. */
     offset: number;
     /** The divs open where the block starts, from advanceDivs(). */
     divs?: DivStack;
+    /** The `inside` of the cut from findCuts() where the block starts. */
+    inside?: Inside;
     /** The labels of the link reference and footnote definitions of the whole document, from readDefinitions(). */
     definitions?: readonly string[];
     /** 1-based line of the file where the block starts, for the lines of the diagnostics. Default 1. */
@@ -71,6 +100,8 @@ export interface PieceStart {
     offset: number;
     /** The divs open where the piece starts. */
     divs?: DivStack;
+    /** The `inside` of the cut from findCuts() where the piece starts. */
+    inside?: Inside;
 }
 export interface ReadResult {
     runs: Run[];
@@ -113,6 +144,15 @@ export declare function advanceDivs(block: string, at: PieceStart & {
     divs: DivStack;
     fence?: FenceState;
 };
+/**
+ * The places inside `block` where a piece may start, in order, also inside long lists and tables, where
+ * canCutBefore() says no. `block` runs from a cut (`at`, or the start of the file) to the end of the file, or to any line end. The
+ * first line and the last are never offered. `null`: what `at` says the block is inside of no longer holds, so
+ * start further back.
+ */
+export declare function findCuts(block: string, at: PieceStart & {
+    line?: number;
+}): Cut[] | null;
 /**
  * readBlock() a step at a time: it yields after finding the block structure, between paragraphs, list items and
  * table cells, and between the passes over the whole piece, so a caller can spread the work over time slices. The result is the value the generator returns.
