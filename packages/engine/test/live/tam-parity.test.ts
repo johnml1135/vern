@@ -4,29 +4,38 @@ import { join } from "node:path";
 import { ProjectIndex } from "@vern/fieldworks";
 import { describe, expect, it } from "vitest";
 import {
+  CachingEngine,
   compileQuery,
   confirmWord,
-  type Lexicon,
-  resolveQuery,
   type ScreenObject,
   ServeEngine,
-  screenMorphemes,
+  traceWord,
 } from "../../src/index.ts";
 
-// Parity (#284): the search settles a survivor with the untraced parse (`readings`) and traces only the rows it
-// shows, so a hit is only as right as the untraced match. This replays untraced and traced confirmation on the
-// public tam sample grammar with the pinned PanGloss: for >= 10 queries and >= 400 survivors, a word is confirmed
-// untraced exactly when its trace holds an analysis that uses the queried object. VERN_TEST_TAM is a COPY of the
-// sample's project .fwdata; skipped when it or PANGLOSS_BIN is unset.
+// Parity (#284): the search settles a word with the untraced parse (`readings`) and traces only the rows it shows, so
+// the two must agree on whether a word uses an object. PanGloss makes the two parses; vern reads and matches each its
+// own way (`readingUses`, `morphMatches`). A few words of the public tam sample, every object any of them uses against
+// every word, both directions. VERN_TEST_TAM is a COPY of the sample's project .fwdata; skipped when it or
+// PANGLOSS_BIN is unset.
 const bin = process.env.PANGLOSS_BIN;
 const tam = process.env.VERN_TEST_TAM;
 
-const ENDINGS = ["கிறான்", "கிறார்கள்", "ான்", "ார்கள்", "த", "ினான்", "வான்", "ுகிறேன்", "ும்", "ாள்"];
-const MIN_QUERIES = 10;
-const MIN_WORDS = 400;
+// Several roots and suffixes, and the root செல் in both its forms (செல், சென்).
+const WORDS = [
+  "செல்கிறான்",
+  "செல்கிறார்கள்",
+  "செல்வான்",
+  "செல்வாள்",
+  "சென்றான்",
+  "சென்றாள்",
+  "வருவான்",
+  "பார்த்தான்",
+  "நடந்தான்",
+  "ஆடினான்",
+];
 
 describe.skipIf(!bin || !tam)("untraced and traced confirm agree on the tam sample (#284)", () => {
-  it("agree for 10 or more queries over 400 or more words", async () => {
+  it("agree for every object against every word", async () => {
     const dir = mkdtempSync(join(tmpdir(), "vern-tam-parity-"));
     const source = tam as string;
     const copy = join(dir, "tam.fwdata");
@@ -38,76 +47,55 @@ describe.skipIf(!bin || !tam)("untraced and traced confirm agree on the tam samp
     } catch {
       // Optional for the index.
     }
-    const engine = new ServeEngine({ command: bin as string, readyTimeoutMs: 120_000 });
+    // Cached, so each word is traced once; `readings` are never cached.
+    const engine = new CachingEngine(
+      new ServeEngine({ command: bin as string, readyTimeoutMs: 120_000 }),
+    );
     try {
       const loaded = await engine.loadProject(copy);
       if (!loaded.ok) throw new Error(loaded.error.message);
-      const index = await ProjectIndex.build(copy, {});
-      const lexicon: Lexicon = index;
-      const stems = [
-        ...new Set(
-          index.entryIds().flatMap((id) => {
-            const e = index.entry(id);
-            return Object.values(e?.lexemeForm ?? {}).filter((f) => /^[஀-௿]+$/.test(f));
-          }),
-        ),
-      ];
-      const words = stems.flatMap((s) => ENDINGS.map((e) => s + e));
-      expect(words.length).toBeGreaterThan(2000);
+      const deps = { engine, lexicon: await ProjectIndex.build(copy, {}) };
 
-      // Queries from what the grammar itself parses: the root and every suffix of a few real words.
-      const queries = new Map<string, unknown>();
-      for (const w of words.filter((_, i) => i % 97 === 0)) {
-        const r = await engine.analyze(w, { detail: "full" });
-        if (!r.ok) continue;
-        for (const m of r.value.analyses[0]?.morphs ?? []) {
-          queries.set(`entry:${m.entryId}`, { morph: `entry:${m.entryId}` });
-          if (m.msaId) queries.set(`msa:${m.msaId}`, { morph: `msa:${m.msaId}` });
+      const marks = new Set<string>();
+      for (const w of WORDS) {
+        const r = await engine.analyze(w, { detail: "full", lane: "background" });
+        if (!r.ok) throw new Error(r.error.message);
+        expect(r.value.analyses.length, w).toBeGreaterThan(0);
+        for (const m of r.value.analyses.flatMap((a) => a.morphs)) {
+          marks.add(`entry:${m.entryId}`);
+          if (m.msaId) marks.add(`msa:${m.msaId}`);
         }
-        if (queries.size >= 24) break;
       }
-      expect(queries.size).toBeGreaterThanOrEqual(MIN_QUERIES);
+      const objects: ScreenObject[] = [];
+      for (const morph of marks) {
+        const q = compileQuery({ version: "motif.query.v2", from: "wordforms", where: { morph } });
+        if (!q.ok) throw new Error(q.error.message);
+        objects.push(...q.value);
+      }
 
-      let ran = 0;
-      let checked = 0;
+      let used = 0;
+      let unused = 0;
       const disagreements: string[] = [];
-      for (const [name, where] of queries) {
-        if (ran >= 14 && checked >= 2 * MIN_WORDS) break;
-        const query = { version: "motif.query.v2", from: "wordforms", where };
-        const resolved = resolveQuery(query, lexicon);
-        if (!resolved.ok) continue;
-        const compiled = compileQuery(resolved.value.query);
-        if (!compiled.ok) continue;
-        const objects: ScreenObject[] = compiled.value;
-        const screened = await screenMorphemes({ engine }, resolved.value.query, words);
-        if (!screened.ok) continue;
-        const survivors = screened.value.rows
-          .filter((r) => r.answer !== "no")
-          .map((r) => r.wordform);
-        // Every 2nd survivor, at most 80 a query: a spread of the grammar's words, not the first slice.
-        const sample = survivors.filter((_, i) => i % 2 === 0).slice(0, 80);
-        if (sample.length === 0) continue;
-        ran++;
-        for (const w of sample) {
-          const opts = { restrict: resolved.value.restrict };
-          const deps = { engine, lexicon };
-          const fast = await confirmWord(deps, objects, w, { ...opts, trace: false });
-          const full = await confirmWord(deps, objects, w, { ...opts, trace: true });
-          if (!fast.ok || !full.ok) throw new Error(`${name} ${w}: a confirm failed`);
-          checked++;
-          const a = fast.value.kind;
-          const b = full.value.kind;
-          // Untraced `used` is traced `used` with at least one analysis that uses the object.
-          const tracedUsed = b === "used" && full.value.analyses.length > 0;
-          const agree = a === "used" ? tracedUsed : a === b;
-          if (!agree) disagreements.push(`${name} ${w}: untraced ${a}, traced ${b}`);
+      for (const o of objects) {
+        for (const w of WORDS) {
+          const fast = await confirmWord(deps, [o], w, { trace: false });
+          const full = await traceWord(deps, [o], w);
+          if (!fast.ok || !full.ok) throw new Error(`${o.kind} ${o.id} ${w}: a confirm failed`);
+          const traced = full.value.length > 0 ? "used" : "no";
+          if (fast.value.kind !== traced)
+            disagreements.push(
+              `${o.kind} ${o.id} ${w}: untraced ${fast.value.kind}, traced ${traced}`,
+            );
+          else if (traced === "used") used++;
+          else unused++;
         }
       }
-      expect(ran).toBeGreaterThanOrEqual(MIN_QUERIES);
-      expect(checked).toBeGreaterThanOrEqual(MIN_WORDS);
       expect(disagreements).toEqual([]);
+      // Not vacuous: both answers came up many times.
+      expect(used).toBeGreaterThan(20);
+      expect(unused).toBeGreaterThan(20);
     } finally {
       await engine.dispose();
     }
-  }, 600_000);
+  }, 120_000);
 });

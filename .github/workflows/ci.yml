@@ -306,7 +306,7 @@ jobs:
         run: |
           export PANGLOSS_BIN="$PWD/packages/vscode/dist/bin/pangloss-linux-x64"
           export VERN_TEST_TAM="$(node scripts/fetch-sample.mjs "$RUNNER_TEMP/sample")"
-          npx vitest run packages/engine/test/live/tam-search.test.ts packages/engine/test/live/tam-parity.test.ts packages/engine/test/live/tam-stems.test.ts packages/engine/test/live/tam-staged.test.ts packages/engine/test/live/tam-lexicon-search.test.ts packages/engine/test/live/tam-build-word.test.ts packages/engine/test/live/tam-text-policy.test.ts packages/engine/test/live/tam-classify.test.ts packages/engine/test/live/wrong-script.test.ts packages/vscode/src/root-finder-live.test.ts
+          npx vitest run packages/engine/test/live/tam-parity.test.ts packages/engine/test/live/tam-stems.test.ts packages/engine/test/live/tam-staged.test.ts packages/engine/test/live/tam-lexicon-search.test.ts packages/engine/test/live/tam-build-word.test.ts packages/engine/test/live/tam-text-policy.test.ts packages/engine/test/live/tam-classify.test.ts packages/engine/test/live/wrong-script.test.ts packages/vscode/src/root-finder-live.test.ts
       - name: vscode host search on the witness copy (#123)
         run: |
           export PANGLOSS_BIN="$PWD/packages/vscode/dist/bin/pangloss-linux-x64"

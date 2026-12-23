@@ -1,6 +1,6 @@
 # Search for a morpheme and make a Word Report
 
-Who this is for: someone with a FieldWorks grammar and a folder of texts who wants the words that use a suffix, a root or a gloss, a count they can cite, and a report they can send on. One limit for now: words built on stems you added in Vern are not found ([#592](https://github.com/johnml1135/vern/issues/592); see [Added stems](#added-stems)). The pictures come from the public tam sample grammar (`vern-sample.pin.json`) and a generated corpus of 27,048 words in 281 files (`packages/vscode/test/suite/search-walkthrough.test.ts` makes them under a virtual display; `packages/engine/test/live/tam-search.test.ts` runs the same searches in CI).
+Who this is for: someone with a FieldWorks grammar and a folder of texts who wants the words that use a suffix, a root or a gloss, a count they can cite, and a report they can send on. One limit for now: words built on stems you added in Vern are not found ([#592](https://github.com/johnml1135/vern/issues/592); see [Added stems](#added-stems)). The pictures come from the public tam sample grammar (`vern-sample.pin.json`) and a generated corpus of 27,048 words in 281 files (`packages/vscode/test/suite/search-walkthrough.test.ts` makes them under a virtual display; the integration suite runs the same two searches in CI on its own corpus).
 
 ## 1. Search for a suffix
 

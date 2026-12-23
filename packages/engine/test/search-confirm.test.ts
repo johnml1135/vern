@@ -452,6 +452,26 @@ describe("coverage, tokens and per-file counts (#220, #227)", () => {
     expect(r.value.counts.confirmed).toBe(0);
   });
 
+  it("searches every word under the default limits, past the 20,000 the old cap stopped at", async () => {
+    const { engine } = engineWith();
+    const all = Array.from(
+      { length: 25_000 },
+      (_, i) => `அ${"க".repeat(1 + (i % 40))}${"ங".repeat(1 + Math.floor(i / 40))}`,
+    );
+    const cands: FileCandidate[] = [];
+    for (let i = 0; i < all.length; i += 500) {
+      const text = all.slice(i, i + 500).join(" ");
+      cands.push({ path: `c${i / 500}.txt`, size: text.length, read: () => text });
+    }
+    const r = await searchWorkspaceStream({ engine, lexicon }, QUERY, cands, {
+      vernacular: tamil(),
+    });
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    expect(r.value.coverage.words).toEqual({ searched: 25_000, total: 25_000 });
+    expect(r.value.truncated).toBe(0);
+  });
+
   it("counts files the limits left out in the total", async () => {
     const { engine } = engineWith();
     const r = await searchWorkspaceStream({ engine, lexicon }, QUERY, files(forms(8)), {

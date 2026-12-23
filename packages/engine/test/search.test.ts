@@ -6,11 +6,13 @@ import {
   morphMatches,
   type PanGlossEngine,
   type Query,
+  type ScreenObject,
   type ScreenResult,
   type ScreenRow,
   ServeEngine,
   screenMorphemes,
 } from "../src/index.ts";
+import { readingUses } from "../src/search/query.ts";
 
 const here = (p: string) => fileURLToPath(new URL(p, import.meta.url));
 const fakeServe = here("../src/fake-pangloss.ts");
@@ -362,5 +364,33 @@ describe("morphMatches", () => {
     expect(morphMatches(m, { kind: "root", id: "entry" })).toBe(true);
     expect(morphMatches(m, { kind: "root", id: "MSA" })).toBe(false);
     expect(morphMatches(m, { kind: "root", id: "INFL-TYPE" })).toBe(false);
+  });
+});
+
+// The untraced twin of `morphMatches`: a search settles every word with it, and the trace only fills in the row.
+describe("readingUses", () => {
+  const reading = [
+    { form: "ROOT-FORM", msa: "ROOT-MSA" },
+    { form: "SUFFIX-FORM", msa: "SUFFIX-MSA", inflType: "INFL-TYPE" },
+  ];
+  const owner = (f: string) => (f === "ROOT-FORM" ? "ENTRY" : undefined);
+  const uses = (o: ScreenObject, restrict?: Map<string, Set<string>>) =>
+    readingUses(reading, [o], owner, restrict);
+
+  it("matches an affix by its msa or its inflection type, ignoring case", () => {
+    expect(uses({ kind: "affix", id: "suffix-msa" })).toBe(true);
+    expect(uses({ kind: "affix", id: "infl-type" })).toBe(true);
+    expect(uses({ kind: "affix", id: "other" })).toBe(false);
+  });
+
+  it("matches a root by the entry that owns the form, within the MSAs a restriction allows", () => {
+    expect(uses({ kind: "root", id: "entry" })).toBe(true);
+    expect(uses({ kind: "root", id: "ROOT-MSA" })).toBe(false);
+    expect(uses({ kind: "root", id: "ENTRY" }, new Map([["entry", new Set(["root-msa"])]]))).toBe(
+      true,
+    );
+    expect(uses({ kind: "root", id: "ENTRY" }, new Map([["entry", new Set(["other"])]]))).toBe(
+      false,
+    );
   });
 });
