@@ -92,7 +92,10 @@ export function register(context: vscode.ExtensionContext, deps: TextPolicyDeps)
       changes: number;
     }
   >();
-  /** Documents already dealt with: the same refusal reaches every choice that waited for that grammar. */
+  /**
+   * Documents whose refusal says nothing any more: one already dealt with (the same refusal reaches every choice that
+   * waited for that grammar), or one Vern has since written over before every grammar answered.
+   */
   const undone = new Set<string>();
   /** One write at a time: a second one waits, so neither reads the file the other is changing. */
   let queue: Promise<void> = Promise.resolve();
@@ -421,6 +424,7 @@ export function register(context: vscode.ExtensionContext, deps: TextPolicyDeps)
             const held = unanswered.get(path);
             // A text Vern did not write lies between (a hand edit, a pull): that is not Vern's to undo.
             const earlier = held?.wrote === before ? held : undefined;
+            if (earlier?.wrote !== undefined) undone.add(earlier.wrote);
             unanswered.set(path, {
               tag,
               root,

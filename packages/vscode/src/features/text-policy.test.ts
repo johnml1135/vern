@@ -378,11 +378,12 @@ describe("Text Policy feature", () => {
     await shown;
   });
 
+  /** Runs the command with a joiner to add, and waits until its own picker listens: the value is written by then. */
   const addJoiner = async (value: string) => {
     const run = h.command as unknown as (arg: object) => Promise<void>;
+    const opened = h.picks.length;
     void run({ add: { list: "joiners", value } });
-    await until(() => h.picks.length > 0 && (h.picks.at(-1) as Pick).accept !== undefined, 2_000);
-    await until(() => !busy(h.picks.at(-1) as Pick), 2_000);
+    await until(() => (h.picks[opened] as Pick | undefined)?.accept !== undefined, 2_000);
   };
 
   it("puts the file back when a grammar refuses it once it has loaded (#601)", async () => {
@@ -399,18 +400,26 @@ describe("Text Policy feature", () => {
     expect(h.warnings[0]).toContain("did not take that change: no such switch");
   });
 
-  /** Answers, from now on, everything the loading grammar was or will be sent: it refuses the apostrophe joiner. */
+  /** Answers everything the loading grammar was or will be sent (it refuses the apostrophe joiner), until `done`. */
   const finishLoading = async (
     loading: { document?: string; answer(r: Result<TextPolicyOutcome>): void }[],
+    done: () => boolean,
   ) => {
     let next = 0;
-    for (let quiet = 0; quiet < 5; quiet++) {
-      for (; next < loading.length; next++, quiet = 0) {
+    const answerAll = () => {
+      for (; next < loading.length; next++) {
         const bad = loading[next]?.document?.includes(`"'"`);
         loading[next]?.answer(bad ? refusal : taken);
       }
-      await new Promise((r) => setTimeout(r, 20));
-    }
+    };
+    await until(() => {
+      answerAll();
+      return done();
+    }, 2_000);
+    // And once more, so that a second warning would be seen.
+    await settle();
+    answerAll();
+    await settle();
   };
 
   const laterChoices: [string, () => Promise<void>, number][] = [
@@ -449,8 +458,7 @@ describe("Text Policy feature", () => {
       await addJoiner("'");
       await until(() => loading.length === 1, 2_000);
       await later();
-      await finishLoading(loading);
-      await until(() => !existsSync(path), 2_000);
+      await finishLoading(loading, () => !existsSync(path) && h.warnings.length > 0);
       expect(h.warnings).toHaveLength(1);
       expect(h.warnings[0]).toContain("no such switch");
       expect(h.warnings[0]).toContain(
@@ -459,6 +467,25 @@ describe("Text Policy feature", () => {
       expect(existsSync(textPolicyPath(root, "ngq"))).toBe(h.languageAnswer === "ngq");
     },
   );
+
+  it("does not call a late refusal of a text Vern has since replaced another file (#559)", async () => {
+    const loading: { document?: string; answer(r: Result<TextPolicyOutcome>): void }[] = [];
+    await setup({ loading });
+    const path = textPolicyPath(root, "swh");
+    await addJoiner("'");
+    await until(() => loading.length === 1);
+    const pick = h.picks.at(-1) as Pick;
+    pick.selectedItems = [pick.items.find((i) => i.key === "urls") as Item];
+    pick.accept();
+    // The grammar answers for the first text while the second choice is still writing the file: only promises are
+    // waited for here, so the write, which waits for the disk, cannot finish in between.
+    loading[0]?.answer(refusal);
+    while (loading.length < 2) await Promise.resolve();
+    loading[1]?.answer(taken);
+    await finishLoading(loading, () => !existsSync(path) && h.warnings.length > 0);
+    expect(h.warnings).toHaveLength(1);
+    expect(h.warnings[0]).toContain("undid your last 2 changes");
+  });
 
   it("does not start a grammar for a refusal that comes after the picker closed (#601)", async () => {
     const loading: { document?: string; answer(r: Result<TextPolicyOutcome>): void }[] = [];
