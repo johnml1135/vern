@@ -833,7 +833,8 @@ export class SpellController<D extends SpellDoc> {
       doc,
       outline,
       visibleOnly,
-      blocks: new Array<BlockResult | undefined>(outline.blocks.length),
+      // Filled, not sparse: `every` skips holes, and called a document complete after its first block.
+      blocks: new Array<BlockResult | undefined>(outline.blocks.length).fill(undefined),
     };
 
     // Order blocks: (1) caret block(s), (2) visible blocks (±40 lines), (3) remaining blocks (omitted in visibleOnly mode).

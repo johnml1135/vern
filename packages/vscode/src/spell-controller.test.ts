@@ -1367,6 +1367,54 @@ describe("SpellController language share (O30)", () => {
     ]);
   });
 
+  it("is not complete while a later block of the document is still unread", async () => {
+    let release = (): void => {};
+    const held = new Promise<void>((r) => {
+      release = r;
+    });
+    // More blocks than one batch holds, so the first are drawn before the last is read.
+    const blocks = Array.from({ length: 100 }, (_, i) => ({
+      key: `k${i}`,
+      start: i * 4,
+      end: i * 4 + 4,
+      words: [word("kitabu", 0)],
+    }));
+    const t = setup({
+      prepare: async () => ({
+        source: stringSource("abc ".repeat(100)),
+        outline: makeOutline(blocks, 400),
+        headText: "",
+        routingKey: "",
+        caretBlocks: [],
+        visibleBlocks: [],
+        hasEditors: false,
+        isActive: false,
+        readBlockWords: async (i) => {
+          if (i === 99) await held;
+          return {
+            ok: true,
+            value: {
+              words: [word("kitabu", i * 4)],
+              unrouted: {
+                unrouted: 0,
+                unroutedLanguages: [],
+                noLanguageWords: 0,
+                dictionaryTags: [],
+              },
+            },
+          };
+        },
+      }),
+    });
+    t.c.schedule(doc);
+    await vi.advanceTimersByTimeAsync(600);
+    expect(t.shares.length).toBeGreaterThan(0);
+    expect(t.shares.filter(([, share]) => share?.complete)).toEqual([]);
+    release();
+    await vi.advanceTimersByTimeAsync(600);
+    expect(t.shares.at(-1)?.[1]?.complete).toBe(true);
+  });
+
   it("publishes an empty count when nothing was accepted, so the host can say it assumed a language", async () => {
     const t = setup({ words: [word("bad", 0)] });
     t.c.schedule(doc);
