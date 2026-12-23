@@ -220,12 +220,13 @@ export function register(
           shownFor !== undefined &&
           usedBy(before, shownFor, tags, deps.defaultProject()) ===
             usedBy(catalog, shownFor, tags, deps.defaultProject());
+        const was = projects.find((p) => p.project === shownFor)?.label ?? "";
         await refreshProjects(catalog);
         // The scan is shared: it is read again for the new grammars before this view next reads from it.
         deps.words.follow(catalog);
         if (same) return notify();
         reading.invalidate();
-        await controller.reroute(view?.visible === true);
+        await controller.reroute(view?.visible === true, was);
       });
     }),
   );

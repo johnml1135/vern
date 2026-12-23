@@ -131,30 +131,83 @@ export class RootFinderController {
 
   /** The view was shown: count again if files changed while it was hidden. */
   shown(): Promise<void> {
+    if (this.#rereadPending && this.#project) return this.#reread(this.#project);
     const recount = this.#stale && (this.#status === "idle" || this.#status === "error");
     return recount ? this.#count() : Promise.resolve();
   }
 
   /** Files changed while the view was hidden. */
   #stale = false;
+  /** The grammars changed while the view was hidden with rows in hand. */
+  #rereadPending = false;
+  #rereads = 0;
+  /** The reading in progress is a run's, not only a count. */
+  #asking = false;
 
   /**
-   * The open grammars changed, so what was read is stale. The language chosen stays while its project is open. A view
-   * nobody sees reads nothing until it is shown.
+   * The open grammars changed which words the shown language has (#631). While its project is open, the run, the rows
+   * and the rejected ones stay and the words are read again; a removed project's go, and the view says so (`was` is
+   * its label). A view nobody sees reads nothing until it is shown.
    */
-  reroute(visible: boolean): Promise<void> {
-    const open = this.#deps.projects().some((p) => p.project === this.#project);
-    const chosen = open ? this.#project : this.#deps.defaultProject();
-    this.invalidate();
-    this.#project = chosen;
+  reroute(visible: boolean, was: string): Promise<void> {
+    const project = this.#project;
+    if (!project || !this.#deps.projects().some((p) => p.project === project)) {
+      const lost = this.#status === "running" || this.#rows().length > 0;
+      this.invalidate();
+      this.#project = this.#deps.defaultProject();
+      if (lost) this.#notes = [`${was} is no longer open, so its candidate roots were dropped.`];
+      return this.#countWhen(visible);
+    }
+    // A run still reading has no rows yet: it starts again on the new words.
+    if (this.#status === "scanning" && this.#asking) {
+      if (visible) return this.run();
+      this.#clearResults();
+      this.#status = "idle";
+      return this.#countWhen(false);
+    }
+    const inHand =
+      this.#status === "running" || this.#status === "cancelled" || this.#status === "done";
+    if (!inHand && this.#proposals.size === 0) return this.#countWhen(visible);
+    if (visible) return this.#reread(project);
+    this.#rereadPending = true;
+    return Promise.resolve();
+  }
+
+  #countWhen(visible: boolean): Promise<void> {
     if (visible) return this.#count();
     this.#stale = true;
+    this.#deps.changed();
     return Promise.resolve();
+  }
+
+  /** Reads the words again under the rows in hand: a word no longer this language's leaves them. */
+  async #reread(project: string): Promise<void> {
+    this.#rereadPending = false;
+    const filter = this.#filter;
+    const mine = ++this.#rereads;
+    const r = await this.#read(project, new AbortController().signal);
+    if (mine !== this.#rereads || project !== this.#project || filter !== this.#filter) return;
+    if (!r.ok) {
+      if (!cancelled(r.error)) this.#deps.log(`Vern roots: ${r.error.message}`);
+      return;
+    }
+    const before = this.#rows();
+    this.#matching = r.value;
+    const kept = new Set(this.#rows().map((row) => row.key));
+    const left = before.filter((row) => !kept.has(row.key)).length;
+    if (left > 0) {
+      const label = this.#deps.projects().find((p) => p.project === project)?.label ?? "";
+      this.#notes.push(
+        `${left} candidate root${left === 1 ? "" : "s"} left the list: ${left === 1 ? "its" : "their"} words are no longer checked with ${label}'s grammar.`,
+      );
+    }
+    this.#deps.changed();
   }
 
   /** The project or its settings changed: everything read is stale. */
   invalidate(): void {
     this.#stale = false;
+    this.#rereadPending = false;
     this.#run?.abort();
     this.#run = undefined;
     this.#epoch++;
@@ -197,6 +250,8 @@ export class RootFinderController {
   /** Reads the workspace for the matching words (no PanGloss `stems` yet). */
   async #count(): Promise<void> {
     this.#stale = false;
+    this.#rereadPending = false;
+    this.#asking = false;
     const project = this.#project;
     if (!project) {
       this.#availability = "no-project";
@@ -267,6 +322,8 @@ export class RootFinderController {
     this.#notes = [];
     this.#failures = [];
     this.#error = undefined;
+    this.#asking = true;
+    this.#rereadPending = false;
     this.#status = "scanning";
     this.#progress = { done: 0, total: 0 };
     this.#deps.changed();
@@ -449,9 +506,15 @@ export class RootFinderController {
     } else this.#fail(error);
   }
 
-  /** The grouped rows now: settled words and rejected rows left out, counts recomputed. */
+  /**
+   * The grouped rows now: settled words, words no longer read as this language's and rejected rows left out, counts
+   * recomputed.
+   */
   #rows(): ReturnType<typeof groupCandidates> {
-    const live = [...this.#proposals.values()].filter((p) => !this.#settled.has(p.word));
+    const read = this.#matching && new Set(this.#matching.map((w) => w.word));
+    const live = [...this.#proposals.values()].filter(
+      (p) => !this.#settled.has(p.word) && (!read || read.has(p.word)),
+    );
     return groupCandidates(live).filter((r) => !this.#rejected.has(r.key));
   }
 

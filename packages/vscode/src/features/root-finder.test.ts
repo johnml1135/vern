@@ -47,6 +47,8 @@ async function setup() {
   await engine.loadProject("p");
   const catalog = { now: catalogOf([["p", "sw"]]) };
   const read: string[] = [];
+  /** The unknown words each reading finds. */
+  const words = { now: ["kitabu", "kiti"] };
   const log: string[] = [];
   let grammars = () => {};
   const feature = register(
@@ -59,10 +61,7 @@ async function setup() {
           classified: (project: string) => {
             read.push(project);
             log.push("read");
-            return [
-              { word: "kitabu", count: 2, class: "unknown" },
-              { word: "kiti", count: 1, class: "unknown" },
-            ];
+            return words.now.map((word, i) => ({ word, count: 2 - i, class: "unknown" }));
           },
           invalidate: () => {},
           dispose: () => {},
@@ -99,6 +98,8 @@ async function setup() {
     engine,
     read,
     log,
+    words,
+    notes: () => c.state().notes,
     open: async () => {
       h.provider?.resolveWebviewView(view);
       await settle();
@@ -164,17 +165,64 @@ describe("the Root finder follows the open grammars (#614)", () => {
     expect(t.stems()).toEqual(["kitab", "kit"]);
   });
 
-  it("starts again when the words it uses change, following the Words view first", async () => {
+  it("keeps the rows and rejects when the words it uses change, following the Words view first", async () => {
     const t = await setup();
     await t.open();
     await t.c.run();
+    t.c.reject([t.c.state().rows.find((r) => r.stem === "kit")?.key as string]);
     t.log.length = 0;
     await t.openGrammars(P, TZ);
-    expect(t.stems()).toEqual([]);
     expect(t.log).toEqual(["follow", "read"]);
+    expect(t.c.state().status).toBe("done");
+    expect(t.stems()).toEqual(["kitab"]);
+    await t.openGrammars(P);
+    expect(t.stems()).toEqual(["kitab"]);
+    expect(t.notes()).toEqual([]);
+  });
+
+  it("says so when rows leave because their words are now another project's", async () => {
+    const t = await setup();
+    await t.open();
+    await t.c.run();
+    t.words.now = ["kitabu"];
+    await t.openGrammars(P, TZ);
+    expect(t.stems()).toEqual(["kitab"]);
+    expect(t.c.state().matching).toBe(1);
+    expect(t.notes()).toEqual([
+      "1 candidate root left the list: its words are no longer checked with p's grammar.",
+    ]);
+  });
+
+  it("does not abort a run when the words it uses change, and leaves out the words it lost", async () => {
+    const t = await setup();
+    await t.open();
+    let release = () => {};
+    const gate = new Promise<void>((r) => (release = r));
+    const stems = t.engine.stems.bind(t.engine);
+    t.engine.stems = async (...args) => {
+      await gate;
+      return stems(...args);
+    };
+    const run = t.c.run();
+    await settle();
+    t.words.now = ["kitabu"];
+    await t.openGrammars(P, TZ);
+    expect(t.c.state().status).toBe("running");
+    release();
+    await run;
+    expect(t.stems()).toEqual(["kitab"]);
+  });
+
+  it("drops a removed project's rows and says so", async () => {
+    const t = await setup();
+    await t.open();
+    await t.openGrammars(P, "q");
+    await t.c.setFilter({ pattern: "" }, "q");
     await t.c.run();
     await t.openGrammars(P);
+    expect(t.selected()).toBe("p");
     expect(t.stems()).toEqual([]);
+    expect(t.notes()).toEqual(["q is no longer open, so its candidate roots were dropped."]);
   });
 
   it("drops the removed project it was showing", async () => {
@@ -205,5 +253,19 @@ describe("the Root finder follows the open grammars (#614)", () => {
     await t.open();
     expect(t.read).toEqual(["p"]);
     expect(t.log).toEqual(["read"]);
+  });
+
+  it("keeps the rows of a hidden view and re-reads their words when it is shown", async () => {
+    const t = await setup();
+    await t.open();
+    await t.c.run();
+    await t.setVisible(false);
+    t.words.now = ["kitabu"];
+    await t.openGrammars(P, TZ);
+    expect(t.read).toHaveLength(2);
+    expect(t.stems()).toEqual(["kitab", "kit"]);
+    await t.setVisible(true);
+    expect(t.stems()).toEqual(["kitab"]);
+    expect(t.read).toHaveLength(3);
   });
 });
