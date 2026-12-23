@@ -1,4 +1,4 @@
-import { mkdir } from "node:fs/promises";
+import { access, mkdir } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import { type IndexOptions, openProject, type ProjectHandle, ProjectIndex } from "@vern/fieldworks";
 import * as vscode from "vscode";
@@ -52,6 +52,9 @@ export class ProjectSession implements vscode.Disposable {
   project: ProjectHandle | undefined;
   index: ProjectIndex | undefined;
   reloadPending = false;
+  /** The copy `index` was built from, and whether the last reload failed. */
+  private indexedFrom: string | undefined;
+  private reloadFailed = false;
   private timer: NodeJS.Timeout | undefined;
   private watcher: vscode.Disposable | undefined;
   private readonly tracker: GrammarChangeTracker;
@@ -90,13 +93,15 @@ export class ProjectSession implements vscode.Disposable {
 
   async open(fwdataPath: string): Promise<boolean> {
     try {
-      // Picking the project already open keeps its copy while the files are unchanged: a new one would have another
-      // path, after a reload, and the views would take it for a changed grammar (#644).
-      if (this.project?.sourcePath === fwdataPath && !(await this.project.isStale())) return true;
+      // Picking the project already open keeps its copy while that copy is good: a new one would have another path,
+      // after a reload, and the views would take it for a changed grammar (#644). Otherwise picking again retries.
+      if (await this.holds(fwdataPath)) return true;
       await mkdir(this.cacheDir, { recursive: true });
       const handle = await openProject(fwdataPath, { cacheDir: this.cacheDir });
       this.index = await ProjectIndex.build(handle.cachedPath, this.indexOpts);
       this.project = handle;
+      this.indexedFrom = handle.cachedPath;
+      this.reloadFailed = false;
       this.tracker.reset();
       this.reportProblems(handle, this.index);
       this.watch(handle.sourcePath);
@@ -106,6 +111,18 @@ export class ProjectSession implements vscode.Disposable {
       void vscode.window.showErrorMessage(`Vern: cannot open "${fwdataPath}": ${String(e)}`);
       return false;
     }
+  }
+
+  private async holds(fwdataPath: string): Promise<boolean> {
+    const project = this.project;
+    if (project?.sourcePath !== fwdataPath || this.reloadFailed) return false;
+    if (this.tracker.state.kind !== "current" || this.indexedFrom !== project.cachedPath)
+      return false;
+    if (await project.isStale()) return false;
+    return access(project.cachedPath).then(
+      () => true,
+      () => false,
+    );
   }
 
   /** The state the status bar shows. */
@@ -130,10 +147,13 @@ export class ProjectSession implements vscode.Disposable {
         const previous = project.cachedPath;
         await project.refresh({ fresh: true });
         this.index = await ProjectIndex.build(project.cachedPath, this.indexOpts);
+        this.indexedFrom = project.cachedPath;
         this.reportProblems(project, this.index);
         await this.onReloaded?.(previous);
+        this.reloadFailed = false;
         return true;
       } catch (e) {
+        this.reloadFailed = true;
         void vscode.window.showErrorMessage(
           `Vern: reload of ${basename(project.sourcePath, ".fwdata")} failed: ${String(e)}`,
         );
