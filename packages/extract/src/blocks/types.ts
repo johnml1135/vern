@@ -68,6 +68,11 @@ export const LIMITS = {
   stepChars: 16 * 1024,
   /** A block longer than this is not read (`oversize: "block"`), unless it is a fence or HTML block. */
   blockMaxChars: 64 * 1024,
+  /**
+   * The same for Markdown and fwmd, where FieldWorks Markdown gives no cut point in a long list, table, quote or
+   * indented text, so one block is often this long in an ordinary file (#616).
+   */
+  markdownBlockMaxChars: 256 * 1024,
   /** A piece cut out of a long block is at least this long ... */
   minPieceChars: 1024,
   /** ... and at most about this long (the first cut point after it is taken). */

@@ -184,7 +184,7 @@ describe("a long block", () => {
         (i: number) => `> ${word(i)} ${word(i + 1)} *${word(i + 2)}*`,
         (i: number) => `| ${word(i)} | ${word(i + 1)} |`,
       ]) {
-        const lines = Array.from({ length: 6000 }, (_, i) => make(i)).join("\n");
+        const lines = Array.from({ length: 16_000 }, (_, i) => make(i)).join("\n");
         const text = `${lines.startsWith("|") ? "| a | b |\n| - | - |\n" : ""}${lines}\n\nAfter.\n`;
         const { source, outline } = scanString(text, { kind: "markdown" });
         expect(outline.blocks[0]?.oversize).toBe("block");

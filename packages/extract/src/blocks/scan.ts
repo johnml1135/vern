@@ -249,7 +249,9 @@ function* identify(
       .update(`${openDivs.map((d) => `${d.fence}:${d.lang ?? ""}`).join("\u0001")}\u0000${digest}`)
       .digest();
     let oversize = cuts.oversize.get(start);
-    if (oversize === undefined && format.kind !== "whole" && end - start > LIMITS.blockMaxChars) {
+    const markdown = format.kind === "markdown" || format.kind === "fwmd";
+    const limit = markdown ? LIMITS.markdownBlockMaxChars : LIMITS.blockMaxChars;
+    if (oversize === undefined && format.kind !== "whole" && end - start > limit) {
       // A fence or HTML block is scanned by line and never read, however long, but a gloss fence is read whole: it
       // is held to the same limit as any block, or a fence left open near the top of a file would join the file.
       const line = source.lineAt(start);

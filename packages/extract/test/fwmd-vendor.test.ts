@@ -3,7 +3,7 @@
  * FWMD's own expected results, and vern's block reading of them equals the whole-file reading, also after an edit.
  */
 import { createHash } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { blockFormatOf, fwmdExtractor, markdownExtractor } from "../src/index.ts";
@@ -33,6 +33,9 @@ describe("the vendored parser", () => {
       join(vendor, "PROVENANCE.json"),
     );
     expect(provenance.commit).toBe(pin.commit);
+    expect(readdirSync(vendor, { recursive: true }).sort()).toEqual(
+      [...Object.keys(provenance.sha256), "PROVENANCE.json"].sort(),
+    );
     for (const [name, hash] of Object.entries(provenance.sha256)) {
       const found = createHash("sha256").update(readFileSync(join(vendor, name)));
       expect(found.digest("hex"), name).toBe(hash);

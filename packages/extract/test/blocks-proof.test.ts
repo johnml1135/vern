@@ -382,8 +382,8 @@ describe("4. a line over 100 KB is a block of its own, read only on request", ()
     ).toBeUndefined();
   });
 
-  it("a block of 64 KB or more that no cut point splits is flagged `block`, and reads with check anyway", () => {
-    const text = `- top\n${rep(8000, (i) => `      - ${w(i)} ${w(i + 1)}`)}\n\nAfter.\n`;
+  it("a Markdown block over 256 KB that no cut point splits is flagged `block`, and reads with check anyway", () => {
+    const text = `- top\n${rep(20_000, (i) => `      - ${w(i)} ${w(i + 1)}`)}\n\nAfter.\n`;
     const { source, outline } = scanString(text, md);
     const big = outline.blocks.findIndex((b) => b.oversize === "block");
     expect(big).toBeGreaterThanOrEqual(0);

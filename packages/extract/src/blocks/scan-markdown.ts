@@ -152,12 +152,15 @@ function* htmlEnd(
 }
 
 /**
- * How far a block too long for a chunk goes: to the first line at column 0 that follows a blank line, or that may open
- * a fence or HTML block, which markdown-it must see from its first line.
+ * How far a block too long for a chunk goes: to the first line that may open a fence or HTML block, which markdown-it
+ * must see from its first line, to a line over the limit, or to the first line at column 0 after a blank line where
+ * `cuttable` says a piece may start. It passes over the others here: handing each back to markdown-it would parse the
+ * same chunk once for every item of a long list.
  */
 function* uncuttableEnd(
   source: TextSource,
   startLine: number,
+  cuttable: (line: number, from: number, lines: string) => boolean,
   signal: AbortSignal | undefined,
 ): Generator<void, number | undefined> {
   let afterBlank = false;
@@ -170,7 +173,13 @@ function* uncuttableEnd(
       const c = chunk.charCodeAt(s);
       // 96 is a backtick, 126 a tilde, 60 `<`.
       const opens = (c === 96 || c === 126) && chunk.charCodeAt(s + 2) === c;
-      if (!blank && c !== 32 && c !== 9 && (afterBlank || opens || c === 60)) {
+      const candidate = !blank && c !== 32 && c !== 9 && afterBlank;
+      if (
+        opens ||
+        c === 60 ||
+        e - s > LIMITS.longLineChars ||
+        (candidate && cuttable(n, a, chunk))
+      ) {
         end = n;
         return true;
       }
@@ -234,6 +243,11 @@ export function* markdownCuts(
     const at = source.offsetAt(line);
     if (at > (starts[starts.length - 1] as number) && canCutBefore(line + 1, lineAt) === "yes")
       addCut(at);
+  };
+  /** Whether a piece may start at `line`, one of the lines of `text`, which starts at line `from`. */
+  const cuttable = (line: number, from: number, text: string): boolean => {
+    if (chunk.from !== from) chunk = { from, lines: text.split(/\r\n|\r|\n/) };
+    return canCutBefore(line + 1, lineAt) === "yes";
   };
   // The front matter is a block of its own, which the parser reads as nothing.
   addCut(frontMatterEnd);
@@ -320,7 +334,7 @@ export function* markdownCuts(
       growth = g * 2;
       continue;
     }
-    const e = yield* uncuttableEnd(source, big.line, signal);
+    const e = yield* uncuttableEnd(source, big.line, cuttable, signal);
     if (e === undefined) return undefined;
     cutBefore(e < total ? e : from);
     line = e;
