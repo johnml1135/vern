@@ -326,6 +326,10 @@ describe("ci.yml", () => {
         expect(block, name).toMatch(name === "startup" ? /needs: package\n/ : /needs: .*plan/);
   });
 
+  it("uploads no artifact that release.yml's `vsix-*` download would take (#672)", () => {
+    expect(workflow).not.toMatch(/^\s+(name|pattern): vsix-/m);
+  });
+
   it("removes the documents first in every job a documents-only change skips", () => {
     // The `integration` job has no checkout: its parts do the work.
     const skipped = [

@@ -73,7 +73,7 @@ jobs:
       - run: ls -l out/ && unzip -l out/vern-linux-x64.vsix | grep 'extension/dist/bin/pangloss-'
       - uses: actions/upload-artifact@v7
         with:
-          name: vsix-linux-x64
+          name: ci-vsix-linux-x64
           path: out/vern-linux-x64.vsix
           retention-days: 1
       - name: Check the code grammars are inside the vsix
@@ -124,7 +124,7 @@ jobs:
           key: vern-sample-${{ hashFiles('vern-sample.pin.json') }}
       - uses: actions/download-artifact@v8
         with:
-          name: vsix-linux-x64
+          name: ci-vsix-linux-x64
           path: out
       - run: node scripts/fetch-pangloss.mjs linux-x64
       - name: start-up with and without a project
