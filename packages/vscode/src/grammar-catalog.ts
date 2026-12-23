@@ -114,6 +114,10 @@ export function catalogOf(
   return out;
 }
 
+/** What a reading routes words by: a view reads again when this changes. */
+export const routingOf = (catalog: readonly CatalogProject[]) =>
+  JSON.stringify(catalog.map((c) => [c.project, c.vernacular]));
+
 /** True when the open projects differ from the last call: one added, removed, or re-indexed by a reload. */
 export function openSetChanges(): (open: readonly { index: object }[]) => boolean {
   let last: readonly object[] = [];

@@ -20,6 +20,7 @@ import {
 } from "@vern/engine";
 import * as vscode from "vscode";
 import { plural } from "../format.ts";
+import { routingOf } from "../grammar-catalog.ts";
 import type { LanguageHost } from "../language-host.ts";
 import { openPlace } from "../open-place.ts";
 import {
@@ -260,8 +261,6 @@ export function register(context: vscode.ExtensionContext, deps: WordsDeps): Wor
   let sizes: ReadonlyMap<string, number> = new Map();
   /** The grammars the current scan routes words to; undefined until a scan has asked for them. */
   let routed: string | undefined;
-  const routingOf = (catalog: readonly CatalogProject[]) =>
-    JSON.stringify(catalog.map((c) => [c.project, c.vernacular]));
   const scanOnce = async (
     signal: AbortSignal,
     only?: ReadonlySet<string>,

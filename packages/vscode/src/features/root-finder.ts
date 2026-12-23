@@ -3,6 +3,7 @@ import type { ProjectIndex } from "@vern/fieldworks";
 import type { Api, Handlers } from "@vern/ui/host";
 import * as vscode from "vscode";
 import { type StemStoreDeps, storeTarget } from "../added-stems.ts";
+import { routingOf } from "../grammar-catalog.ts";
 import type { LexiconNotices } from "../lexicon-notices.ts";
 import { RootFinderController } from "../root-finder-controller.ts";
 import { pageRoot, wirePage } from "../webview-panel.ts";
@@ -27,6 +28,8 @@ export interface RootFinderDeps {
   /** PanGloss's refusals of a resent lexicon; the view shows them. */
   lexiconNotices: LexiconNotices;
   onProjectChanged: vscode.Event<void>;
+  /** An added project was opened, removed or reloaded. */
+  onGrammarsChanged: vscode.Event<void>;
   rpcCalls: (keyof Api)[];
   log(line: string): void;
 }
@@ -97,8 +100,11 @@ export function register(
     log: deps.log,
   });
 
-  const refreshProjects = async () => {
-    const catalog = await deps.catalog();
+  /** The grammars the view last offered; undefined until it was first opened. */
+  let routed: string | undefined;
+  const refreshProjects = async (read?: CatalogProject[]) => {
+    const catalog = read ?? (await deps.catalog());
+    routed = routingOf(catalog);
     projects = catalog.map((c) => ({ project: c.project, label: deps.nameOf(c.project) }));
   };
 
@@ -181,6 +187,15 @@ export function register(
       reading.invalidate();
       controller.invalidate();
       if (view) void refreshProjects().then(() => controller.open());
+    }),
+    deps.onGrammarsChanged(() => {
+      if (routed === undefined) return;
+      void deps.catalog().then(async (catalog) => {
+        if (routingOf(catalog) === routed) return;
+        await refreshProjects(catalog);
+        reading.invalidate();
+        await controller.reroute(view?.visible === true);
+      });
     }),
   );
   return { controller };

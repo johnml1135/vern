@@ -1501,6 +1501,7 @@ export function activate(context: vscode.ExtensionContext): VernApi {
     spell,
     lexiconNotices,
     onProjectChanged: projectChanged.event,
+    onGrammarsChanged: grammarsChanged.event,
     rpcCalls,
     log: (line) => output.appendLine(line),
   });

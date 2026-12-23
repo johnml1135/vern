@@ -138,6 +138,20 @@ export class RootFinderController {
   /** Files changed while the view was hidden. */
   #stale = false;
 
+  /**
+   * The open grammars changed, so what was read is stale. The language chosen stays while its project is open. A view
+   * nobody sees reads nothing until it is shown.
+   */
+  reroute(visible: boolean): Promise<void> {
+    const open = this.#deps.projects().some((p) => p.project === this.#project);
+    const chosen = open ? this.#project : this.#deps.defaultProject();
+    this.invalidate();
+    this.#project = chosen;
+    if (visible) return this.#count();
+    this.#stale = true;
+    return Promise.resolve();
+  }
+
   /** The project or its settings changed: everything read is stale. */
   invalidate(): void {
     this.#stale = false;
