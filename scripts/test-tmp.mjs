@@ -1,9 +1,10 @@
 // One temporary folder per test run (#484). The tests make their own folders with mkdtemp(tmpdir()...) and never
 // delete them; a run gets `vern-test-run-*` as its TMPDIR/TMP/TEMP, so every folder lands inside it, and removes it
-// when the run ends (also when a test fails). A run that was killed leaves its folder: the next run sweeps ours
-// that are more than a day old and whose run has ended (a marker file names the run's pid: a folder's mtime only
-// moves when a top-level entry is added, so age alone would sweep a long or quiet live run). Cleanup never fails a run: a folder that cannot be removed (an open file on Windows)
-// prints one line.
+// when the run ends: also when a test fails, the process exits or throws, or it gets SIGINT, SIGTERM or SIGHUP (#622).
+// A run that was SIGKILLed leaves its folder: the next run removes it at once. A marker file names the run's process
+// (pid, its start time and pid namespace, so a reused pid is not taken for it). A folder whose marker is missing or
+// from another namespace is removed only after a day. Cleanup never fails a run: a folder that cannot be removed (an
+// open file on Windows) prints one line.
 // The folder is in RAM (#622): /dev/shm when it is there, writable and has room, else the normal temp folder. The same
 // rule on every system.
 import { spawnSync } from "node:child_process";
@@ -14,6 +15,7 @@ import {
   mkdtempSync,
   readdirSync,
   readFileSync,
+  readlinkSync,
   realpathSync,
   rmSync,
   statfsSync,
@@ -30,7 +32,7 @@ const MIN_FREE_BYTES = 2 ** 30;
 const DAY_MS = 24 * 60 * 60 * 1000;
 // A nested runner (integration.mjs starting vscode-test) reuses its parent's folder and leaves the removal to it.
 const OWNER_ENV = "VERN_TEST_RUN_TMP";
-// The run's own marker: the pid of the process that made the folder. Only a live run keeps it fresh.
+// The run's own marker: "pid start-time pid-namespace" of the process that made the folder.
 const OWNER_FILE = ".run-owner";
 
 /** Where run folders go: `ram` when it is a writable folder with room, else `normal`. */
@@ -47,21 +49,36 @@ export function tmpBase({ ram = RAM_DIR, normal = tmpdir(), minFree = MIN_FREE_B
   return normal;
 }
 
-/** True when the folder's marker names a process that is still running (EPERM: it is, under another user). */
-function runIsAlive(dir) {
-  let pid;
+/** When the process started (clock ticks since boot) and its pid namespace; "-" where there is no /proc. */
+function processMark(pid) {
   try {
-    pid = Number.parseInt(readFileSync(join(dir, OWNER_FILE), "utf8"), 10);
+    const stat = readFileSync(`/proc/${pid}/stat`, "utf8");
+    // Field 22; field 2 is the command's name in brackets, which may hold spaces.
+    const start = stat.slice(stat.lastIndexOf(")") + 2).split(" ")[19];
+    return [start, readlinkSync("/proc/self/ns/pid")];
   } catch {
-    return false; // no marker (a folder from before markers, or a crash right after mkdtemp): age decides
+    return ["-", "-"];
   }
-  if (!Number.isInteger(pid) || pid <= 0) return false;
+}
+
+/** The process that made the folder: "alive", "dead", or "unknown" (no marker, or a pid we cannot look up). */
+function runState(dir) {
+  let marker;
+  try {
+    marker = readFileSync(join(dir, OWNER_FILE), "utf8").split(" ");
+  } catch {
+    return "unknown"; // a crash right after mkdtemp, or a run that is just starting
+  }
+  const pid = Number(marker[0]);
+  const [, start, space] = marker;
+  if (!Number.isInteger(pid) || pid <= 0 || !space || space !== processMark(process.pid)[1])
+    return "unknown";
   try {
     process.kill(pid, 0);
-    return true;
   } catch (e) {
-    return e.code === "EPERM";
+    if (e.code !== "EPERM") return "dead";
   }
+  return processMark(pid)[0] === start ? "alive" : "dead";
 }
 
 /** Removes a folder without following symlinks (a link is unlinked, its target stays). Never throws. */
@@ -77,7 +94,10 @@ export function removeFolder(dir) {
   }
 }
 
-/** Removes `vern-test-run-*` folders in `base` that belong to this user and are older than maxAgeMs. */
+/**
+ * Removes this user's `vern-test-run-*` folders in `base` whose run is gone, and those older than maxAgeMs whose run
+ * cannot be told.
+ */
 export function sweepStale(base = tmpdir(), maxAgeMs = DAY_MS, now = Date.now()) {
   let removed = 0;
   let names;
@@ -94,8 +114,8 @@ export function sweepStale(base = tmpdir(), maxAgeMs = DAY_MS, now = Date.now())
       const st = lstatSync(path);
       if (!st.isDirectory() || st.isSymbolicLink()) continue;
       if (uid !== undefined && st.uid !== uid) continue;
-      if (now - st.mtimeMs <= maxAgeMs) continue;
-      if (runIsAlive(path)) continue;
+      const state = runState(path);
+      if (state === "alive" || (state === "unknown" && now - st.mtimeMs <= maxAgeMs)) continue;
       if (removeFolder(path)) removed++;
     } catch {
       // Gone already, or not ours to look at: leave it.
@@ -115,16 +135,24 @@ export function startRunTmp(base) {
   // Without a base of the caller's, an earlier run may have left its folder in either place.
   for (const place of new Set([realBase, ...(base ? [] : [tmpdir(), RAM_DIR])])) sweepStale(place);
   const dir = mkdtempSync(join(realBase, RUN_PREFIX));
-  writeFileSync(join(dir, OWNER_FILE), String(process.pid));
+  writeFileSync(join(dir, OWNER_FILE), [process.pid, ...processMark(process.pid)].join(" "));
   process.env[OWNER_ENV] = dir;
   process.env.TMPDIR = process.env.TMP = process.env.TEMP = dir;
-  return {
-    dir,
-    finish() {
-      delete process.env[OWNER_ENV];
-      removeFolder(dir);
-    },
+  const signals = ["SIGINT", "SIGTERM", "SIGHUP"];
+  const finish = () => {
+    process.off("exit", finish);
+    for (const s of signals) process.off(s, stopped);
+    delete process.env[OWNER_ENV];
+    removeFolder(dir);
   };
+  // A signal ends the process without running `finally`. With no one else listening, send it on to end as before.
+  const stopped = (signal) => {
+    finish();
+    if (process.listenerCount(signal) === 0) process.kill(process.pid, signal);
+  };
+  process.on("exit", finish);
+  for (const s of signals) process.on(s, stopped);
+  return { dir, finish };
 }
 
 /** Runs a command with a run folder around it; returns its exit status. */

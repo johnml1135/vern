@@ -1,8 +1,10 @@
-import { spawnSync } from "node:child_process";
+import { type ChildProcess, spawn, spawnSync } from "node:child_process";
 import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
+  readFileSync,
   realpathSync,
   rmSync,
   symlinkSync,
@@ -24,7 +26,25 @@ describe("test-tmp", () => {
     base = mkdtempSync(join(tmpdir(), "vern-test-tmp-helper-"));
     delete process.env.VERN_TEST_RUN_TMP;
   });
+  const started: ChildProcess[] = [];
+  /** A process that starts a run in `base`, prints its folder and then does `then`. */
+  async function otherRun(then = "setInterval(() => {}, 1000)") {
+    const helper = new URL("./test-tmp.mjs", import.meta.url).href;
+    const code = `const { startRunTmp } = await import(${JSON.stringify(helper)});
+      console.log(startRunTmp(${JSON.stringify(base)}).dir); ${then};`;
+    const child = spawn(process.execPath, ["--input-type=module", "-e", code], {
+      stdio: ["ignore", "pipe", "ignore"],
+    });
+    started.push(child);
+    const ended = new Promise((done) => child.once("close", (_, signal) => done(signal)));
+    const dir = await new Promise<string>((done) =>
+      child.stdout?.once("data", (d) => done(String(d).trim())),
+    );
+    return { child, dir, ended };
+  }
+
   afterEach(() => {
+    for (const c of started.splice(0)) c.kill("SIGKILL");
     keys.forEach((k, i) => {
       if (saved[i] === undefined) delete process.env[k];
       else process.env[k] = saved[i];
@@ -74,7 +94,7 @@ describe("test-tmp", () => {
     expect(existsSync(other)).toBe(true);
   });
 
-  it("keeps an old folder whose run is still alive, and sweeps one whose run is gone", () => {
+  it("keeps a new folder with no marker yet, and sweeps an old one whose run is gone", () => {
     const old = new Date(Date.now() - 3 * 24 * 3600 * 1000);
     // A live run: started by startRunTmp (marker holds this process's pid), then aged as if idle for days.
     const live = startRunTmp(base);
@@ -89,6 +109,51 @@ describe("test-tmp", () => {
     expect(existsSync(live.dir)).toBe(true);
     expect(existsSync(dead)).toBe(false);
     live.finish();
+  });
+
+  it("keeps a living run's folder, however old", async () => {
+    const other = await otherRun();
+    const old = new Date(Date.now() - 3 * 24 * 3600 * 1000);
+    utimesSync(other.dir, old, old);
+    startRunTmp(base).finish();
+    expect(existsSync(other.dir)).toBe(true);
+  });
+
+  it("removes a killed run's folder when the next run starts", async () => {
+    const other = await otherRun();
+    other.child.kill("SIGKILL");
+    await other.ended;
+    expect(existsSync(other.dir)).toBe(true);
+    startRunTmp(base).finish();
+    expect(existsSync(other.dir)).toBe(false);
+  });
+
+  it.skipIf(process.platform !== "linux")("is not fooled by a reused pid", () => {
+    const run = startRunTmp(base);
+    const [pid, , space] = readFileSync(join(run.dir, ".run-owner"), "utf8").split(" ");
+    const gone = join(base, `${RUN_PREFIX}reused`);
+    mkdirSync(gone);
+    writeFileSync(join(gone, ".run-owner"), `${pid} 1 ${space}`);
+    expect(sweepStale(base)).toBe(1);
+    expect(existsSync(run.dir)).toBe(true);
+    run.finish();
+  });
+
+  // Windows has no signals to send.
+  it.skipIf(process.platform === "win32").each(["SIGINT", "SIGTERM", "SIGHUP"] as const)(
+    "removes its own folder on %s, and still ends by it",
+    async (signal) => {
+      const other = await otherRun();
+      other.child.kill(signal);
+      expect(await other.ended).toBe(signal);
+      expect(existsSync(other.dir)).toBe(false);
+    },
+  );
+
+  it("removes its own folder when the run throws", async () => {
+    const other = await otherRun('throw new Error("boom")');
+    await other.ended;
+    expect(readdirSync(base)).toEqual([]);
   });
 
   it("does not follow a symlink: the target survives", () => {

@@ -1,16 +1,16 @@
 import * as assert from "node:assert";
-import { execFileSync } from "node:child_process";
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { exportSearch } from "@vern/engine";
 import * as vscode from "vscode";
 import type { VernApi } from "../../src/extension.ts";
+import { takeScreenshot } from "./screenshot.ts";
 import { setSetting } from "./settings.ts";
 
 // Not a test: the pictures of docs/walkthroughs/search-and-word-report.md, taken from the real extension on the
 // public tam sample grammar (vern-sample.pin.json, scripts/fetch-sample.mjs) and the pinned PanGloss. It runs only
-// when VERN_WALKTHROUGH_DIR is set, under a virtual display (never DISPLAY=:0), and shoots the whole X screen with
-// ImageMagick `import`. The corpus is generated from the sample's own stems, so no private data is involved.
+// when VERN_WALKTHROUGH_DIR is set, under a virtual display (never DISPLAY=:0) with VERN_XVFB_FBDIR set
+// (takeScreenshot). The corpus is generated from the sample's own stems, so no private data is involved.
 const outDir = process.env.VERN_WALKTHROUGH_DIR;
 const bin = process.env.PANGLOSS_BIN;
 const tam = process.env.VERN_TEST_TAM;
@@ -24,8 +24,7 @@ async function until(cond: () => boolean, what: string, ms = 60_000): Promise<vo
 async function shoot(name: string): Promise<void> {
   await vscode.commands.executeCommand("notifications.clearAll");
   await sleep(1500);
-  mkdirSync(outDir as string, { recursive: true });
-  execFileSync("import", ["-window", "root", join(outDir as string, `${name}.png`)]);
+  await takeScreenshot(name, { dir: outDir as string, settleMs: 0 });
 }
 
 suite("vern walkthrough pictures", () => {

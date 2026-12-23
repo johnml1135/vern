@@ -1,25 +1,25 @@
 import * as assert from "node:assert";
-import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import * as vscode from "vscode";
 import type { VernApi } from "../../src/extension.ts";
 import { ensureTamSample } from "../fixtures/tam-sample.ts";
 import { type FixtureEntry, writeZip } from "../fixtures/zip-fixture.ts";
+import { takeScreenshot } from "./screenshot.ts";
 import { setSetting } from "./settings.ts";
 
 // Not a test: the pictures of docs/walkthroughs/open-project-or-backup.md, taken from the real extension on the
 // public tam sample (vern-sample.pin.json). Runs only when VERN_WALKTHROUGH_DIR is set, under a virtual display
-// (never DISPLAY=:0); shoots the whole X screen with ImageMagick `import`. No private data is involved.
+// (never DISPLAY=:0) with VERN_XVFB_FBDIR set (takeScreenshot). No private data is involved.
 const outDir = process.env.VERN_WALKTHROUGH_DIR;
 const bin = process.env.PANGLOSS_BIN;
 const theme = process.env.VERN_THEME === "dark" ? "dark" : "light";
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 async function shoot(name: string): Promise<void> {
-  mkdirSync(outDir as string, { recursive: true });
-  execFileSync("import", ["-window", "root", join(outDir as string, `${name}-${theme}.png`)]);
+  const options = { dir: outDir as string, settleMs: 0, keepNotifications: true };
+  await takeScreenshot(`${name}-${theme}`, options);
 }
 
 suite("vern backup pictures", () => {

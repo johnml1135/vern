@@ -33,6 +33,11 @@ export const READERS = [
     tests: ["scripts/fetch-fwmd.test.ts"],
   },
   {
+    // Starts processes that load the helper.
+    when: /^scripts\/test-tmp\.mjs$/,
+    tests: ["scripts/test-tmp.test.ts"],
+  },
+  {
     when: /^\.stile\//,
     tests: ["scripts/link-modules.test.ts"],
   },

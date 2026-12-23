@@ -1,7 +1,9 @@
 // Runs the integration suite (#218): the pinned PanGloss and the public tam sample grammar on a generated
 // real-sized workspace (thousands of files, tens of thousands of words, a 56,000-line word list), in a VS Code
 // extension host. Locally only under xvfb (never DISPLAY=:0); CI runs it under `xvfb-run -a`.
-//   node scripts/fetch-pangloss.mjs linux-x64 && xvfb-run -a npm run test:integration
+//   node scripts/fetch-pangloss.mjs linux-x64, then
+//   d=$(mktemp -d -p /dev/shm); VERN_XVFB_FBDIR=$d xvfb-run -a -s "-screen 0 1440x900x24 -nocursor -fbdir $d" npm run test:integration; rm -r $d
+// (without the two -fbdir settings there are no pictures).
 // The workspace is made fresh under $VERN_INTEGRATION_DIR (default: a temp dir); the sample zip is cached in
 // $VERN_SAMPLE_CACHE (default ~/.cache/vern-sample) and always sha256-checked against the pin.
 import { spawnSync } from "node:child_process";

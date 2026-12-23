@@ -42,7 +42,7 @@ magick /tmp/screens/spell-tamil-hover.light.png -crop 900x190+430+120 +repage -c
 # the same for .dark; the Quick Fix menu pictures use -crop 900x360+430+120 (the editor line and the menu, no black frame)
 ```
 
-Locally, the same pictures come from `d=$(mktemp -d); VERN_XVFB_FBDIR=$d xvfb-run -a -s "-screen 0 1440x900x24 -nocursor -fbdir $d" npm run test:integration` after `node scripts/fetch-pangloss.mjs linux-x64`. Never run it on `DISPLAY=:0` (on WSL that opens windows on your desktop; the helper refuses). The helper needs ImageMagick's `import`, and the Tamil pictures need a Tamil font (`fonts-noto-core`), or they show boxes. CI installs both. A virtual display bigger than 1440x900 leaves black margins to crop.
+Locally, the same pictures come from `d=$(mktemp -d -p /dev/shm); VERN_XVFB_FBDIR=$d xvfb-run -a -s "-screen 0 1440x900x24 -nocursor -fbdir $d" npm run test:integration; rm -r $d` after `node scripts/fetch-pangloss.mjs linux-x64` and `scripts/install-picture-fonts.sh`. Never run it on `DISPLAY=:0` (on WSL that opens windows on your desktop; the helper refuses). The helper reads the screen from Xvfb's framebuffer file, so it needs `VERN_XVFB_FBDIR` and `-fbdir` and no ImageMagick (cropping, above, does). The Tamil pictures need the pinned fonts that script installs, or they show boxes. CI does the same. A virtual display bigger than 1440x900 leaves black margins to crop.
 
 ## Template
 

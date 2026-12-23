@@ -2,7 +2,7 @@
 // One pipeline: the integration suite's `takeScreenshot` on the public tam sample (vern-sample.pin.json) and the
 // pinned PanGloss, in a real VS Code window under a virtual display, then each picture is cropped and written as lossless truecolor.
 //   node scripts/fetch-pangloss.mjs linux-x64
-//   d=$(mktemp -d); VERN_XVFB_FBDIR=$d xvfb-run -a -s "-screen 0 1440x900x24 -nocursor -fbdir $d" npm run screenshots
+//   d=$(mktemp -d -p /dev/shm); VERN_XVFB_FBDIR=$d xvfb-run -a -s "-screen 0 1440x900x24 -nocursor -fbdir $d" npm run screenshots; rm -r $d
 // Never on DISPLAY=:0. Needs ImageMagick and the pinned Tamil fonts (scripts/install-picture-fonts.sh), or the pictures show boxes.
 // The CANONICAL renderer is the readme-screenshots workflow (ubuntu-latest, the pinned fonts): commit its pictures.
 // A local run is a preview: other fonts or Chrome builds move pixels.
