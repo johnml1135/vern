@@ -64,13 +64,15 @@ Save the file.
 
 ![The Command Palette offering Vern: Open Refused File](img/keep-your-words-palette.png)
 
-With two open grammars for one language, the warning, the hover and **Vern: Open Refused File** name every one of them that refused the file, as in `.pangloss/word-lists.ta.toml for tam and swh`. Two projects with one name get their folder added, as in `tam (secondcopy)`. A reason that differs from grammar to grammar is given with each.
+With two open grammars for one language, the hover names every one of them that refused the file, as in `.pangloss/word-lists.ta.toml for tam and swh`. So does the list **Vern: Open Refused File** shows when there is more than one refused file; with one it opens the file straight away. The warning after you save a list or add a word names every ready grammar that refused it. When Vern or a grammar starts or restarts, the warning names only the grammar that refused first.
+
+Two projects with one name get their folder added. FieldWorks usually keeps a project as `tam/tam.fwdata`, so the two folders are often both called `tam`, and then the full folder path is shown, as in `tam (/home/sam/backup/tam)`. When the folders' names differ, the name alone is shown, as in `tam (secondcopy)`. A reason that differs from grammar to grammar is given with each.
 
 ![One warning naming two projects of one name that both refused the word list, each with its folder, in the light theme](img/keep-your-words-two-refused.light.png)
 
 ![The same warning in the dark theme](img/keep-your-words-two-refused.dark.png)
 
-- The warning is shown once. A grammar that is still loading and refuses the file later is added to the hover, with no second warning.
+- The warning is shown once. A grammar that is still loading and refuses the file later is added to the hover, with no second warning. A ready grammar that is busy can delay the warning.
 
 ![A list with an entry half typed, and the warning mark beside Vern in the status bar](img/keep-your-words-status.png)
 

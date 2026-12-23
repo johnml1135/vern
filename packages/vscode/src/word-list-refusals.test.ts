@@ -128,4 +128,40 @@ describe("WordListRefusals", () => {
     expect(changes).toBe(1);
     expect(refusals.list(open)).toEqual([]);
   });
+
+  const held = () => {
+    const shown: string[] = [];
+    const state = { open: ["/tam", "/swh"] };
+    const refusals = new WordListRefusals((m) => shown.push(m), {
+      open: () => state.open,
+      grammar: (_path, project) => project.slice(1),
+    });
+    return { shown, state, refusals };
+  };
+
+  it("does not name a project removed while the warning waited (#606)", () => {
+    const { shown, state, refusals } = held();
+    const release = refusals.hold(path);
+    // The removed one refuses first: it is the one that asked for the warning.
+    refusals.refused(path, "/swh", "one", "nor this");
+    refusals.refused(path, "/tam", "one", "no");
+    state.open = ["/tam"];
+    release();
+    expect(shown).toEqual([
+      "Vern: PanGloss did not take .pangloss/word-lists.ta.toml for tam, so words in it may be marked until it is corrected: no",
+    ]);
+  });
+
+  it("warns once, when the last of two overlapping holds is released (#606)", () => {
+    const { shown, refusals } = held();
+    const first = refusals.hold(path);
+    const second = refusals.hold(path);
+    refusals.refused(path, "/tam", "one", "no");
+    first();
+    expect(shown).toEqual([]);
+    refusals.refused(path, "/swh", "one", "no");
+    second();
+    expect(shown).toHaveLength(1);
+    expect(shown[0]).toContain("for tam and swh, so");
+  });
 });

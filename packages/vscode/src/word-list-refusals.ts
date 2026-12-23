@@ -27,8 +27,8 @@ export class WordListRefusals {
   /** File, then project: one grammar taking a list says nothing about another that refused it (#598). */
   readonly #refused = new Map<string, Map<string, RefusedList & { document: string }>>();
   readonly #listeners = new Set<() => void>();
-  /** Files whose warning waits (`hold`), with the projects whose refusal asked for it. */
-  readonly #held = new Map<string, { holds: number; due: Set<string> }>();
+  /** Files whose warning waits (`hold`), and whether a refusal has asked for it. */
+  readonly #held = new Map<string, { holds: number; due: boolean }>();
   readonly #show: (message: string, path: string) => void;
 
   readonly #context: RefusalContext;
@@ -49,8 +49,12 @@ export class WordListRefusals {
     });
     if (told && !again) return;
     const held = this.#held.get(samePath(path));
-    if (held) held.due.add(project);
-    else this.#warn(path, [project]);
+    if (held) held.due = true;
+    else {
+      // Named even before its project is listed as open.
+      const listed = this.#context.open?.();
+      this.#warn(path, listed && [...listed, project]);
+    }
   }
 
   /**
@@ -59,21 +63,19 @@ export class WordListRefusals {
    */
   hold(path: string): () => void {
     const key = samePath(path);
-    const held = this.#held.get(key) ?? { holds: 0, due: new Set<string>() };
+    const held = this.#held.get(key) ?? { holds: 0, due: false };
     held.holds++;
     this.#held.set(key, held);
     return () => {
       if (--held.holds > 0) return;
       this.#held.delete(key);
-      if (held.due.size > 0) this.#warn(path, [...held.due]);
+      // Only the projects still open: one removed while the warning waited is not named.
+      if (held.due) this.#warn(path, this.#context.open?.());
     };
   }
 
-  #warn(path: string, due: readonly string[]): void {
-    const open = this.#context.open?.();
-    const lines = this.list(open && [...open, ...due]).filter(
-      (l) => samePath(l.path) === samePath(path),
-    );
+  #warn(path: string, named: readonly string[] | undefined): void {
+    const lines = this.list(named).filter((l) => samePath(l.path) === samePath(path));
     const [first, ...rest] = lines;
     if (!first) return;
     const grammars = lines.flatMap((l) => l.grammar ?? []);

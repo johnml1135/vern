@@ -4,7 +4,7 @@ Releases are also listed, with generated notes, on the [GitHub releases page](ht
 
 ## Unreleased
 
-A refused word list now names every open grammar that refused it, not only the last, in the warning, the status bar's hover and **Vern: Open Refused File**. Two projects with one name get their folder added. The status bar's warning mark now goes as soon as no open grammar refuses the file ([#606](https://github.com/johnml1135/vern/issues/606)).
+The status bar's hover now names every open grammar that refused a word list, not only the last, and so does the list **Vern: Open Refused File** shows when there is more than one refused file. The warning after you save a list or add a word names every ready grammar that refused it; at start or after a restart the warning still names only the grammar that refused first. Two projects with one name get their folder added. The status bar's warning mark now goes as soon as no open grammar refuses the file ([#606](https://github.com/johnml1135/vern/issues/606)).
 
 When two open projects declare one language with a different font or writing direction, the **Vern** output log now says which one FieldWorks Markdown uses, naming both ([#608](https://github.com/johnml1135/vern/issues/608)).
 
