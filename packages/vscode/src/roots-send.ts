@@ -1,10 +1,13 @@
+import { basename, dirname } from "node:path";
 import {
   emptyDocument,
   inactiveNotice,
   type LexiconDocument,
   lexiconContent,
   type PanGlossEngine,
+  readRoots,
   refusalNotice,
+  rootsPath,
 } from "@vern/engine";
 
 const NOTHING = lexiconContent(emptyDocument("", "", null));
@@ -48,4 +51,24 @@ export async function sendRoots(
     }),
   );
   return sent.includes(true);
+}
+
+/**
+ * Says that a roots file cannot be read (a merge conflict, a typo), once until it reads again or goes (#695).
+ */
+export function unreadableRoots(warn: (message: string) => void): (path: string) => void {
+  const told = new Set<string>();
+  return (path) => {
+    const lang = /^roots\.(.+)\.json$/.exec(basename(path))?.[1];
+    const folder = dirname(dirname(path));
+    if (!lang || !rootsPath(folder, lang).ok) return;
+    const read = readRoots(folder, lang);
+    if (read.ok) told.delete(path);
+    else if (!told.has(path)) {
+      told.add(path);
+      warn(
+        `Vern: .pangloss/${basename(path)} cannot be read, so its roots are not taken until it is fixed: ${read.error.message}`,
+      );
+    }
+  };
 }

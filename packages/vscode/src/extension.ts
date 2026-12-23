@@ -98,7 +98,7 @@ import { toldApart } from "./project-names.ts";
 import { POLL_MS, ProjectSession, SETTLE_MS, watchProjectFolder } from "./project-session.ts";
 import { defaultProjectsFolder, type ProjectEntry } from "./projects.ts";
 import type { RootFinderController } from "./root-finder-controller.ts";
-import { sendRoots } from "./roots-send.ts";
+import { sendRoots, unreadableRoots } from "./roots-send.ts";
 import { installedSampleProjects, SAMPLE_ROOTS_KEY } from "./sample-grammar.ts";
 import { entryChoices } from "./search-controller.ts";
 import type { SpellFinding } from "./spell-checker.ts";
@@ -728,8 +728,10 @@ export function activate(context: vscode.ExtensionContext): VernApi {
     return read.ok ? read.value : undefined;
   }
 
+  const tellUnreadable = unreadableRoots((m) => void vscode.window.showWarningMessage(m));
   /** A roots file changed on disk: each running PanGloss whose roots it holds is sent what is there now. */
-  const rootsOnDisk = () => {
+  const rootsOnDisk = (uri: vscode.Uri) => {
+    tellUnreadable(uri.fsPath);
     const folder = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
     if (!folder) return;
     const up = engineSession.startedEngines(catalogOf(openGrammar(), extraProjects));
