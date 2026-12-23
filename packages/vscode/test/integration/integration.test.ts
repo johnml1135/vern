@@ -1820,6 +1820,12 @@ suite("vern integration on the tam sample", () => {
       note,
       `---\nfwmd: 1\n---\n\n[${line.replace(".", "")} ${m.wordList.misspelling}]{lang=qaa-x-two}\n`,
     );
+    // Text of the main project's language, for Search: it reads nothing of the note's, which has no grammar yet.
+    writeFileSync(join(dir, "plain.txt"), `${ROOT_FORMS.join(" ")}\n`);
+    const search = () =>
+      vscode.commands.executeCommand<ReturnType<VernApi["searchState"]>>("vern.searchMorphemes", {
+        query: `entry:${m.entries.root}`,
+      });
     const workspaceSettings = join(m.workspace, ".vscode");
     const hadSettings = existsSync(workspaceSettings);
     const listed = () =>
@@ -1937,6 +1943,32 @@ suite("vern integration on the tam sample", () => {
       await until(noGrammar, "the second language to have no grammar again", 60_000);
       await until(() => api.spellFindings(doc.uri).length === 0, "its marks to go", 30_000);
       await wordsBecome(false, "the words back under No grammar");
+
+      // Search, with results in hand, says an added project is not in them and drops them when it goes (#650).
+      await vscode.commands.executeCommand("vern.searchView.focus");
+      const searched = await search();
+      assert.strictEqual(searched?.status, "done", JSON.stringify(searched?.error));
+      const hits = () => api.searchState().outcome?.hits.length ?? 0;
+      assert.ok(hits() > 0, "the search has hits");
+      const found = hits();
+      await vscode.commands.executeCommand("vern.addProject", { path: second });
+      await until(
+        () => api.searchState().notSearched?.[0] === "second",
+        "Search to say the added project is not in its results",
+        60_000,
+      );
+      assert.strictEqual(hits(), found, "the results stay");
+      await vscode.commands.executeCommand("notifications.clearAll");
+      await takeScreenshot("search-added-project", { theme: "both", settleMs: 1500 });
+      await search();
+      assert.strictEqual(api.searchState().notSearched, undefined, "searching again includes it");
+      await vscode.commands.executeCommand("vern.removeProject", { path: second });
+      await until(
+        () => api.searchState().removed?.[0] === "second",
+        "Search to drop the results that counted the removed project",
+        60_000,
+      );
+      assert.strictEqual(api.searchState().outcome, undefined);
 
       // The Root finder, open while the project is added again, offers it and reads its words (#614).
       await vscode.commands.executeCommand("vern.rootFinder.focus");

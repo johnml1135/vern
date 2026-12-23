@@ -74,10 +74,15 @@ const found: Result<WorkspaceOutcome> = { ok: true, value: outcome };
 const tam = { sourcePath: "/fw/tam/tam.fwdata", cachedPath: "/cache/tam-1/tam.fwdata" };
 const swh = { sourcePath: "/fw/swh/swh.fwdata", cachedPath: "/cache/swh-1/swh.fwdata" };
 
-function setup() {
+function setup(
+  opts: { restored?: Promise<unknown>; before?: boolean; routing?: () => Promise<undefined> } = {},
+) {
   h.runs.length = 0;
-  const open: { project: typeof tam | undefined } = { project: tam };
+  const open: { project: typeof tam | undefined } = { project: opts.before ? undefined : tam };
+  /** The added projects, by source file. */
+  const extras: { now: string[] } = { now: [] };
   let projectChanged = () => {};
+  let grammarsChanged = () => {};
   const posted: unknown[] = [];
   const memento = new Map<string, unknown>();
   const feature = register(
@@ -92,7 +97,13 @@ function setup() {
     {
       editors: {} as never,
       ensureSearch: async () => ({ ok: true, value: { engine: {} } as never }),
-      routing: async () => undefined,
+      routing: opts.routing ?? (async () => undefined),
+      openProjects: () => [...(open.project ? [open.project.sourcePath] : []), ...extras.now],
+      restored: opts.restored ?? Promise.resolve(),
+      onGrammarsChanged: ((l: () => void) => {
+        grammarsChanged = l;
+        return { dispose() {} };
+      }) as never,
       session: {
         get project() {
           return open.project;
@@ -127,7 +138,11 @@ function setup() {
     open.project = project;
     projectChanged();
   };
-  return { feature, posted, current, search, pick, open };
+  const added = (...sources: string[]) => {
+    extras.now = sources;
+    grammarsChanged();
+  };
+  return { feature, posted, current, search, pick, open, extras, added };
 }
 
 describe("Search follows the open project (#644)", () => {
@@ -235,5 +250,101 @@ describe("Search follows the open project (#644)", () => {
     expect(w.feature.state()).toMatchObject({ status: "running", query: "CV", project: "tam" });
     await third();
     expect(w.feature.state()).toMatchObject({ status: "done", query: "CV" });
+  });
+});
+
+describe("Search when a project is added or removed (#650)", () => {
+  const second = "/fw/second/second.fwdata";
+
+  it("keeps the results and says they do not include an added project, without searching", async () => {
+    const w = setup();
+    await (await w.search("AV"))();
+    const before = w.posted.length;
+    w.added(second);
+    expect(w.posted.length).toBeGreaterThan(before);
+    expect(w.current()).toMatchObject({ status: "done", outcome, notSearched: ["second"] });
+    expect(h.runs).toHaveLength(1);
+    await (await w.search("AV"))();
+    expect(w.current().notSearched).toBeUndefined();
+  });
+
+  it("drops the results when a project they counted is removed, and says which", async () => {
+    const w = setup();
+    w.extras.now = [second];
+    await (await w.search("AV | entry:e1"))();
+    w.added();
+    const state = w.current();
+    expect(state).toMatchObject({ status: "idle", removed: ["second"], query: "AV | entry:e1" });
+    expect(state.outcome).toBeUndefined();
+    expect(h.runs).toHaveLength(1);
+    await (await w.search("AV"))();
+    expect(w.current().removed).toBeUndefined();
+  });
+
+  it("keeps the results when a project added after the search is removed again", async () => {
+    const w = setup();
+    await (await w.search("AV"))();
+    w.added(second);
+    w.added();
+    const state = w.current();
+    expect(state).toMatchObject({ status: "done", outcome });
+    expect(state.notSearched).toBeUndefined();
+    expect(state.removed).toBeUndefined();
+  });
+
+  it("stops a running search when a project it is searching is removed", async () => {
+    const w = setup();
+    w.extras.now = [second];
+    const end = await w.search("AV");
+    w.added();
+    await end();
+    expect(w.current()).toMatchObject({ status: "idle", removed: ["second"] });
+    expect(w.current().outcome).toBeUndefined();
+  });
+
+  it("lets a running search finish when a project is added, and says it is not included", async () => {
+    const w = setup();
+    const end = await w.search("AV");
+    w.added(second);
+    await end();
+    expect(w.current()).toMatchObject({ status: "done", outcome, notSearched: ["second"] });
+  });
+
+  it("does not stop a new search for the projects it changes itself before reading", async () => {
+    let change = async () => {};
+    const w = setup({
+      routing: async () => {
+        await change();
+        return undefined;
+      },
+    });
+    w.extras.now = [second];
+    await (await w.search("AV"))();
+    change = async () => w.added();
+    const end = await w.search("AV");
+    await end();
+    expect(w.current()).toMatchObject({ status: "done", outcome });
+    expect(w.current().removed).toBeUndefined();
+  });
+
+  it("says the first project picked is not in a search over only the added ones", async () => {
+    const w = setup({ before: true });
+    w.extras.now = [second];
+    await (await w.search("AV"))();
+    w.pick(tam);
+    expect(w.current()).toMatchObject({ project: "tam", notSearched: ["tam"] });
+  });
+});
+
+describe("Search opened during start-up (#647)", () => {
+  it("is told the project's name when the restore ends, with no project event", async () => {
+    let done = () => {};
+    const w = setup({ before: true, restored: new Promise<void>((r) => (done = r)) });
+    expect(w.current().project).toBeUndefined();
+    const before = w.posted.length;
+    w.open.project = tam;
+    done();
+    await vi.waitFor(() => expect(w.posted.length).toBeGreaterThan(before));
+    expect(w.current().project).toBe("tam");
   });
 });

@@ -1034,3 +1034,26 @@ describe("SearchView when another project is picked (#644)", () => {
     expect(onMorphemes).toHaveBeenLastCalledWith({ query: "pad", limit: 50 });
   });
 });
+
+describe("SearchView when a project is added or removed (#650)", () => {
+  it("says in one line that the results do not include an added project, and searches only when asked", () => {
+    const p = view({ status: "done", query: "AV", outcome, notSearched: ["second"] });
+    expect(
+      screen.getByText("These results do not include second, added since this search."),
+    ).toBeTruthy();
+    expect(screen.getByRole("tree")).toBeTruthy();
+    expect(p.onRun).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Search again" }));
+    expect(p.onRun).toHaveBeenCalledWith("AV");
+  });
+
+  it("says why the results went when a searched project is removed", () => {
+    const p = view({ status: "idle", query: "AV", removed: ["second"] });
+    expect(
+      screen.getByText("second was removed, so the results that counted it were cleared."),
+    ).toBeTruthy();
+    expect(screen.queryByText("Type a query to search the workspace.")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Search again" }));
+    expect(p.onRun).toHaveBeenCalledWith("AV");
+  });
+});

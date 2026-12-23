@@ -69,6 +69,12 @@ export interface SearchDeps {
    */
   routing(): Promise<Omit<RoutedSearchDeps, "sources"> | undefined>;
   session: ProjectSession;
+  /** The source files of the projects open now: the chosen one and the added ones, as last synced. */
+  openProjects(): string[];
+  /** An added project was opened, removed or reloaded. */
+  onGrammarsChanged: vscode.Event<void>;
+  /** The restore of the last project at start-up has ended. */
+  restored: Promise<unknown>;
   onProjectChanged: vscode.Event<void>;
   /** Language per span from every declared source (#20). */
   languages: LanguageHost;
@@ -373,6 +379,11 @@ export function register(context: vscode.ExtensionContext, deps: SearchDeps): Se
     error: { code: "no_project", message: "pick a FieldWorks project first" },
   });
 
+  /** The projects the last search read, by source file; undefined when there is no search to speak of. */
+  let searched: string[] | undefined;
+  /** The removed projects that cleared the last search (#650). */
+  let removed: string[] | undefined;
+
   const controller = new SearchController(
     async (text, signal, report) => {
       // The last search's row traces must not queue ahead of this search's parses in the serve (#284).
@@ -381,11 +392,16 @@ export function register(context: vscode.ExtensionContext, deps: SearchDeps): Se
       problems.clear();
       shown.clear();
       unrouted.clear();
+      searched = undefined;
+      removed = undefined;
       const q = parseQueryText(text);
       if (!q.ok) return q;
       const routing = await deps.routing();
+      // Before any further wait: a project removed from here on was part of this search.
+      if (routing && !signal.aborted) searched = deps.openProjects();
       const search = routing ? undefined : await deps.ensureSearch();
       if (search && !search.ok) return search;
+      if (!routing && !signal.aborted) searched = deps.openProjects();
       const sources = await deps.languages.sourcesResolver();
       if (routing && !sources) return noProject();
       // Replaced while waiting: the maps and Problems below are the newer run's.
@@ -503,6 +519,36 @@ export function register(context: vscode.ExtensionContext, deps: SearchDeps): Se
     if (name !== controller.state.project) controller.setProject(name);
   };
 
+  const nameOfSource = (source: string) => basename(source, ".fwdata");
+
+  /**
+   * A project was added or removed (#650). Results that counted a removed one go, whole: the counts and coverage
+   * cannot be split by project. Otherwise they stay, and the state says what they lack.
+   */
+  const followOpenSet = () => {
+    const open = new Set(deps.openProjects());
+    const gone = searched?.filter((s) => !open.has(s)) ?? [];
+    const { status } = controller.state;
+    if (gone.length === 0 || status === "idle" || status === "cancelled") {
+      controller.changed();
+      return;
+    }
+    forget();
+    removed = gone.map(nameOfSource);
+    controller.changed();
+  };
+
+  /** The projects open now that the shown search did not read. */
+  function notSearched(): string[] {
+    const { status } = controller.state;
+    if (!searched || status === "idle" || status === "cancelled") return [];
+    const read = new Set(searched);
+    return deps
+      .openProjects()
+      .filter((s) => !read.has(s))
+      .map(nameOfSource);
+  }
+
   async function open(occurrence: Occurrence): Promise<void> {
     const uri = uris.get(occurrence.path);
     if (!uri) return;
@@ -551,8 +597,11 @@ export function register(context: vscode.ExtensionContext, deps: SearchDeps): Se
       cachedFeatureAbbrs?.cachedPath === deps.session.project.cachedPath
         ? cachedFeatureAbbrs.featureAbbreviations
         : undefined;
+    const lacking = notSearched();
     return {
       ...controller.state,
+      ...(lacking.length > 0 ? { notSearched: lacking } : {}),
+      ...(removed ? { removed } : {}),
       ...(ws ? { ws } : {}),
       ...(abbrs ? { featureAbbreviations: abbrs } : {}),
       // A failed search has no outcome to say it: the open project's stems do.
@@ -888,6 +937,8 @@ export function register(context: vscode.ExtensionContext, deps: SearchDeps): Se
   function forget(): void {
     // Rows of the old outcome still waiting for their trace must not be parsed with the new grammar.
     traces.cancel();
+    searched = undefined;
+    removed = undefined;
     controller.reset();
     cachedFeatureAbbrs = undefined;
     pickerSeed = undefined;
@@ -911,6 +962,7 @@ export function register(context: vscode.ExtensionContext, deps: SearchDeps): Se
   context.subscriptions.push(
     problems,
     deps.onProjectChanged(syncProject),
+    deps.onGrammarsChanged(followOpenSet),
     vscode.workspace.onDidChangeConfiguration((e) => {
       if (e.affectsConfiguration("vern.morphemes.showFullFeatureNames")) {
         void view?.webview.postMessage({ type: "vern.changed" } satisfies HostPush);
@@ -958,6 +1010,8 @@ export function register(context: vscode.ExtensionContext, deps: SearchDeps): Se
       return controller.state;
     }),
   );
+  // The page may have loaded during the restore: tell it the project's name now (#647).
+  void deps.restored.then(syncProject);
   return {
     slowParses: (ms) => {
       parseDelayMs = ms;

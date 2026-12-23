@@ -165,7 +165,12 @@ const addRootsFile = () => {
 const feature = () =>
   register(
     { subscriptions: [], extensionPath: h.root } as never,
-    { session: {}, onProjectChanged: () => ({ dispose() {} }) } as never,
+    {
+      session: {},
+      onProjectChanged: () => ({ dispose() {} }),
+      onGrammarsChanged: () => ({ dispose() {} }),
+      restored: Promise.resolve(),
+    } as never,
   );
 
 async function scan(search: ReturnType<typeof feature>) {

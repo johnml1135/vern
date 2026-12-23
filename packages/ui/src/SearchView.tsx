@@ -11,6 +11,7 @@ import type { Entry } from "@vern/fieldworks/types";
 import {
   Fragment,
   memo,
+  type ReactNode,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -433,6 +434,23 @@ const suppressSearchDropdown = (v: string): boolean => {
   return t.startsWith("{") || t.includes("|") || /^(?:entry|msa|root\.class):/i.test(t);
 };
 
+function removedLine(names: readonly string[]): string {
+  const [was, it] = names.length === 1 ? ["was", "it"] : ["were", "them"];
+  return `${names.join(", ")} ${was} removed, so the results that counted ${it} were cleared.`;
+}
+
+/** A line about what the last search covered, with the way to run it again; it never runs by itself. */
+function SearchAgain(props: { children: ReactNode; disabled: boolean; onClick: () => void }) {
+  return (
+    <div className="vern-search-again">
+      <p role="status">{props.children}</p>
+      <Button variant="secondary" disabled={props.disabled} onClick={props.onClick}>
+        Search again
+      </Button>
+    </div>
+  );
+}
+
 export function SearchView({
   state,
   onRun,
@@ -632,7 +650,19 @@ export function SearchView({
         </div>
       </div>
       {state.project ? <p className="vern-muted">Project {state.project}</p> : null}
-      {state.status === "idle" ? <Alert>Type a query to search the workspace.</Alert> : null}
+      {state.notSearched ? (
+        <SearchAgain onClick={() => onRun(state.query)} disabled={running}>
+          {`These results do not include ${state.notSearched.join(", ")}, added since this search.`}
+        </SearchAgain>
+      ) : null}
+      {state.removed ? (
+        <SearchAgain onClick={() => onRun(state.query)} disabled={running}>
+          {removedLine(state.removed)}
+        </SearchAgain>
+      ) : null}
+      {state.status === "idle" && !state.removed ? (
+        <Alert>Type a query to search the workspace.</Alert>
+      ) : null}
       <div className="vern-search-scope">
         <span className="vern-muted">
           {state.scope ? `Folder: ${state.scope}` : "Whole workspace"}

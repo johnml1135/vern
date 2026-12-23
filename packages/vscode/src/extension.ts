@@ -1015,6 +1015,10 @@ export function activate(context: vscode.ExtensionContext): VernApi {
     openDocs: () => openDocs,
   });
 
+  // Restore the last project quietly; a failure shows once and the user can pick again.
+  const lastPick = project();
+  const restoring: Promise<unknown> = lastPick ? session.open(lastPick) : Promise.resolve();
+
   /** The engine on the cached copy (it screens and confirms) and the project's lexicon. */
   async function ensureSearch(): Promise<Result<WorkspaceDeps>> {
     await restoring;
@@ -1030,15 +1034,18 @@ export function activate(context: vscode.ExtensionContext): VernApi {
     },
     routing,
     session,
+    openProjects: () => [
+      ...(session.project ? [session.project.sourcePath] : []),
+      ...extraProjects.map((p) => p.source),
+    ],
+    onGrammarsChanged: grammarsChanged.event,
+    restored: restoring,
     onProjectChanged: projectChanged.event,
     languages,
     keyboard: spellKeyboard,
     rpcCalls,
   });
 
-  // Restore the last project quietly; a failure shows once and the user can pick again.
-  const lastPick = project();
-  const restoring: Promise<unknown> = lastPick ? session.open(lastPick) : Promise.resolve();
   registerFwmd(context, {
     editors,
     pickers: {

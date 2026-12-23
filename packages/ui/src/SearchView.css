@@ -56,3 +56,15 @@
 .vern-hit-part + .vern-hit-part {
   margin-inline-start: 8px;
 }
+
+.vern-search-again {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+  margin: 6px 0;
+}
+
+.vern-search-again p {
+  margin: 0;
+}
