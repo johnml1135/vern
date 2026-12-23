@@ -53,7 +53,7 @@ Press `Ctrl+.` (or click **Quick Fix…**) with the cursor on the word.
 **What you should see**
 
 - **Change to …**: up to five close words the grammar does accept. Pick one and the word is replaced.
-- **This word is fine: stop marking "…"** is the one entry that says "I know this word, stop underlining it". It keeps the word in the accepted words of `.pangloss/word-lists.ta.toml` in your folder, a small text file you can edit or share. The grammar itself does not change.
+- **This word is fine: stop marking "…"** is the one entry that says "I know this word, stop underlining it". It keeps the word in the accepted words of `.pangloss/word-lists.ta.toml` in your folder, a small text file you can edit or share. A change to it on disk (your editor, a `git pull`, also a first pull that brings the `.pangloss` folder itself) is sent to PanGloss at once, with no reload; removing the file or the folder takes its words back. The grammar itself does not change.
 - Below it, entries that say **(for linguists)** change the grammar and you can skip them: if the grammar can propose it, **Add "…" as a new word: noun (for linguists)** adds the word to the grammar in that category; **Add "…" with details** adds the word with a category of your choice and a meaning, **Edit the words added to the grammar** opens the list of those additions, and **Show the grammar's reading of "…"** opens the panel for the word.
 
 **If it does not work**

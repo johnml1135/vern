@@ -109,7 +109,7 @@ Then Vern lists the words, all ticked, and its title says how many it will add a
 
 **If it does not work**
 
-- "Saved, but PanGloss cannot use ...": the word is in the roots file and adds nothing to the grammar. The reason says why. If it is about the word, change or remove it in `.pangloss/roots.<language>.json`.
+- "Saved, but PanGloss cannot use ...": the word is in the roots file and adds nothing to the grammar. The reason says why. If it is about the word, change or remove it in `.pangloss/roots.<language>.json`. The file can be committed for the team: a change on disk (your editor, a `git pull`, a `.pangloss` folder that arrives or is replaced) is sent to each running grammar at once, and removing the file or the folder takes its roots back. A file Vern cannot read changes nothing until it is fixed.
 - "Saved, but PanGloss could not be asked ...": PanGloss stopped or took too long. Keep the root: PanGloss reads the roots file at its next start.
 - "Not added: ...": the roots file could not be written, for the reason given.
 - "nothing was added": PanGloss could not be started. Nothing was written.

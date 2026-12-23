@@ -732,8 +732,11 @@ export function activate(context: vscode.ExtensionContext): VernApi {
   const rootsOnDisk = () => {
     const folder = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
     if (!folder) return;
+    const up = engineSession.startedEngines(catalogOf(openGrammar(), extraProjects));
+    // With no serve up, the next one reads the file itself; only the Words view's answers are stale.
+    if (up.length === 0) return void words.recheck();
     void sendRoots(
-      engineSession.startedEngines(catalogOf(openGrammar(), extraProjects)),
+      up,
       (cached) => {
         const lang = defaultTagOf(cached);
         const read = lang ? readRoots(folder, lang) : undefined;
