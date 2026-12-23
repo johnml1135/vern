@@ -296,6 +296,8 @@ suite("vern word lists from 0.4.0 on the tam sample", () => {
     const copy = join(manifest.workspace, "..", "secondcopy");
     cpSync(dirname(manifest.project), copy, { recursive: true });
     const path = await startOn(list("sw", ""));
+    // Cleared once only: `setSetting` waits for a change event, and clearing an empty list again fires none.
+    let listed = true;
     try {
       await setSetting("grammarProjects", [join(copy, basename(manifest.project))]);
       await until(() => api.extraProjects().length === 1, "the second project is open");
@@ -331,17 +333,22 @@ suite("vern word lists from 0.4.0 on the tam sample", () => {
       });
       await vscode.commands.executeCommand("notifications.clearAll");
       // One file, so nothing to choose.
-      await vscode.commands.executeCommand("vern.openRefusedFile");
-      assert.strictEqual(vscode.window.activeTextEditor?.document.uri.fsPath, path);
+      // Not awaited: a pick left open would hold the command until the test times out.
+      void vscode.commands.executeCommand("vern.openRefusedFile");
+      await until(
+        () => vscode.window.activeTextEditor?.document.uri.fsPath === path,
+        "the refused file, opened with nothing to pick",
+      );
 
       await setSetting("grammarProjects", undefined);
+      listed = false;
       await until(
         () => !api.statusTooltip().includes("secondcopy"),
         "the removed project leaves the hover at once",
       );
       assert.match(api.statusText(), /\$\(warning\)/, "the first grammar still refuses it");
     } finally {
-      await setSetting("grammarProjects", undefined);
+      if (listed) await setSetting("grammarProjects", undefined);
     }
   });
 });
