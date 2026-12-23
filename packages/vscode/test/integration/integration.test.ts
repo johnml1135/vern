@@ -30,6 +30,7 @@ import type { VernApi } from "../../src/extension.ts";
 import { scriptFixOf } from "../../src/words-fix.ts";
 import { bucketName, bucketText } from "../../src/words-why.ts";
 import { ensureTamSample } from "../fixtures/tam-sample.ts";
+import { warmMedian } from "../fixtures/warm-median.ts";
 import { takeScreenshot } from "../suite/screenshot.ts";
 import { tracedHit } from "../suite/search-traced.ts";
 import { quietWindow, setSetting } from "../suite/settings.ts";
@@ -2285,17 +2286,15 @@ suite("vern integration on the tam sample", () => {
     assert.ok(bySlot.outcome.rows.length > 0);
     for (const r of bySlot.outcome.rows) assert.strictEqual(r.slot, "medial-tense");
 
-    // Warm keystroke latency budget (median of 3 runs < 50 ms)
+    // Warm keystroke latency budget (median < 50 ms; see warmMedian for the samples it takes)
     for (const q of ["ச", "செ", "செல்", "past", "3SG"]) {
-      const samples: number[] = [];
-      for (let i = 0; i < 3; i++) {
+      const { median, samples } = await warmMedian(async () => {
         const t0 = performance.now();
         const r = await api.searchMorphemes({ query: q, limit: 50 });
-        samples.push(performance.now() - t0);
+        const took = performance.now() - t0;
         assert.strictEqual(r.kind, "ok");
-      }
-      const sorted = [...samples].sort((a, b) => a - b);
-      const median = sorted[1] ?? samples[0] ?? 0;
+        return took;
+      }, 50);
       console.log(
         `[integration] lexiconSearch("${q}") median ${median.toFixed(1)} ms (samples: ${samples.map((s) => s.toFixed(1)).join(", ")})`,
       );
