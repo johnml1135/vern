@@ -32,9 +32,9 @@ export {
   type WasmLoader,
 } from "./code.ts";
 export {
-  holdsReference,
   isCharacterReference,
   MAX_WRITABLE_CHARS,
+  needsWriter,
   type WordWriter,
   wordWriter,
   writableOutline,

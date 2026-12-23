@@ -966,10 +966,10 @@ describe("features/spellcheck severity, ignore, hold-back, degradation, and fix-
     expect(all?.edit?.edits.map((e) => e[1])).toEqual(["kitabu", "kitabu"]);
   });
 
-  it("offers This word is fine for a word with markdown emphasis inside it (#472)", async () => {
+  it("offers This word is fine for a word with a link inside it (#472)", async () => {
     await setup((w) => ({ status: w === "palabra" ? "misspelled" : "accepted" }));
     h.state.root = "/ws";
-    const d = mkDoc("a.md", 1, "pa**lab**ra", "markdown");
+    const d = mkDoc("a.md", 1, "pa[lab](u)ra", "markdown");
     const diags = (await shown(d)) as never[];
     expect(diags).toHaveLength(1);
     const acts = (await h.state.provider?.provideCodeActions(
@@ -986,7 +986,7 @@ describe("features/spellcheck severity, ignore, hold-back, degradation, and fix-
     const fine = acts.find((a) => a.command?.command === "vern.spell.addWord");
     expect(fine?.command?.arguments?.[2]).toBe("palabra");
     expect(acts.some((a) => a.edit)).toBe(false);
-    expect(acts.find((a) => a.disabled)?.title).toContain("markup");
+    expect(acts.find((a) => a.disabled)?.title).toContain("change this word by hand");
   });
 
   // #685: the Rich Text Editor saves a letter next to bold as a numeric reference.
@@ -1048,7 +1048,7 @@ describe("features/spellcheck severity, ignore, hold-back, degradation, and fix-
       expect(applied(d, all?.edit?.edits[0] as [vscode.Range, string])).toBe(want);
     });
 
-    it("keeps the markup of a hyphenated word whose bold ends inside it", async () => {
+    it("offers no fix, and says so, when a suggestion has no place beside the bold (#686)", async () => {
       const joined = "\u0b85\u0bb5\u0ba9\u0bcd-\u0b90\u0b95\u0bcd";
       await setup((w) => ({ status: w === joined ? "misspelled" : "accepted" }), {
         suggestions: ["x"],
@@ -1064,6 +1064,56 @@ describe("features/spellcheck severity, ignore, hold-back, degradation, and fix-
       )) as Act[];
       expect(acts.some((a) => a.edit)).toBe(false);
       expect(acts.some((a) => a.disabled)).toBe(true);
+    });
+
+    it("fixes a hyphenated word whose bold ends inside it (#686)", async () => {
+      const joined = "un-hapy";
+      await setup((w) => ({ status: w === joined ? "misspelled" : "accepted" }), {
+        suggestions: ["un-happy"],
+        choices: [],
+      });
+      const d = mkDoc("p.md", 1, "**un-**&#104;apy", "markdown");
+      const diags = (await shown(d)) as never[];
+      const acts = (await h.state.provider?.provideCodeActions(
+        d,
+        undefined,
+        { diagnostics: diags, only: undefined },
+        { onCancellationRequested: () => {} },
+      )) as Act[];
+      expect(acts.some((a) => a.disabled)).toBe(false);
+      const fix = acts.find((a) => a.edit);
+      expect(applied(d, fix?.edit?.edits[0] as [vscode.Range, string])).toBe("**un-**&#104;appy");
+    });
+
+    it("changes a Tamil word with bold inside it by the quick fix and by Fix all (#686)", async () => {
+      const joined = "\u0b85\u0bb5\u0ba9\u0bcd-\u0b90\u0b95\u0bcd";
+      const fixedTo = "\u0b85\u0bb5\u0ba9\u0bcd-\u0b92\u0b95\u0bcd";
+      await setup((w) =>
+        w === joined
+          ? {
+              status: "wrong-script",
+              fix: {
+                word: fixedTo,
+                changes: [
+                  { at: 6, from: "\u0b90", to: "\u0b92", fromScript: "Taml", toScript: "Taml" },
+                ],
+              },
+            }
+          : { status: "accepted" },
+      );
+      const d = mkDoc("t.md", 1, text.replace(".**", "-**"), "markdown");
+      const diags = (await shown(d)) as never[];
+      const acts = (await h.state.provider?.provideCodeActions(
+        d,
+        undefined,
+        { diagnostics: diags, only: undefined },
+        { onCancellationRequested: () => {} },
+      )) as Act[];
+      const want = "**\u0b85\u0bb5\u0ba9\u0bcd-**&#2962;\u0b95\u0bcd";
+      for (const kind of ["quickfix", "source.fixAll"]) {
+        const act = acts.find((a) => a.kind === kind && a.edit);
+        expect(applied(d, act?.edit?.edits[0] as [vscode.Range, string])).toBe(want);
+      }
     });
 
     it("draws the letter box on the letter inside a word with markup", async () => {

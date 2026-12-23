@@ -66,3 +66,22 @@ describe("Fix Look-alike Letters on a letter saved as a code (#685)", () => {
     expect(h.edits).toEqual([{ range: { start, end }, to: "&#2962;\u0b95\u0bcd" }]);
   });
 });
+
+describe("Fix Look-alike Letters on a word with bold inside it (#686)", () => {
+  it("changes the letter and leaves the markers where they were", async () => {
+    h.text = "un**h\u0430py** x";
+    h.edits = [];
+    const end = h.text.lastIndexOf("**");
+    const plan = planFix("unh\u0430py", "unhapy", {
+      occurrences: [{ path: "/a.md", line: 0, column: 0, start: 0, end }],
+      count: 1,
+    } as never);
+    const out = await applyScriptFix(
+      plan,
+      () => uri as never,
+      async (items) => items,
+    );
+    expect(out).toMatchObject({ changed: 1, skipped: 0 });
+    expect(h.edits).toEqual([{ range: { start: 0, end }, to: "un**hapy" }]);
+  });
+});

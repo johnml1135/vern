@@ -49,13 +49,16 @@ export const OPEN_A_FOLDER =
   "Vern keeps the words you mark fine in a folder, and this file was opened on its own. Open the folder that holds it (File > Open Folder), then try again.";
 
 /**
+ * Shown disabled in the menu of a word whose file text is not the word (#472) when no replacement is offered. It is
+ * also shown when the paragraph has not been read again after an edit, so it claims no more than that.
+ */
+export const MARKUP_NO_FIX_TITLE = "Fix to... (not offered here: change this word by hand)";
+export const MARKUP_NO_FIX_REASON =
+  "Vern cannot replace this word without risking the markup or note inside it, or has not finished reading the paragraph.";
+/**
  * The entry that comes with PanGloss's first answer while it is still looking (#447). VS Code cannot refresh a menu
  * that is open, so the entry says what to do: choosing it waits for the final answer and opens the menu again.
  */
-/** Shown disabled in the menu of a word with markup inside it (#472), where no replacement is offered. */
-export const MARKUP_NO_FIX_TITLE = "Fix to... (not offered: this word has markup inside it)";
-export const MARKUP_NO_FIX_REASON =
-  "A replacement would delete the markup or note inside the word. Change the spelling by hand.";
 export const STILL_LOOKING_TITLE = "Still looking... (choose this to see the full list)";
 
 export const EDIT_ADDED_TITLE = `Edit the words added to the grammar ${FOR_LINGUISTS}...`;

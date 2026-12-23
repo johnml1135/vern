@@ -113,14 +113,9 @@ describe("writing over a word with a letter saved as a code (#685)", () => {
   });
 
   it.each([
-    ["bold starting mid-word", "ab**c**", "ab**c**", "abc"],
-    ["bold ending mid-word", "**un-**&#104;appy", "un-**&#104;appy", "un-happy"],
-    [
-      "a hyphenated word with several codes",
-      "\u0bb5\u0bc0\u0b9f\u0bcd&#2975;&#3009;**-\u0b87\u0bb2\u0bcd**",
-      "\u0bb5\u0bc0\u0b9f\u0bcd&#2975;&#3009;**-\u0b87\u0bb2\u0bcd",
-      "\u0bb5\u0bc0\u0b9f\u0bcd\u0b9f\u0bc1-\u0b87\u0bb2\u0bcd",
-    ],
+    ["a link inside the word", "**a**[b](u)", "a**[b", "ab"],
+    ["code inside the word", "a`b`", "a`b", "ab"],
+    ["a span's attributes inside the word", "[a]{lang=ta}b", "a]{lang=ta}b", "ab"],
     ["a link", "[a](u)&#98;", "a](u)&#98;", "ab"],
     ["another word", "ok &#104;appy", "&#104;appy", "sappy"],
     ["half a reference", "ok &#104;appy", "#104;appy", "happy"],
@@ -134,11 +129,171 @@ describe("writing over a word with a letter saved as a code (#685)", () => {
     expect(fix(text, raw, word, "z")).toBeUndefined();
   });
 
+  it("refuses a letter that would have to be a code at one end and not at the other", () => {
+    expect(fix("*x.*b&#99;*.y*", "b&#99;", "bc", "d")).toBeUndefined();
+    expect(fix("***a-***b&#99;***.***", "b&#99;", "bc", "d")).toBeUndefined();
+  });
+
+  it("reads a bold word of one stretch as before", () => {
+    expect(fix("**abc**", "abc", "abc", "abd")).toBe("**abd**");
+  });
+
   it("refuses a choice that would be markup", () => {
     expect(fix("ok &#98;c", "&#98;c", "bc", "*c*")).toBeUndefined();
   });
 
   it("takes only Markdown and fwmd", () => {
     expect(writerOf("<a>&#98;</a>", "a.xml")).toBeUndefined();
+  });
+});
+
+describe("writing over a word with bold or italic inside it (#686)", () => {
+  /** Which letters of the rendered text are bold, italic or struck through, one mask per letter. */
+  const marks = (text: string): string[] => {
+    const out: string[] = [];
+    for (const block of html.parse(text, {}))
+      for (const t of block.children ?? []) {
+        if (t.type === "text" || t.type === "text_special")
+          for (const c of t.content) out.push(`${c}${[...open].sort().join("")}`);
+        else if (t.nesting === 1) open.push(t.tag[0] as string);
+        else if (t.nesting === -1) open.splice(open.lastIndexOf(t.tag[0] as string), 1);
+      }
+    return out;
+  };
+  const open: string[] = [];
+
+  /** `[file, the word's file text, the word, the choice, the file after]` */
+  const fixed: [string, string, string, string, string][] = [
+    // A letter more, away from the marker.
+    ["**un-**&#104;apy", "un-**&#104;apy", "un-hapy", "un-happy", "**un-**&#104;appy"],
+    // The letter after a marker keeps the code the bold needs.
+    ["**un-**&#104;appy", "un-**&#104;appy", "un-happy", "un-sappy", "**un-**&#115;appy"],
+    ["**un-**&#104;appy", "un-**&#104;appy", "un-happy", "un-happe", "**un-**&#104;appe"],
+    // The letter before it.
+    ["**un-**&#104;appy", "un-**&#104;appy", "un-happy", "um-happy", "**um-**&#104;appy"],
+    ["un**hapy** x", "un**hapy", "unhapy", "unhaqy", "un**haqy** x"],
+    ["un**hapy** x", "un**hapy", "unhapy", "unhappy", "un**happy** x"],
+    ["a *unn*done", "unn*done", "unndone", "undone", "a *un*done"],
+    ["~~kat~~ab", "kat~~ab", "katab", "kitab", "~~kit~~ab"],
+    // Tamil: a letter before the marker, and a vowel sign already behind one.
+    [
+      "**\u0b85\u0bb5\u0ba9\u0bcd-**&#2960;\u0b95\u0bcd",
+      "\u0b85\u0bb5\u0ba9\u0bcd-**&#2960;\u0b95\u0bcd",
+      "\u0b85\u0bb5\u0ba9\u0bcd-\u0b90\u0b95\u0bcd",
+      "\u0b85\u0bb5\u0ba9\u0bcd-\u0b92\u0b95\u0bcd",
+      "**\u0b85\u0bb5\u0ba9\u0bcd-**&#2962;\u0b95\u0bcd",
+    ],
+    [
+      "\u0bb5\u0bc0\u0b9f\u0bcd\u0b9f**\u0bc1** x",
+      "\u0bb5\u0bc0\u0b9f\u0bcd\u0b9f**\u0bc1",
+      "\u0bb5\u0bc0\u0b9f\u0bcd\u0b9f\u0bc1",
+      "\u0bb5\u0bc0\u0b9f\u0bcd\u0b9f\u0bc2",
+      "\u0bb5\u0bc0\u0b9f\u0bcd\u0b9f**\u0bc2** x",
+    ],
+    [
+      "\u0bb5\u0bbf\u0b9f\u0bcd**\u0b9f\u0bc1** x",
+      "\u0bb5\u0bbf\u0b9f\u0bcd**\u0b9f\u0bc1",
+      "\u0bb5\u0bbf\u0b9f\u0bcd\u0b9f\u0bc1",
+      "\u0bb5\u0bc0\u0b9f\u0bcd\u0b9f\u0bc1",
+      "\u0bb5\u0bc0\u0b9f\u0bcd**\u0b9f\u0bc1** x",
+    ],
+    // The file in one normal form, the choice in the other.
+    ["cafe\u0301**tz** x", "cafe\u0301**tz", "caf\u00e9tz", "caf\u00e9ts", "cafe\u0301**ts** x"],
+  ];
+  it.each(fixed)("%j", (text, raw, word, choice, want) => {
+    const got = fix(text, raw, word, choice);
+    expect(got).toBe(want);
+    const form = (t: string) => t.normalize("NFC");
+    expect(read(got as string).map(form)).toEqual(
+      read(text).map((t) => form(t).replace(form(word), choice)),
+    );
+    // As many bold, italic and struck stretches as before, and at least one.
+    const tags = (t: string) => (html.render(t).match(/<(strong|em|s)>/g) ?? []).join();
+    expect(tags(got as string)).toBe(tags(text));
+    expect(tags(text)).not.toBe("");
+  });
+
+  it.each([
+    ["a letter at a marker", "un**hap**y", "un**hap**y", "unhapy", "unhaply"],
+    ["a doubled letter beside a marker", "un**hap**y", "un**hap**y", "unhapy", "unhappy"],
+    ["a letter at the word's end, where bold ends", "un**hap**", "un**hap", "unhap", "unhapy"],
+    ["a letter at the word's start, where bold starts", "**ha**py", "ha**py", "hapy", "chapy"],
+    ["letters on both sides", "un**hapy**", "un**hapy", "unhapy", "imhaqy"],
+    ["a change across a marker", "un**hapy**", "un**hapy", "unhapy", "uxxapy"],
+    ["which of two letters goes", "ab**bc**", "ab**bc", "abbc", "abc"],
+    ["all the letters of a stretch", "a**b**c", "a**b**c", "abc", "ac"],
+    ["a space", "un**hapy**", "un**hapy", "unhapy", "unh py"],
+    ["a mark behind a marker", "ka**ta**", "ka**ta", "kata", "ka\u0301a"],
+    [
+      "one letter that would have to be both a code and not",
+      "***&#2975;\u0b9f-***\u0b85&#2949;***.***",
+      "&#2975;\u0b9f-***\u0b85&#2949;",
+      "\u0b9f\u0b9f-\u0b85\u0b85",
+      "\u0b9f\u0b9f-\u0b95",
+    ],
+  ])("offers nothing for %s", (_name, text, raw, word, choice) => {
+    expect(fix(text, raw, word, choice)).toBeUndefined();
+    expect(writerOf(text)?.holds([text.indexOf(raw), text.indexOf(raw) + raw.length], word)).toBe(
+      true,
+    );
+  });
+
+  it.each([
+    ["Latin", ["a", "b", "n", "p", "-", "."], ["x", "q", "p", "-"]],
+    [
+      "Tamil",
+      ["\u0b85", "\u0b9f", "\u0bc1", "\u0bcd", "\u0ba9", "-", "."],
+      ["\u0b95", "\u0bc2", "\u0bcd", "\u0b9f"],
+    ],
+  ])("moves no bold or italic in %s", (_name, letters, news) => {
+    let seed = 11;
+    const pick = (n: number) => {
+      seed = (seed * 48271) % 2147483647;
+      return seed % n;
+    };
+    const any = <T>(list: readonly T[]) => list[pick(list.length)] as T;
+    const marker = () => any(["**", "*", "_", "~~", "***"]);
+    const code = (c: string) => (pick(5) === 0 ? `&#${c.codePointAt(0)};` : c);
+    const stretch = () => Array.from({ length: 1 + pick(3) }, () => any(letters)).join("");
+    let count = 0;
+    for (let n = 0; n < 30000; n++) {
+      const one = marker();
+      const parts = [stretch(), stretch(), stretch()];
+      const [x, y, z] = parts.map((p) => Array.from(p).map(code).join(""));
+      const inside = any([`${x}${one}${y}`, `${x}${one}${y}${marker()}${z}`]);
+      const around = () => any(["", "", " ", one, marker(), "a ", "."]);
+      const text = `${around()}${inside}${around()}`;
+      const writer = writerOf(text);
+      const word = read(text)[0];
+      const span = fwmdExtractor.extract(text).spans[0];
+      if (!writer || !word || !span) continue;
+      const choice = Array.from(word);
+      const at = pick(choice.length + 1);
+      choice.splice(at, pick(3), ...(pick(3) === 0 ? [] : [any(news)]));
+      const to = writer.write(span.raw, word, choice.join(""));
+      if (to === undefined || word === choice.join("")) continue;
+      count++;
+      const got = text.slice(0, span.raw[0]) + to + text.slice(span.raw[1]);
+      const before = marks(text);
+      const after = marks(got);
+      let head = 0;
+      while (head < before.length && before[head] === after[head]) head++;
+      let tail = 0;
+      while (tail < before.length - head && before.at(-1 - tail) === after.at(-1 - tail)) tail++;
+      // Outside the changed letters nothing differs, and the changed ones keep one set of marks.
+      const gone = before.slice(head, before.length - tail);
+      const come = after.slice(head, after.length - tail);
+      const styles = new Set([...gone, ...come].map((m) => Array.from(m).slice(1).join("")));
+      expect([text, got, gone.length <= 3, come.length <= 3, styles.size <= 1]).toEqual([
+        text,
+        got,
+        true,
+        true,
+        true,
+      ]);
+      const tags = (t: string) => (t.match(/<(strong|em|s)>/g) ?? []).join();
+      expect([text, tags(html.render(got))]).toEqual([text, tags(html.render(text))]);
+    }
+    expect(count).toBeGreaterThan(500);
   });
 });

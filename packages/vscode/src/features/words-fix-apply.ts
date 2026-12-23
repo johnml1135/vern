@@ -1,5 +1,5 @@
 import {
-  holdsReference,
+  needsWriter,
   stringSource,
   type WordWriter,
   wordWriter,
@@ -16,7 +16,7 @@ interface SiteItem extends vscode.QuickPickItem {
   doc: vscode.TextDocument;
 }
 
-/** Writes over coded words (#685) in `doc` as it is now; undefined where the format takes none. */
+/** Writes over words that are not their file text (#685, #686) in `doc` as it is now; undefined where the format takes none. */
 function writerOf(doc: vscode.TextDocument): WordWriter | undefined {
   const text = doc.getText();
   const outline = writableOutline(doc.uri.fsPath, doc.languageId, text);
@@ -24,15 +24,15 @@ function writerOf(doc: vscode.TextDocument): WordWriter | undefined {
 }
 
 /**
- * What to write at each place of one preview: the word as planned, or for a coded word what its file takes. A file is
- * scanned once, and only if a place in it is coded.
+ * What to write at each place of one preview: the word as planned, or for a word with a code or marker inside what its
+ * file takes. A file is scanned once, and only if it has such a place.
  */
 function planner(plan: FixPlan) {
   const writers = new Map<vscode.TextDocument, WordWriter | undefined>();
   return (doc: vscode.TextDocument, range: vscode.Range): string | undefined => {
     const shown = doc.getText(range);
     if (stillTheWord(shown, plan.word)) return plan.replacement;
-    if (!holdsReference(shown)) return undefined;
+    if (!needsWriter(shown)) return undefined;
     if (!writers.has(doc)) writers.set(doc, writerOf(doc));
     const at = [doc.offsetAt(range.start), doc.offsetAt(range.end)] as const;
     return writers.get(doc)?.write(at, plan.word, plan.replacement);

@@ -19,8 +19,8 @@ import {
 import {
   type BlockOutline,
   drive,
-  holdsReference,
   isCharacterReference,
+  needsWriter,
   readBlockSteps,
   scanBlocks,
   type TextSource,
@@ -878,6 +878,14 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
     controller.refresh(openEligibleDocs());
   }
 
+  /** The disabled line that says why a word whose file text is not the word has no fix. */
+  function noFixAction(d: vscode.Diagnostic): vscode.CodeAction {
+    const why = new vscode.CodeAction(MARKUP_NO_FIX_TITLE, vscode.CodeActionKind.QuickFix);
+    why.diagnostics = [d];
+    why.disabled = { reason: MARKUP_NO_FIX_REASON };
+    return why;
+  }
+
   /**
    * A word with markup inside it (#472): the file's text is not the word, so a replacement would delete the markup or
    * a note. "This word is fine" and the details change no text and are offered; the menu says why there is no fix.
@@ -890,9 +898,6 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
     const start = doc.offsetAt(d.range.start);
     const f = controller.findingAt(asDoc(doc), start, doc.offsetAt(d.range.end));
     if (!f || doc.getText(d.range) === f.word) return [];
-    const why = new vscode.CodeAction(MARKUP_NO_FIX_TITLE, vscode.CodeActionKind.QuickFix);
-    why.diagnostics = [d];
-    why.disabled = { reason: MARKUP_NO_FIX_REASON };
     const fine = new vscode.CodeAction(
       root
         ? wordIsFineTitle(
@@ -915,10 +920,10 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
       title: "Show analysis",
       arguments: [{ word: f.word, project: f.project }],
     };
-    return [why, fine, show];
+    return [noFixAction(d), fine, show];
   }
 
-  /** Writes over coded words (#685), from the outline the last check kept: no scan of the file for a menu. */
+  /** Writes over words that are not their file text (#685, #686), from the outline the last check kept: no scan of the file for a menu. */
   const writerFor = (doc: vscode.TextDocument): WordWriter | undefined => {
     const outline = controller.outlineOf(asDoc(doc));
     return outline && wordWriter(textSourceOf(doc), outline);
@@ -947,10 +952,10 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
           const range = [doc.offsetAt(d.range.start), doc.offsetAt(d.range.end)] as const;
           const shown = doc.getText(d.range);
           const found = controller.findingAt(asDoc(doc), range[0], range[1]);
-          // A word with a letter saved as a code reads as the finding's word; one with markup inside does not.
+          // A word with a code, bold or italic inside reads as the finding's word; one with a link inside does not.
           let word = shown;
           let writer: WordWriter | undefined;
-          if (found && shown !== found.word && holdsReference(shown)) {
+          if (found && shown !== found.word && needsWriter(shown)) {
             writer = writerFor(doc);
             if (writer?.holds(range, found.word)) word = found.word;
           }
@@ -959,16 +964,19 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
             actions.push(...markupActions(doc, d, root));
             continue;
           }
+          let refused = r.fixes.length > 0;
           for (const fix of r.fixes) {
             const to =
               word === shown ? fix.replacement : writer?.write(range, word, fix.replacement);
             if (to === undefined) continue;
+            refused = false;
             const a = new vscode.CodeAction(fix.title, vscode.CodeActionKind.QuickFix);
             a.diagnostics = [d];
             a.edit = new vscode.WorkspaceEdit();
             a.edit.replace(doc.uri, d.range, to);
             actions.push(a);
           }
+          if (refused) actions.push(noFixAction(d));
           if (r.stillLooking) {
             const a = new vscode.CodeAction(STILL_LOOKING_TITLE, vscode.CodeActionKind.QuickFix);
             a.diagnostics = [d];
@@ -1056,7 +1064,7 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
           const shown = doc.getText(range);
           let to: string | undefined;
           if (shown === f.word) to = f.replacement;
-          else if (holdsReference(shown)) {
+          else if (needsWriter(shown)) {
             writer ??= writerFor(doc);
             to = writer?.write([f.start, f.end], f.word, f.replacement);
           }
