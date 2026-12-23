@@ -41,6 +41,8 @@ export async function quietWindow(): Promise<void> {
   await cfg.update("workbench.tips.enabled", false, g);
   await cfg.update("editor.minimap.enabled", false, g);
   await cfg.update("editor.fontSize", 17, g);
+  // A blinking caret would keep a picture waiting for the window to stop drawing.
+  await cfg.update("editor.cursorBlinking", "solid", g);
   await cfg.update("workbench.secondarySideBar.defaultVisibility", "hidden", g);
   await cfg.update("workbench.layoutControl.enabled", false, g);
   await vscode.commands.executeCommand("workbench.action.closeAuxiliaryBar");
