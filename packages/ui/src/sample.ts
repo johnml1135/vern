@@ -508,15 +508,8 @@ export const arabicEntries: Entry[] = [
   },
 ];
 
-/** The Indonesian analyses the harness cycles through. */
-export const sampleWords: WordAnalysis[] = [
-  membacanya,
-  membaca,
-  waefrathi,
-  xqzvk,
-  membacaz,
-  capword,
-];
+/** The Indonesian analyses the sample states are built from. */
+const sampleWords: WordAnalysis[] = [membacanya, membaca, waefrathi, xqzvk, membacaz, capword];
 
 export const sampleState: PanelState = {
   project: "Motif-J5-Indonesian",

@@ -33,9 +33,6 @@ it("has no British spelling of recognize in the docs or any README", () => {
     if (statSync(join(root, "packages", pkg)).isDirectory())
       for (const f of prose(join(root, "packages", pkg)))
         if (/(^|\/)README[^/]*\.md$/.test(f)) files.push(f);
-  for (const f of readdirSync(join(root, "apps"), { recursive: true, encoding: "utf8" }))
-    if (/(^|\/)README[^/]*\.md$/.test(f) && !f.includes("node_modules"))
-      files.push(join(root, "apps", f));
   expect(files.length).toBeGreaterThan(10);
   expect(files.filter((f) => BRITISH.test(readFileSync(f, "utf8")))).toEqual([]);
 });

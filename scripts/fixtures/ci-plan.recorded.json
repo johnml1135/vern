@@ -58,20 +58,6 @@
         ]
       },
       {
-        "name": "e2e",
-        "conclusion": "success",
-        "steps": [
-          {
-            "name": "Set up job",
-            "conclusion": "success"
-          },
-          {
-            "name": "Initialize containers",
-            "conclusion": "success"
-          }
-        ]
-      },
-      {
         "name": "vscode",
         "conclusion": "success",
         "steps": [

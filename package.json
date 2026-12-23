@@ -7,11 +7,10 @@
     "node": ">=24"
   },
   "workspaces": [
-    "packages/*",
-    "apps/*"
+    "packages/*"
   ],
   "scripts": {
-    "build": "tsc -b && npm run build -w vern && npm run build -w @vern/web",
+    "build": "tsc -b && npm run build -w vern",
     "typecheck": "tsc -b",
     "lint": "biome ci .",
     "test:unit": "vitest run",
@@ -20,8 +19,7 @@
     "package": "node scripts/package-vsix.mjs",
     "test:vscode": "npm run test -w vern",
     "test:integration": "node scripts/integration.mjs",
-    "screenshots": "node scripts/screenshots.mjs",
-    "test:e2e": "npm run test:e2e -w @vern/web"
+    "screenshots": "node scripts/screenshots.mjs"
   },
   "devDependencies": {
     "@biomejs/biome": "^2.6.10",

@@ -99,7 +99,6 @@ describe("which paths count", () => {
       "scripts/a.mjs",
       "packages/vscode/README.md",
       "packages/vscode/media/icon.png",
-      "apps/web/public/a.svg",
       ".github/pull_request_template.md",
       "THIRD-PARTY-NOTICES.md",
       // fwmd-writing-systems.test.ts types in its note.
@@ -125,7 +124,7 @@ describe("which paths count", () => {
 });
 
 describe("a pull request", () => {
-  it("runs only check when only documents changed since a commit that passed all seven", async () => {
+  it("runs only check when only documents changed since a commit that passed all six", async () => {
     const got = await pullRequest(github([runOf("a1")], { "a1...head": docs }).api);
     expect(got).toMatchObject({ mode: "check", exact: true, proofs: [{ sha: "a1" }] });
   });
@@ -187,7 +186,7 @@ describe("a pull request", () => {
 describe("a push to main", () => {
   const pushed = { "before...after": { files: ["packages/vscode/src/extension.ts"] } };
 
-  it("runs nothing when a pull request run of this commit passed all seven", async () => {
+  it("runs nothing when a pull request run of this commit passed all six", async () => {
     const got = await pushMain(github([runOf("after")], pushed).api);
     expect(got).toMatchObject({ mode: "none", proofs: [{ sha: "after" }] });
     expect(summary(got)).toContain(`Skipped: ${JOBS.join(", ")}.`);
@@ -319,7 +318,7 @@ describe("ci.yml", () => {
       .map((block) => [block.slice(0, block.indexOf(":")), block]),
   );
 
-  it("keeps the seven job names, and every job waits for the plan", () => {
+  it("keeps the six job names, and every job waits for the plan", () => {
     for (const name of JOBS) expect(jobs.has(name), name).toBe(true);
     // startup waits for it through package, and integration through needing both.
     for (const [name, block] of jobs)

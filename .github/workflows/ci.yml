@@ -14,7 +14,7 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  # #581: which of the seven jobs must run (scripts/ci-plan.mjs; docs/testing.md says how to read a run with skipped
+  # #581: which of the six jobs must run (scripts/ci-plan.mjs; docs/testing.md says how to read a run with skipped
   # jobs). Each job asks for the skip it may take, so a plan that fails or says nothing runs everything.
   plan:
     runs-on: ubuntu-latest
@@ -234,36 +234,6 @@ jobs:
         run: |
           echo "integration parts: $RESULT"
           [ "$RESULT" = success ]
-
-  e2e:
-    needs: plan
-    if: ${{ !cancelled() && needs.plan.outputs.mode != 'check' && needs.plan.outputs.mode != 'none' }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 18
-    # The official image carries the browsers and system libraries, so no apt or browser download step runs
-    # (apt timeouts failed this job, #146). Keep the tag equal to @playwright/test in package-lock.json.
-    container:
-      image: mcr.microsoft.com/playwright:v1.65.2-noble
-      options: --ipc=host
-    steps:
-      - uses: actions/checkout@v7
-      # A documents-only change skips this job, so it must pass without them (docs/testing.md).
-      - run: node scripts/ci-plan.mjs --remove-documents
-      - uses: actions/setup-node@v7
-        with:
-          node-version-file: .nvmrc
-          cache: npm
-      - name: image tag matches the locked Playwright version
-        env:
-          IMAGE_VERSION: 1.65.2 # keep equal to the container.image tag above
-        run: |
-          node -e '
-            const want = require("./package-lock.json").packages["node_modules/@playwright/test"].version;
-            const got = process.env.IMAGE_VERSION;
-            if (got !== want) { console.error(`e2e image is Playwright ${got}, package-lock.json has ${want}: update container.image in ci.yml`); process.exit(1); }
-          '
-      - run: npm ci
-      - run: npm run test:e2e
 
   live:
     needs: plan

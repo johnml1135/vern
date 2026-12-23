@@ -1,4 +1,4 @@
-// The `plan` job of ci.yml (#581): which of the seven jobs must run. A job is skipped only when the same code has
+// The `plan` job of ci.yml (#581): which of the six jobs must run. A job is skipped only when the same code has
 // already passed it; docs/testing.md says how to read the result. Any doubt runs everything: an API error, an answer
 // that does not look as expected, an unknown event, or a failure of this script (the jobs then see no `mode`).
 // Node only: it runs before `npm ci`. Branch names and other text from the event never reach a shell.
@@ -9,7 +9,7 @@ import { dirname, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
 /** The job ids of ci.yml that a run may skip. */
-export const JOBS = ["check", "package", "vscode", "startup", "integration", "e2e", "live"];
+export const JOBS = ["check", "package", "vscode", "startup", "integration", "live"];
 
 /**
  * A step of the plan job that runs only when the run's checkout has the same files as the commit it is filed under.
@@ -23,13 +23,13 @@ const MAX_FILES = 300;
 const MAX_CANDIDATES = 10;
 
 /**
- * Pictures and documents that no job but `check` reads. Everything under packages/ and apps/ can be in the vsix or be
+ * Pictures and documents that no job but `check` reads. Everything under packages/ can be in the vsix or be
  * a test's fixture (vsce rejects a bad README), the build copies THIRD-PARTY-NOTICES.md into the vsix, and the
  * integration suite types in the note of the FieldWorks Markdown walkthrough (fwmd-writing-systems.test.ts).
  */
 export const isDocument = (path) =>
   /\.(md|png|svg)$/.test(path) &&
-  !/^(packages|apps|\.github)\/|^THIRD-PARTY-NOTICES\.md$|^docs\/walkthroughs\/fwmd-writing-systems\.md$/.test(
+  !/^(packages|\.github)\/|^THIRD-PARTY-NOTICES\.md$|^docs\/walkthroughs\/fwmd-writing-systems\.md$/.test(
     path,
   );
 
@@ -70,7 +70,7 @@ async function runs(api, repo, query) {
   );
 }
 
-/** What a run really did: "full" (all seven passed), "check" (only check ran) or undefined (proves nothing). */
+/** What a run really did: "full" (all six passed), "check" (only check ran) or undefined (proves nothing). */
 async function proves(api, repo, run) {
   const { jobs } = await api(
     `repos/${repo}/actions/runs/${run.id}/jobs?filter=latest&per_page=100`,
@@ -87,7 +87,7 @@ async function proves(api, repo, run) {
   return undefined;
 }
 
-/** An earlier commit of `branch` where all seven passed and only documents changed from it to `sha`. */
+/** An earlier commit of `branch` where all six passed and only documents changed from it to `sha`. */
 async function fullRunBefore(api, repo, branch, sha) {
   let looked = 0;
   for (const run of await runs(api, repo, { branch })) {
@@ -108,11 +108,10 @@ async function planPullRequest({ api, repo, event, exact }) {
   if (head.repo?.full_name !== repo) return full("the pull request comes from another repository");
   if (!exact) return full("this branch does not contain all of its base branch");
   const run = await fullRunBefore(api, repo, head.ref, head.sha);
-  if (!run)
-    return full("no earlier commit passed all seven jobs with only documents changed since");
+  if (!run) return full("no earlier commit passed all six jobs with only documents changed since");
   return {
     mode: "check",
-    reason: `only documents changed since ${run.head_sha}, which passed all seven jobs`,
+    reason: `only documents changed since ${run.head_sha}, which passed all six jobs`,
     proofs: [{ sha: run.head_sha, url: run.html_url }],
   };
 }
@@ -130,7 +129,7 @@ async function planMain({ api, repo, event }) {
     if (did === "full")
       return {
         mode: "none",
-        reason: "this commit already passed all seven jobs",
+        reason: "this commit already passed all six jobs",
         proofs: [{ sha: after, url: run.html_url }],
       };
     if (did !== "check") continue;
@@ -138,7 +137,7 @@ async function planMain({ api, repo, event }) {
     if (earlier)
       return {
         mode: "none",
-        reason: `this commit passed check, and only documents changed since ${earlier.head_sha}, which passed all seven jobs`,
+        reason: `this commit passed check, and only documents changed since ${earlier.head_sha}, which passed all six jobs`,
         proofs: [
           { sha: after, url: run.html_url },
           { sha: earlier.head_sha, url: earlier.html_url },
@@ -156,7 +155,7 @@ async function testsOwnFiles({ api, repo, event, sha }) {
 }
 
 /**
- * `mode`: "full" runs all seven jobs, "check" only `check`, "none" nothing. `exact` sets EXACT_STEP.
+ * `mode`: "full" runs all six jobs, "check" only `check`, "none" nothing. `exact` sets EXACT_STEP.
  * `api(path)` answers a GET of the GitHub REST API and throws on any error.
  */
 export async function plan({ api, repo, eventName, event, ref, sha }) {
@@ -183,7 +182,7 @@ export function summary({ mode, reason, proofs }) {
     "",
     skipped.length
       ? `Skipped: ${skipped.join(", ")}. Reason: ${reason}.`
-      : `All seven jobs run. Reason: ${reason}.`,
+      : `All six jobs run. Reason: ${reason}.`,
   ];
   if (proofs.length) {
     lines.push("", "Proof:", ...proofs.map((p) => `- ${p.sha}: ${p.url}`));

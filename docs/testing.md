@@ -12,7 +12,6 @@ Use the lowest level that can catch the bug. A fix starts as a failing test. Tra
 2. ui: Vitest, Testing Library, happy-dom.
 3. live: few tests against the pinned binary (`PANGLOSS_BIN`).
 4. extension: few `@vscode/test-cli` tests; assert commands and RPC calls, not webview DOM.
-5. e2e: a handful of Playwright tests on `apps/web`.
 
 ## Before a push
 
@@ -28,20 +27,20 @@ A test of vern's own stalls measures `process.threadCpuUsage()`, not the wall cl
 
 ## What a CI run runs
 
-The first job of `ci`, `plan` (`scripts/ci-plan.mjs`, #581), decides which of the seven jobs run: `check`, `package`, `vscode`, `startup`, `integration`, `e2e`, `live`. A job is skipped only when the same code has already passed it, and the run's summary says what was skipped, why, and links the run that proves it.
+The first job of `ci`, `plan` (`scripts/ci-plan.mjs`, #581), decides which of the six jobs run: `check`, `package`, `vscode`, `startup`, `integration`, `live`. A job is skipped only when the same code has already passed it, and the run's summary says what was skipped, why, and links the run that proves it.
 
 | Run | Skips | When |
 |---|---|---|
-| pull request | all but `check` | only documents changed since an earlier commit of the branch on which all seven ran and passed |
-| push to `main` | all seven | a successful pull request run of this exact commit proves it, and the push changes no `*.pin.json`, `package-lock.json`, `.nvmrc`, `scripts/ci-plan.mjs` or file under `.github/` |
+| pull request | all but `check` | only documents changed since an earlier commit of the branch on which all six ran and passed |
+| push to `main` | all six | a successful pull request run of this exact commit proves it, and the push changes no `*.pin.json`, `package-lock.json`, `.nvmrc`, `scripts/ci-plan.mjs` or file under `.github/` |
 | release tag, or anything else | nothing | |
 
-- A document is a `.md`, `.png` or `.svg` that is not under `packages/`, `apps/` or `.github/`, is not `THIRD-PARTY-NOTICES.md` and is not `docs/walkthroughs/fwmd-writing-systems.md`: the others are packaged or are test data (the integration suite types in that walkthrough's note).
+- A document is a `.md`, `.png` or `.svg` that is not under `packages/` or `.github/`, is not `THIRD-PARTY-NOTICES.md` and is not `docs/walkthroughs/fwmd-writing-systems.md`: the others are packaged or are test data (the integration suite types in that walkthrough's note).
 - Every job a documents-only change skips first deletes the documents from its checkout (`node scripts/ci-plan.mjs --remove-documents`), so the definition proves itself: a job that comes to read one fails in the full run, before any skip relies on it. Then take that file out of `isDocument`. The step deletes tracked files only and runs only on a GitHub runner.
-- A run is proof only if it tested the commit's own files, so the branch held all of `main` at the time (the `plan` job's step "this run tests the head commit's own files"), and its head is in this repository. A skipped or cancelled job proves nothing, and after documents-only pushes the proof is still the last run where all seven ran.
+- A run is proof only if it tested the commit's own files, so the branch held all of `main` at the time (the `plan` job's step "this run tests the head commit's own files"), and its head is in this repository. A skipped or cancelled job proves nothing, and after documents-only pushes the proof is still the last run where all six ran.
 - Any doubt runs everything: a rebase or force push that drops the proven commit, a branch behind `main`, a fork, an API error.
 
-**Reading a run.** `gh pr checks <n>` lists a skipped job as `skipping`. All seven `pass`: this run is the proof. Only `check` passes and the rest are `skipping`: open the `plan` job's summary (`gh run view <run> --web`) and follow its link to the run where all seven passed. READY then names that run for each job it did not run. Anything else skipped, or a skip with no linked proof, is not READY.
+**Reading a run.** `gh pr checks <n>` lists a skipped job as `skipping`. All six `pass`: this run is the proof. Only `check` passes and the rest are `skipping`: open the `plan` job's summary (`gh run view <run> --web`) and follow its link to the run where all six passed. READY then names that run for each job it did not run. Anything else skipped, or a skip with no linked proof, is not READY.
 
 ## A worktree's node_modules
 
@@ -53,7 +52,6 @@ The first job of `ci`, `plan` (`scripts/ci-plan.mjs`, #581), decides which of th
 ## Running
 
 - `npm run test:vscode` builds, then runs @vscode/test-cli. Locally only under `xvfb-run -a`. Never set `DISPLAY=:0` (on WSL it opens VS Code on the owner's desktop). With no xvfb, let CI run it. `takeScreenshot` also refuses `:0`/`:1` and `WAYLAND_DISPLAY`.
-- `npm run test:e2e` needs `npx playwright install chromium` first.
 - `packages/vscode/test/suite/workspace-guard.test.ts` fails a `test:vscode` run that leaves `packages/vscode/test/workspace` different from the checkout (#269).
 
 ## Integration suite

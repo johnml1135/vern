@@ -22,7 +22,7 @@ export const HEAVY_TESTS = [
  */
 export const READERS = [
   // Reads the docs, the READMEs and every source file for their spelling.
-  { when: /^(apps|docs|packages|scripts)\/|^[^/]*\.md$/, tests: ["scripts/us-spelling.test.ts"] },
+  { when: /^(docs|packages|scripts)\/|^[^/]*\.md$/, tests: ["scripts/us-spelling.test.ts"] },
   { when: /^biome\.json$/, tests: ["scripts/biome-config.test.ts"] },
   {
     when: /(^|\/)README\.md$|^docs\/images\/|readme-shot|readme-screenshots/,

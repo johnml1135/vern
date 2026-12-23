@@ -3,7 +3,6 @@ dist/
 *.tsbuildinfo
 .vscode-test/
 test-results/
-playwright-report/
 *.vsix
 *.fwdata
 *.log

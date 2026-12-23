@@ -99,7 +99,7 @@ Decisions:
 - D1: one TypeScript interface, `PanGlossEngine` ([engine.ts](packages/engine/src/engine.ts)): `loadProject`, `analyze`, `readings`, `screen`, `check`, `suggest`, `stems` and a few more, each returning a `Result`. Morpheme search and the Words view are built on top of it in `packages/engine`.
 - D2: v0 has one backend, native: a bundled, pinned `pangloss` release (sha256 checked) running `pangloss serve` (`parse`, `check`, `suggest`, `screen`, `segment`, `stems` and more). The engine interface (D1) keeps a WASM backend possible later (`pg-wasm` in a Web Worker, loading PanGloss packs made by `pangloss pack`, never a `.fwdata`). That is future work.
 - D3: the VS Code extension is Node-hosted, because a web extension cannot read `ProgramData`. Views are React webviews in host-agnostic React packages.
-- D4: npm workspaces monorepo: `packages/engine` (interface and backends), `packages/ui` (host-agnostic React components), `packages/vscode` (extension), `apps/web` (a Vite harness for UI iteration and the Playwright smoke test). Bundling uses esbuild and Vite. Host-specific code stays out of `ui`.
+- D4: npm workspaces monorepo: `packages/engine` (interface and backends), `packages/ui` (host-agnostic React components), `packages/vscode` (extension). Bundling uses esbuild and Vite. Host-specific code stays out of `ui`.
 - D6: the demo never writes to the FieldWorks project. Writing back to FieldWorks is out of scope for v0; Motif owns that path.
 
 ## Development setup
@@ -108,9 +108,8 @@ Prerequisites: Node 24 (`.nvmrc`), npm 11, VS Code with the WSL extension.
 
 1. Keep the code in WSL (for example `/home/<you>/work/vern`), open it from Windows VS Code through the WSL extension, and run `npm ci` there. Never install the same checkout from Windows.
 2. `npm run build`, then press F5 ("Run Extension") to start an Extension Development Host. Commands: `Vern: Pick FieldWorks Project`, `Vern: Show Analysis`.
-3. For fast UI iteration, run `npm run dev -w @vern/web` (browser harness on http://localhost:5173).
-4. Before a push run `npm run check:quick`. CI runs `npm run check` (Biome, `tsc -b` and all unit tests), the build and the other suites; run `npm run test:vscode` (use `xvfb-run -a` on headless Linux) or `npm run test:e2e` (after `npx playwright install chromium`) for the file you are working on.
-5. Before a demo, install a release `.vsix` in plain Windows VS Code. Releases are built by `.github/workflows/release.yml` on a `v*` tag; run it by hand (Actions > release > Run workflow) for a dry run that uploads the vsix files as artifacts and creates no release. To package locally: `npm run build`, `node scripts/fetch-pangloss.mjs linux-x64`, then `npx vsce package --no-dependencies --target linux-x64` in `packages/vscode`.
+3. Before a push run `npm run check:quick`. CI runs `npm run check` (Biome, `tsc -b` and all unit tests), the build and the other suites; run `npm run test:vscode` (use `xvfb-run -a` on headless Linux) for the file you are working on.
+4. Before a demo, install a release `.vsix` in plain Windows VS Code. Releases are built by `.github/workflows/release.yml` on a `v*` tag; run it by hand (Actions > release > Run workflow) for a dry run that uploads the vsix files as artifacts and creates no release. To package locally: `npm run build`, `node scripts/fetch-pangloss.mjs linux-x64`, then `npx vsce package --no-dependencies --target linux-x64` in `packages/vscode`.
 
 FieldWorks projects live at `C:\ProgramData\SIL\FieldWorks\Projects\<name>\<name>.fwdata`. From WSL that is `/mnt/c/ProgramData/SIL/FieldWorks/Projects`. The `vern.projectsFolder` setting overrides the location.
 

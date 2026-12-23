@@ -6,7 +6,6 @@
     { "path": "packages/extract" },
     { "path": "packages/extract/test" },
     { "path": "packages/ui" },
-    { "path": "packages/vscode" },
-    { "path": "apps/web" }
+    { "path": "packages/vscode" }
   ]
 }

@@ -152,7 +152,7 @@ describe("check:quick's decision (#580)", () => {
     for (const t of listed) expect(existsSync(t), t).toBe(true);
     // How a test finds the repository. Spelled so that this file does not match by its own pattern.
     const reads = /import\.meta|__dirn[a]me|esbu[i]ld/;
-    const unlisted = ["apps", "packages", "scripts"]
+    const unlisted = ["packages", "scripts"]
       .flatMap((top) =>
         readdirSync(top, { recursive: true, encoding: "utf8" }).map((f) => `${top}/${f}`),
       )

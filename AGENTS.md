@@ -32,9 +32,9 @@ vern is a VS Code extension (TypeScript, React webviews) that shows the PanGloss
 - A new per-project memo goes in `clearAnswersOf` (`extension.ts`) and gets a test. A new per-document store, debounce or `isClosed` check in a feature means `open-documents.ts` should hide it.
 
 ## Commands
-- `npm run build`: tsc -b, esbuild extension, Vite webview and harness.
+- `npm run build`: tsc -b, esbuild extension, Vite webview.
 - `npm run check`: generated-file checks, biome ci, tsc -b, unit tests. CI runs it on every PR.
-- The gate before a push (#580): `stile run --class normal --name vern-quick -- npm run check:quick` ([docs/testing.md](docs/testing.md) says what it leaves out). The full check, the build, and the vscode, live and integration suites are CI's; run locally only the one file of those you are working on. READY means CI is 7/7 green on that head, or, after documents only, `check` green with the run that proves the other six ([docs/testing.md](docs/testing.md), "What a CI run runs"). After a failure rerun only the failed files. One stile call per chain of commands, and never the background class for tests.
+- The gate before a push (#580): `stile run --class normal --name vern-quick -- npm run check:quick` ([docs/testing.md](docs/testing.md) says what it leaves out). The full check, the build, and the vscode, live and integration suites are CI's; run locally only the one file of those you are working on. READY means CI is 6/6 green on that head, or, after documents only, `check` green with the run that proves the other five ([docs/testing.md](docs/testing.md), "What a CI run runs"). After a failure rerun only the failed files. One stile call per chain of commands, and never the background class for tests.
 - `npm run test:unit`: vitest. `npm run test:vscode`: extension host tests (xvfb only). `npm run test:integration`: real-sized suite, needs `node scripts/fetch-pangloss.mjs linux-x64` first.
 - A new worktree gets its `node_modules` from `.stile/on-worktree-new`: a reflink copy of a saved one, or `npm ci` where there is none (`VERN_WORKTREE_INSTALL=0` skips both; [docs/testing.md](docs/testing.md), "A worktree's node_modules").
 
