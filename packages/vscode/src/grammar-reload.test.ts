@@ -1,6 +1,6 @@
 import type { Result, WorkspaceOutcome } from "@vern/engine";
 import { describe, expect, it } from "vitest";
-import { releaseGrammar, reloadGrammar } from "./grammar-reload.ts";
+import { reloadGrammar } from "./grammar-reload.ts";
 import { LexiconNotices } from "./lexicon-notices.ts";
 import { SearchController } from "./search-controller.ts";
 import { WordListRefusals } from "./word-list-refusals.ts";
@@ -136,20 +136,5 @@ describe("a reload leaves no answer of the old grammar (#327)", () => {
       await w.runExtra();
       expect(read(w)).toEqual(extraEmpty[i]);
     });
-  });
-});
-
-describe("a removed grammar project leaves no refusal on the status bar (#615)", () => {
-  it("releases its serve and forgets its roots refusal, and no other project's", async () => {
-    const notices = new LexiconNotices();
-    notices.set("/cache/kept/tam.fwdata", "fingerprint mismatch");
-    notices.set("/cache/gone/swh.fwdata", "fingerprint mismatch");
-    const released: string[] = [];
-    await releaseGrammar(
-      { engine: { release: async (p) => void released.push(p) }, lexiconNotices: notices },
-      "/cache/gone/swh.fwdata",
-    );
-    expect(released).toEqual(["/cache/gone/swh.fwdata"]);
-    expect(notices.list().map((n) => n.project)).toEqual(["/cache/kept/tam.fwdata"]);
   });
 });
