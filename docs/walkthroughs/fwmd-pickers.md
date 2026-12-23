@@ -5,7 +5,8 @@ For someone writing interlinear text in FieldWorks Markdown's Rich Text Editor. 
 ## Before you start
 
 - You need FieldWorks Markdown **0.3.0 or later**. The Rich Text Editor of 0.2.0 can lose content.
-- Choose your project with **Vern: Pick FieldWorks Project**, and open your file in the Rich Text Editor. Until a project is chosen, the pick buttons do nothing.
+- Opening on the recorded sense, and reading the project of the example's language on a gloss pick, need the release **after 0.3.0**. With 0.3.0, the line you clicked decides the project.
+- Choose your project with **Vern: Pick FieldWorks Project**, and open your file in the Rich Text Editor. Until a project is chosen, the pick buttons do nothing or are not shown.
 - Say which languages your lines are in, on the line (`\mb-ta`, `\ge-en`) or once at the top of the file.
 
 ## 1. Open the list
@@ -18,12 +19,13 @@ Click a morpheme or its gloss in an example, then the small **▾** beside it (*
 
 - A list that opens at once, titled with the project it reads, for example **Pick a gloss from tam**. While the grammar is still loading it says so, and the list fills when it is ready.
 - The morpheme you clicked already typed in the box, without its joining `-` or `=`.
+- When the file already records a sense for that morpheme, the list opens on its row, if the row is among those shown. **Enter** keeps it.
 - Each entry with its form, gloss and word class. When the entry's headword differs from the form and the project records it as a citation form, it is shown in brackets. Type to look for another, by form or by gloss. PanGloss decides which entries match and in what order; a spelling close to yours is offered as **Did you mean ...?**.
 - At most 50 entries; the last line says how many there are when there are more.
 
 **If it does not work**
 
-- **No open project has the language "..."**: the line's language is not one of your project's. Correct the tag, or press **Enter** on that line to add the FieldWorks project that has the language ([add a second project](add-a-second-project.md)), then click **▾** again. The project you had stays.
+- **No open project has the language "..."**: the example's language (that of its `\mb` line, or else its `\tx` line), which says whose dictionary to read, is not one of your projects'. Correct the tag, or select the **+** button on that line (**Enter** does the same) to add the FieldWorks project that has the language ([add a second project](add-a-second-project.md)), then click **▾** again. The project you had stays.
 
 ![The message that no open project has the language, offering to add a project](img/fwmd-pickers-no-language.light.png)
 
@@ -31,7 +33,13 @@ Click a morpheme or its gloss in an example, then the small **▾** beside it (*
 
 - **No FieldWorks project is chosen**: the project was closed. Pick it again.
 - **The grammar could not be loaded** or **The dictionary could not be searched**: the line says why.
-- You waited more than two minutes before choosing: FieldWorks Markdown no longer takes the answer. Click **▾** again.
+- You changed the morpheme while the list was open, or, with FieldWorks Markdown 0.3.0, waited more than two minutes: the pick is not written. Click **▾** again.
+
+When a sense is already recorded, the list opens on it:
+
+![The list opened on the recorded sense, its second row](img/fwmd-pickers-recorded.light.png)
+
+![The same, dark](img/fwmd-pickers-recorded.dark.png)
 
 ## 2. Choose an entry
 
@@ -65,15 +73,15 @@ Press **Enter** or click the entry. **Esc** closes the list and changes nothing.
 
 Ana glosses examples from a project with 3,000 to 30,000 entries. She can reach any entry by form or gloss without opening FieldWorks, and the sense goes with it. The gaps:
 
-- **Pick morpheme** writes the form the list shows, which can differ from the form she wrote.
-- An entry with no citation form shows no headword, only the form the list gives it.
-- The gloss is not asked for in the line's analysis language ([#617](https://github.com/johnml1135/vern/issues/617)).
-- With two open projects that share an analysis language, **Pick gloss** reads the chosen project, even on a line of the other language. The title says which.
-- The sense already recorded is not highlighted ([#617](https://github.com/johnml1135/vern/issues/617)).
-- After two minutes FieldWorks Markdown drops the pick without saying so.
+- **Pick morpheme** writes the form the list shows, which can differ from the form she wrote ([#642](https://github.com/johnml1135/vern/issues/642)).
+- An entry with no citation form shows no headword, only the form the list gives it ([#642](https://github.com/johnml1135/vern/issues/642)).
+- A recorded sense that is not among the 50 rows shown is not highlighted ([#643](https://github.com/johnml1135/vern/issues/643)).
+- The gloss is not asked for in the line's analysis language ([#641](https://github.com/johnml1135/vern/issues/641)).
+- With two open projects that share the example's vernacular language, the chosen one is read. The title says which.
+- With FieldWorks Markdown 0.3.0, a pick made after two minutes is dropped without saying so.
 - There is no picker for a link to a dictionary entry.
 - From the message about a language she can pick another project, which replaces the chosen one; keeping both still takes the `vern.grammarProjects` setting ([#607](https://github.com/johnml1135/vern/issues/607)).
 
 ### Writer
 
-Mwajuma does not write glosses, so these lists are rarely in her way, and nothing changes in her text unless she picks. Gaps for her: before a project is chosen the **▾** button does nothing and says nothing, and picking a project from the message about a language makes it the chosen project, which a Writer may not expect ([#607](https://github.com/johnml1135/vern/issues/607)).
+Mwajuma does not write glosses, so these lists are rarely in her way, and nothing changes in her text unless she picks. If she clicks **▾** on an example in a language she has no open project for, the **+** button adds one and keeps hers. Gaps for her: before a project is chosen the **▾** button does nothing and says nothing, and picking a project from the message about a language makes it the chosen project, which a Writer may not expect ([#607](https://github.com/johnml1135/vern/issues/607)).

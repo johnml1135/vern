@@ -417,7 +417,34 @@ suite("vern follows FieldWorks Markdown's Rich Text Editor", () => {
       assert.strictEqual(tier("mb")?.join(""), "சென்-ற்-ஆன்");
       assert.strictEqual(tier("ge")?.join(""), `${gloss}-PST-3SM`);
       assert.deepStrictEqual(tier("sn"), [sense, "*", "*"]);
-      // #604: a line in a language no open project has. The row that says so opens Pick FieldWorks Project.
+      // #617: the sense `\sn` records is the row the list opens on, also when it is not the first.
+      const focused = () => window.labels("window", ".quick-input-widget .monaco-list-row.focused");
+      await openPicker(".fwmd-flex-ge");
+      await until(
+        async () => (await rows()).length > 1 && (await focused())[0]?.startsWith("சென்go"),
+        "the rows, on the recorded sense",
+        30_000,
+      );
+      await vscode.commands.executeCommand("workbench.action.quickOpenSelectNext");
+      const second = await until(async () => {
+        const row = (await focused())[0];
+        return row?.startsWith("சென்go") ? undefined : row;
+      }, "the second row");
+      await vscode.commands.executeCommand("workbench.action.acceptSelectedQuickOpenItem");
+      await until(() => {
+        const sn = tier("sn")?.[0];
+        return sn !== sense && sn !== "*";
+      }, "the second row's sense in \\sn");
+      await openPicker(".fwmd-flex-ge");
+      await until(
+        async () => (await focused())[0] === second,
+        "the list to open on the recorded sense, its second row",
+        30_000,
+      );
+      await takeScreenshot("fwmd-pickers-recorded", { theme: "both", settleMs: 1000 });
+      await vscode.commands.executeCommand("workbench.action.closeQuickOpen");
+      // #604: a line in a language no open project has. The row that says so has a button that opens Pick
+      // FieldWorks Project. A gloss pick on it names the example's language, not the gloss's `en` (#617).
       const edit = new vscode.WorkspaceEdit();
       const at = glossed.getText().indexOf("\\mb-ta");
       edit.replace(
@@ -427,9 +454,10 @@ suite("vern follows FieldWorks Markdown's Rich Text Editor", () => {
       );
       assert.ok(await vscode.workspace.applyEdit(edit));
       await sleep(2000);
-      await openPicker(".fwmd-flex-mb");
+      await openPicker(".fwmd-flex-ge");
       await until(
-        async () => (await rows()).some((r) => r.startsWith("No open project has the language")),
+        async () =>
+          (await rows()).some((r) => r.startsWith('No open project has the language "sw"')),
         "the row that offers a project",
       );
       await takeScreenshot("fwmd-pickers-no-language", { theme: "both", settleMs: 1000 });
@@ -438,7 +466,13 @@ suite("vern follows FieldWorks Markdown's Rich Text Editor", () => {
       writeFileSync(join(folder, "other-language.fwdata"), "");
       await setSetting("projectsFolder", folder);
       try {
-        await vscode.commands.executeCommand("workbench.action.acceptSelectedQuickOpenItem");
+        await window.click(
+          await window.find(
+            "window",
+            ".quick-input-widget .quick-input-list-entry-action-bar .action-label",
+            "",
+          ),
+        );
         await until(
           async () => (await rows()).some((r) => r.includes("other-language")),
           "the list of projects",
