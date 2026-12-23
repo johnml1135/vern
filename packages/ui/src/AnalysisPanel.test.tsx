@@ -212,6 +212,22 @@ describe("AnalysisPanel entry card on click", () => {
     expect(chosen?.textContent).toContain("AV");
   });
 
+  it("looks a morpheme picked on the second analysis up in that analysis (#633)", async () => {
+    const word = structuredClone(membacanya);
+    const second = word.analyses[1]?.morphs[0];
+    if (!second) throw new Error("sample has two analyses");
+    // The samples' two analyses name the same first entry, so the second gets another of its own.
+    second.entryId = "second-analysis-entry";
+    const load = vi.fn(none);
+    show(withWord(word), load);
+    fireEvent.click(screen.getAllByRole("tab")[1] as HTMLElement);
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: /meⁿ/ }));
+    });
+    expect(load).toHaveBeenCalledExactlyOnceWith("second-analysis-entry");
+    expect(screen.getByText("This entry is not in the project.")).toBeTruthy();
+  });
+
   it("copies the silfw link built from the picked morph's entryId on the wire", async () => {
     const onCopyLink = vi.fn();
     // The loaded entry carries another id: only the wire's entryId may feed the link.
