@@ -83,7 +83,7 @@ Vern does only the bookkeeping of its own delta: taking out a value this file ad
 
 ## 4. Edit the file by hand, or share it
 
-The file is plain text and meant to be shared with the team (commit it with your project). A change on disk (your editor, a `git pull`, deleting the file) is sent to PanGloss at once, with no reload. Use the last row, **Open .pangloss/text-policy.ta.toml**, to open it.
+The file is plain text and meant to be shared with the team (commit it with your project). A change on disk (your editor, a `git pull`, deleting the file) is sent to PanGloss at once, with no reload. That includes a first pull that brings the `.pangloss` folder itself, and removing the folder. Use the last row, **Open .pangloss/text-policy.ta.toml**, to open it.
 
 If PanGloss does not take what is on disk after a hand edit, a pull or an undo, Vern says so once, naming the file and giving PanGloss's own reason. For example, after saving `emails = "yes"`, where only `true` or `false` will do:
 
@@ -131,7 +131,7 @@ Writes a few hundred lines of Tamil, with the odd web link or `@name` pasted in.
 
 ### Translator
 
-A USFM book with references, footnote codes and names in capitals. Turns **ALL-CAPS words** on once and commits `.pangloss/text-policy.<language>.toml` so the whole team gets it. A pull that brings a file PanGloss refuses is now said in a warning. Works. The language-pack baseline row says when a pack, not Vern, decided a value.
+A USFM book with references, footnote codes and names in capitals. Turns **ALL-CAPS words** on once and commits `.pangloss/text-policy.<language>.toml` so the whole team gets it. A pull that brings a file PanGloss refuses is said in a warning, and a first pull that brings the `.pangloss` folder is taken without a reload. Works. The language-pack baseline row says when a pack, not Vern, decided a value.
 
 ### Linguist
 

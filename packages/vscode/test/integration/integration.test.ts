@@ -2850,6 +2850,47 @@ suite("vern integration on the tam sample", () => {
     }
   });
 
+  test("a .pangloss folder that arrives with its text policy file is taken, and given up when the folder goes (#682)", async () => {
+    const folder = join(m.workspace, ".pangloss");
+    const doc = await vscode.workspace.openTextDocument(file(m.story.file));
+    await vscode.window.showTextDocument(doc);
+    await until(() => api.spellStatusText() === "$(check) Spell: on", "Spell: on", 120_000);
+    // Beside the workspace, so that a rename moves the folder in whole, as one event.
+    const aside = mkdtempSync(join(dirname(m.workspace), "policy-aside-"));
+    const arriving = join(aside, "arriving");
+    const taken = () =>
+      api.outputTrace().filter((l) => l.includes("now holds the workspace text policy"));
+    try {
+      if (existsSync(folder)) renameSync(folder, join(aside, "before"));
+      mkdirSync(arriving);
+      writeFileSync(
+        join(arriving, "text-policy.ta.toml"),
+        'format = "pangloss-text-policy/v1"\nlanguage = "ta"\n\n[non_word_rules]\nemails = true\n',
+      );
+      await sleep(2000);
+      const before = taken();
+      renameSync(arriving, folder);
+      await until(
+        () => taken().some((l) => !before.includes(l)),
+        "PanGloss to take the file that came with its folder",
+        30_000,
+      );
+      const clearsBefore = policyClears();
+      renameSync(folder, arriving);
+      await until(
+        () => policyClears().some((l) => !clearsBefore.includes(l)),
+        "PanGloss to give the policy up with the folder",
+        30_000,
+      );
+    } finally {
+      rmSync(folder, { recursive: true, force: true });
+      if (existsSync(join(aside, "before"))) renameSync(join(aside, "before"), folder);
+      else mkdirSync(folder, { recursive: true });
+      rmSync(aside, { recursive: true, force: true });
+      await vscode.commands.executeCommand("workbench.action.closeAllEditors");
+    }
+  });
+
   test("a number has no squiggle and is not an unknown word, until no_letter = false in the text policy (#524, PanGloss#1528)", async () => {
     const policyFile = join(m.workspace, ".pangloss", "text-policy.ta.toml");
     const note = join(m.workspace, "numbers-524.md");

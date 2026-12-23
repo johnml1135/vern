@@ -179,13 +179,18 @@ export function register(context: vscode.ExtensionContext, deps: TextPolicyDeps)
     hear(await syncAll(hear));
   }
 
-  const changed = (uri: vscode.Uri): void => {
+  const sendIfIn = (parent: string): void => {
     const root = deps.workspaceFolder();
     // A folder other than the first is not what PanGloss holds.
-    if (!root || samePath(dirname(dirname(uri.fsPath))) !== samePath(root)) return;
+    if (!root || samePath(parent) !== samePath(root)) return;
     void send();
   };
+  const changed = (uri: vscode.Uri): void => sendIfIn(dirname(dirname(uri.fsPath)));
   const watcher = vscode.workspace.createFileSystemWatcher("**/.pangloss/text-policy.*.toml");
+  // The folder itself too: VS Code can report nothing for a file that arrives with a new folder (a first pull), and
+  // reports only the folder when the folder goes (#682). PanGloss answers `changed: false` for what it holds.
+  const folder = vscode.workspace.createFileSystemWatcher("**/.pangloss");
+  const moved = (uri: vscode.Uri): void => sendIfIn(dirname(uri.fsPath));
 
   async function get(engine: PanGlossEngine): Promise<TextPolicyOutcome | undefined> {
     const r = await engine.textPolicy?.({});
@@ -664,5 +669,8 @@ export function register(context: vscode.ExtensionContext, deps: TextPolicyDeps)
     watcher.onDidChange(changed),
     watcher.onDidCreate(changed),
     watcher.onDidDelete(changed),
+    folder,
+    folder.onDidCreate(moved),
+    folder.onDidDelete(moved),
   );
 }

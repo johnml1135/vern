@@ -29,6 +29,8 @@ type Item = {
 const h = vi.hoisted(() => ({
   command: undefined as (() => Promise<void>) | undefined,
   handlers: {} as Record<string, (uri: { fsPath: string }) => void>,
+  /** The watcher of the `.pangloss` folder itself. */
+  folder: {} as Record<string, (uri: { fsPath: string }) => void>,
   picks: [] as unknown[],
   warnings: [] as string[],
   infos: [] as string[],
@@ -61,21 +63,19 @@ vi.mock("vscode", () => {
       },
     },
     workspace: {
-      createFileSystemWatcher: () => ({
-        dispose() {},
-        onDidChange: (fn: (u: { fsPath: string }) => void) => {
-          h.handlers.change = fn;
+      createFileSystemWatcher: (glob: string) => {
+        const to = glob.endsWith("/.pangloss") ? h.folder : h.handlers;
+        const on = (event: string) => (fn: (u: { fsPath: string }) => void) => {
+          to[event] = fn;
           return { dispose() {} };
-        },
-        onDidCreate: (fn: (u: { fsPath: string }) => void) => {
-          h.handlers.create = fn;
-          return { dispose() {} };
-        },
-        onDidDelete: (fn: (u: { fsPath: string }) => void) => {
-          h.handlers.delete = fn;
-          return { dispose() {} };
-        },
-      }),
+        };
+        return {
+          dispose() {},
+          onDidChange: on("change"),
+          onDidCreate: on("create"),
+          onDidDelete: on("delete"),
+        };
+      },
       fs: {
         stat: async () => {
           if (!h.statOk) throw new Error("ENOENT");
@@ -148,6 +148,7 @@ beforeEach(() => {
   dirs.push(root);
   h.command = undefined;
   h.handlers = {};
+  h.folder = {};
   h.picks = [];
   h.warnings = [];
   h.infos = [];
@@ -308,6 +309,18 @@ describe("Text Policy feature", () => {
     expect(sent).toHaveLength(1);
     h.handlers.delete?.({ fsPath: join(root, ".pangloss", "text-policy.swh.toml") });
     await until(() => sent.length > 1);
+    expect(sent).toHaveLength(2);
+  });
+
+  it("sends the files when the first folder's .pangloss folder comes or goes (#682)", async () => {
+    const { sent } = await setup();
+    h.folder.create?.({ fsPath: join(root, ".pangloss") });
+    await until(() => sent.length === 1, 2_000);
+    h.folder.delete?.({ fsPath: join(root, ".pangloss") });
+    await until(() => sent.length === 2, 2_000);
+    // A `.pangloss` deeper down is not what PanGloss holds.
+    h.folder.create?.({ fsPath: join(root, "other", ".pangloss") });
+    await settle();
     expect(sent).toHaveLength(2);
   });
 
