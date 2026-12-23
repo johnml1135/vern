@@ -225,6 +225,8 @@ const memLists = vi.hoisted(() => ({
   invalidated: [] as (string | undefined)[],
   /** A thrown message for the next write (a file PanGloss would refuse). */
   refuseWrite: undefined as string | undefined,
+  /** A thrown message for the next write (a disk that will not take it). */
+  failWrite: undefined as string | undefined,
 }));
 
 // What `pangloss import-fieldworks-words` merged into the lists, without a binary.
@@ -308,6 +310,11 @@ vi.mock("../spell-ignore.ts", () => ({
         memLists.refuseWrite = undefined;
         const { WordListsError } = await import("@vern/engine");
         throw new WordListsError(message);
+      }
+      if (memLists.failWrite) {
+        const message = memLists.failWrite;
+        memLists.failWrite = undefined;
+        throw new Error(message);
       }
       memLists.writes.push({ root, lang, kind, words: [...words] });
       const l = memLists.lists.get(lang ?? "") ?? { accepted: new Set(), ignored: new Set() };
@@ -1655,6 +1662,17 @@ describe("features/spellcheck severity, ignore, hold-back, degradation, and fix-
       expect(t.wordLists).toEqual([]);
       expect(h.state.warnings.at(-1)?.message).toContain("word-lists.en.toml");
       expect(h.state.warnings.at(-1)?.message).toContain('"format" is missing');
+      expect(h.state.warnings.at(-1)?.message).toContain('"bad"');
+    });
+
+    it("names the word it could not write, whatever stopped the write (#696)", async () => {
+      await setup();
+      h.state.root = "/ws";
+      memLists.failWrite = "EACCES: permission denied";
+      await cmd("vern.spell.addWord")(mkDoc("a.txt", 1, "bad").uri, "en", "bad");
+      expect(h.state.warnings.at(-1)?.message).toBe(
+        'Vern: could not add "bad" to .pangloss/word-lists.en.toml: EACCES: permission denied',
+      );
     });
 
     it("keeps the ignored list of a project-less span at the default file and sends it nowhere", async () => {

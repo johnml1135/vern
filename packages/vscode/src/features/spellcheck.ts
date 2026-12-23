@@ -1178,11 +1178,12 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
     try {
       await store.addAll(root, tag, kind, words);
     } catch (e) {
-      deps.log(`Vern spell: could not write the word list: ${(e as Error).message}`);
-      if (e instanceof WordListsError)
-        void vscode.window.showWarningMessage(
-          `Vern: ${e.message}. Fix .pangloss/word-lists.${tag ?? "default"}.toml, then try again.`,
-        );
+      const message = (e as Error).message;
+      deps.log(`Vern spell: could not write the word list: ${message}`);
+      const fix = e instanceof WordListsError ? ". Fix that file, then try again." : "";
+      void vscode.window.showWarningMessage(
+        `Vern: could not add ${words.map((w) => `"${w}"`).join(", ")} to .pangloss/word-lists.${tag ?? "default"}.toml: ${message}${fix}`,
+      );
       return false;
     }
     if ((await pushLists(root, tag, true, words)) === "refused") return false;

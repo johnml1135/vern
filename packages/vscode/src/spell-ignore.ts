@@ -67,6 +67,22 @@ export const listedWords = (lists: WordLists): Set<string> =>
  */
 export class WordListStore {
   readonly #lists = new Map<string, WordLists>();
+  /** The last write of each file: the next one starts its read when that is done. */
+  readonly #turns = new Map<string, Promise<unknown>>();
+
+  /**
+   * One read-change-write of a file at a time, or two adds started together read the same text and one word is lost
+   * (#696). This window only: another VS Code window on the same folder is not waited for.
+   */
+  #inTurn<T>(path: string, write: () => Promise<T>): Promise<T> {
+    const key = samePath(path);
+    const next = (this.#turns.get(key) ?? Promise.resolve()).then(write);
+    this.#turns.set(
+      key,
+      next.catch(() => {}),
+    );
+    return next;
+  }
 
   /** The lists of `lang` in `root`: empty when there is no file. Throws `WordListsError` for a file PanGloss would refuse. */
   async load(root: string, lang: string | undefined): Promise<WordLists> {
@@ -117,6 +133,15 @@ export class WordListStore {
     kind: WordListKind,
     words: readonly string[],
   ): Promise<{ path: string; added: number; text: string | undefined }> {
+    return this.#inTurn(wordListPath(root, lang), () => this.#addAll(root, lang, kind, words));
+  }
+
+  async #addAll(
+    root: string,
+    lang: string | undefined,
+    kind: WordListKind,
+    words: readonly string[],
+  ): Promise<{ path: string; added: number; text: string | undefined }> {
     const path = wordListPath(root, lang);
     const lists = await this.#fresh(root, lang);
     const here = new Set(lists[kind]);
@@ -151,6 +176,10 @@ export class WordListStore {
     words: string[];
     text: string | undefined;
   }> {
+    return this.#inTurn(wordListPath(root, lang), () => this.#merge(root, lang, words));
+  }
+
+  async #merge(root: string, lang: string | undefined, words: readonly string[]) {
     const path = wordListPath(root, lang);
     const lists = await this.#fresh(root, lang);
     const ignored = new Set(lists.ignored);

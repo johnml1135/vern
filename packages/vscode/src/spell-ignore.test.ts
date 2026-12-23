@@ -67,6 +67,20 @@ describe("word list files", () => {
 });
 
 describe("WordListStore", () => {
+  it("keeps both words of two adds, or an add and an import, started together (#696)", async () => {
+    const root = tmp();
+    put(root, "sw", toml("sw", ["seed"], []));
+    const store = new WordListStore();
+    await Promise.all([
+      store.add(root, "sw", "accepted", "one"),
+      store.add(root, "sw", "ignored", "two"),
+      store.mergeAccepted(root, "sw", ["three"]),
+    ]);
+    expect(readFileSync(wordListsFilePath(root, "sw"), "utf8")).toBe(
+      toml("sw", ["one", "seed", "three"], ["two"]),
+    );
+  });
+
   it("adds to the file as it is now, not as it was read before a pull changed it (#689)", async () => {
     const root = tmp();
     const store = new WordListStore();
