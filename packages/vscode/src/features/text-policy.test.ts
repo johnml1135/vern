@@ -37,6 +37,10 @@ const h = vi.hoisted(() => ({
   languageAnswer: undefined as string | undefined,
   languageAsked: [] as unknown[],
   engineAsked: 0,
+  /** A grammar has come up (a start, or a restart). */
+  ready: (() => {}) as () => void,
+  /** No grammar is up: `loadedEngines` is empty. */
+  noneUp: false,
 }));
 
 vi.mock("vscode", () => {
@@ -152,6 +156,7 @@ beforeEach(() => {
   h.languageAnswer = undefined;
   h.languageAsked = [];
   h.engineAsked = 0;
+  h.noneUp = false;
 });
 afterEach(() => {
   for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true });
@@ -226,13 +231,21 @@ async function setup(
     workspaceFolder: () => ("folder" in over ? over.folder : root),
     defaultVernacular: () => ("tag" in over ? over.tag : "swh"),
     vernaculars: () => over.vernaculars ?? ["swh"],
+    engineReady: (fn: () => void) => {
+      h.ready = fn;
+      return { dispose() {} };
+    },
     loadedEngines: () => [
-      {
-        project: "/p",
-        engine,
-        vernacular: over.vernaculars ?? ["swh"],
-        defaultTag: "swh" as string | undefined,
-      },
+      ...(h.noneUp
+        ? []
+        : [
+            {
+              project: "/p",
+              engine,
+              vernacular: over.vernaculars ?? ["swh"],
+              defaultTag: "swh" as string | undefined,
+            },
+          ]),
       ...(slow
         ? [
             {
@@ -1028,6 +1041,33 @@ describe("Text Policy feature", () => {
     mkdirSync(join(root, ".pangloss"), { recursive: true });
     writeFileSync(file(tag), text);
   };
+
+  it("warns for a file already wrong when a grammar starts, once over its restarts (#674)", async () => {
+    await setup({ refuse: true });
+    onDisk("swh", broken);
+    h.ready();
+    await until(() => h.warnings.length > 0, 2_000);
+    h.ready();
+    await settle();
+    // PanGloss stopped, and a change seen meanwhile: the same text is still not news when it is back.
+    h.noneUp = true;
+    h.handlers.change?.({ fsPath: file("swh") });
+    await settle();
+    h.noneUp = false;
+    h.ready();
+    await settle();
+    expect(h.warnings).toEqual([
+      "Vern: PanGloss did not take .pangloss/text-policy.swh.toml: segmentation.joiners: duplicate entry at 6:1",
+    ]);
+    expect(readFileSync(file("swh"), "utf8")).toBe(broken);
+  });
+
+  it("sends nothing when a grammar starts in a folder with no text policy file (#674)", async () => {
+    const { engine } = await setup();
+    h.ready();
+    await settle();
+    expect(engine.textPolicyCalls).toEqual([]);
+  });
 
   it("keeps the picker's change to another language's file that PanGloss holds no session for (#673)", async () => {
     await setup({ vernaculars: ["swh", "ngq"], held: ["swh"] });

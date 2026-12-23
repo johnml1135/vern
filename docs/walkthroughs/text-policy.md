@@ -93,7 +93,7 @@ If PanGloss does not take what is on disk after a hand edit, a pull or an undo, 
 
 The warning shows one line at first. Open the bell at the right end of the status bar to read all of it: PanGloss's reason names the key (`"non_word_rules.emails" must be a boolean`) and where it is in the file.
 
-Vern leaves the file as you wrote it. Correct what the message names and save. The same text is not reported again until it has been out of the file. Nothing is shown when PanGloss could not be asked (it has stopped or is restarting), or for a file that is already wrong when the grammar starts; the Vern output has those.
+Vern leaves the file as you wrote it. Correct what the message names and save. The same text is not reported again until it has been out of the file. A file that is already wrong when the grammar starts (you reload the window, or a pull was made while VS Code was closed) is reported the same way once the grammar is up, and a restart of PanGloss does not report the same text again. Nothing is shown when PanGloss could not be asked (it has stopped or is restarting); the Vern output has that.
 
 - A file whose `language` is not the project's language is refused by PanGloss; the others are still used. In the default language's file Vern warns about it. A file for another of the project's vernacular languages is waiting for a session of its own, so an edit to it on disk is only noted in the Vern output. If every file is refused, or you delete the last good one, Vern clears the policy PanGloss held, so a deleted file never stays in force.
 - Only the first folder of the workspace is read, and never a file named for no language (`default`).
@@ -127,7 +127,7 @@ The numbers pictures come from the integration test "a number has no squiggle an
 
 ### Writer
 
-Writes a few hundred lines of Tamil, with the odd web link or `@name` pasted in. Opens the list, switches **Web addresses** and **@mentions** on, and the underlines on them go away. Years and verse numbers are never underlined. With two vernacular languages, picks the language first and edits its file without leaving the list; the change stays in that file and nothing says it was turned down. Works. Gap: for the language that is not the project's default, the list shows the file, not what PanGloss will use (PanGloss answers per language only in a later version, vern#536), so a switch the file does not set has no value shown. A hand edit that PanGloss refuses is now said in a warning; one already in the file when Vern starts is only in the Vern output ([#674](https://github.com/johnml1135/vern/issues/674)).
+Writes a few hundred lines of Tamil, with the odd web link or `@name` pasted in. Opens the list, switches **Web addresses** and **@mentions** on, and the underlines on them go away. Years and verse numbers are never underlined. With two vernacular languages, picks the language first and edits its file without leaving the list; the change stays in that file and nothing says it was turned down. Works. Gap: for the language that is not the project's default, the list shows the file, not what PanGloss will use (PanGloss answers per language only in a later version, vern#536), so a switch the file does not set has no value shown. A hand edit that PanGloss refuses is said in a warning, and so is one already in the file when the grammar starts.
 
 ### Translator
 

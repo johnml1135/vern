@@ -59,6 +59,8 @@ export interface TextPolicyDeps {
   loadedEngines(): readonly PolicyEngineRef[];
   /** The open project's engine, started if it is not up; a failure is shown by the host. */
   engine(): Promise<PanGlossEngine | undefined>;
+  /** Fires when a grammar comes up, after a start or a restart. */
+  engineReady: vscode.Event<void>;
   /** The `set` requests for the folder's files for these tags, read fresh from disk (the same read a serve gets at start). */
   requestsFor(vernacular: readonly string[], defaultTag: string | undefined): TextPolicyRequest[];
   log(line: string): void;
@@ -68,7 +70,8 @@ export interface TextPolicyDeps {
  * **Vern: Text Policy** (vern#523): shows the text policy PanGloss holds (`textPolicy`), where each switch comes from, and
  * turns the `[non_word_rules]` switches on or off by writing only that key to `.pangloss/text-policy.<language>.toml`.
  * The folder's files are watched: a change on disk (this picker, a hand edit, a pull) is sent to every engine that is up,
- * and the new `inputsStamp` rechecks what was checked. A serve that starts later reads the files itself.
+ * and the new `inputsStamp` rechecks what was checked. A serve that starts later reads the files itself; they are sent to
+ * it again once it is up, because what it refused while loading is only in the log.
  */
 export function register(context: vscode.ExtensionContext, deps: TextPolicyDeps): void {
   const syncAll = createPolicySync({
@@ -99,10 +102,11 @@ export function register(context: vscode.ExtensionContext, deps: TextPolicyDeps)
    */
   const undone = new Set<string>();
   /**
-   * Refused documents already warned about, so that one refusal gives one warning however many file events and
-   * grammars report it. A text no file holds any more is forgotten: put back, it is news again.
+   * Refused documents already warned about, with the tag of their file, so that one refusal gives one warning however
+   * many file events, grammars and restarts report it. A text no file holds any more is forgotten: put back, it is news
+   * again.
    */
-  const told = new Set<string>();
+  const told = new Map<string, string | undefined>();
   /** One write at a time: a second one waits, so neither reads the file the other is changing. */
   let queue: Promise<void> = Promise.resolve();
 
@@ -134,7 +138,15 @@ export function register(context: vscode.ExtensionContext, deps: TextPolicyDeps)
       for (const tag of new Set([...e.vernacular, ...(e.defaultTag ? [e.defaultTag] : [])]))
         for (const r of deps.requestsFor([tag], tag))
           inForce.set((r as { document?: string }).document, tag);
-    for (const document of told) if (!inForce.has(document)) told.delete(document);
+    // Read by the file's own tag, not from the grammars that are up: with PanGloss stopped, the file still holds it.
+    for (const [document, tag] of told) {
+      const held = tag
+        ? deps
+            .requestsFor([tag], tag)
+            .some((r) => (r as { document?: string }).document === document)
+        : inForce.has(document);
+      if (!held) told.delete(document);
+    }
     const others = new Map<string | undefined, string>();
     for (const { document, message } of refused) {
       if (document !== undefined) {
@@ -144,7 +156,8 @@ export function register(context: vscode.ExtensionContext, deps: TextPolicyDeps)
       const file = tag ? `.pangloss/text-policy.${tag}.toml` : "a text policy file";
       others.set(document, `${file}: ${message}`);
     }
-    for (const document of others.keys()) if (document !== undefined) told.add(document);
+    for (const document of others.keys())
+      if (document !== undefined) told.set(document, inForce.get(document));
     if (others.size > 0)
       void vscode.window.showWarningMessage(
         `Vern: PanGloss did not take ${[...others.values()].join(" ")}`,
@@ -636,7 +649,16 @@ export function register(context: vscode.ExtensionContext, deps: TextPolicyDeps)
     });
   }
 
+  /** A file already wrong when a grammar starts is refused during the load, so it is asked about again (#674). */
+  const started = (): void => {
+    const some = deps
+      .loadedEngines()
+      .some((e) => deps.requestsFor(e.vernacular, e.defaultTag).length > 0);
+    if (some) void send();
+  };
+
   context.subscriptions.push(
+    deps.engineReady(started),
     vscode.commands.registerCommand(TEXT_POLICY_COMMAND, edit),
     watcher,
     watcher.onDidChange(changed),

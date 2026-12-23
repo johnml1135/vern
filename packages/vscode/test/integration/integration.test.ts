@@ -2779,6 +2779,77 @@ suite("vern integration on the tam sample", () => {
     }
   });
 
+  /** Collects Vern's warnings, which are still shown; `restore` puts the window back. */
+  const hearWarnings = () => {
+    const window = vscode.window as unknown as {
+      showWarningMessage(message: string): Thenable<unknown>;
+    };
+    const original = window.showWarningMessage;
+    const warnings: string[] = [];
+    window.showWarningMessage = (message) => {
+      warnings.push(message);
+      return original.call(vscode.window, message);
+    };
+    return {
+      warnings,
+      restore: () => {
+        window.showWarningMessage = original;
+      },
+    };
+  };
+
+  test("a text policy file already wrong when the grammar starts is warned about, and a restart does not repeat it (#674)", async () => {
+    const policyFile = join(m.workspace, ".pangloss", "text-policy.ta.toml");
+    const atLoad = () =>
+      api.outputTrace().filter((l) => l.includes("text policy not sent after start"));
+    /** Closing the project stops its serve; picking it again and opening a text starts one. */
+    const close = async () => {
+      await vscode.commands.executeCommand("workbench.action.closeAllEditors");
+      await vscode.commands.executeCommand("vern.closeProject");
+    };
+    const start = async () => {
+      const before = atLoad();
+      await vscode.commands.executeCommand("vern.pickProject", { path: m.project });
+      const doc = await vscode.workspace.openTextDocument(file(m.story.file));
+      await vscode.window.showTextDocument(doc);
+      await until(
+        () => atLoad().some((l) => !before.includes(l)),
+        "PanGloss to refuse the file while the grammar loads",
+        120_000,
+      );
+    };
+    rmSync(policyFile, { force: true });
+    // No serve is up when the file is written, so the watcher has nobody to send it to.
+    await close();
+    await sleep(2000);
+    const heard = hearWarnings();
+    try {
+      writeFileSync(
+        policyFile,
+        'format = "pangloss-text-policy/v1"\nlanguage = "ta"\n\n[non_word_rules]\nurls = "yes"\n',
+      );
+      await sleep(2000);
+      assert.deepStrictEqual(heard.warnings, [], "nothing to say while no grammar is up");
+      await start();
+      await until(() => heard.warnings.length > 0, "the warning", 30_000);
+      await close();
+      await start();
+      await sleep(2000);
+      assert.strictEqual(heard.warnings.length, 1, heard.warnings.join(" | "));
+      assert.match(
+        heard.warnings[0] ?? "",
+        /^Vern: PanGloss did not take \.pangloss\/text-policy\.ta\.toml: /,
+      );
+    } finally {
+      heard.restore();
+      rmSync(policyFile, { force: true });
+      // A failure between a close and a pick must not leave the later tests without a project.
+      await vscode.commands.executeCommand("vern.pickProject", { path: m.project });
+      await vscode.commands.executeCommand("notifications.clearAll");
+      await vscode.commands.executeCommand("workbench.action.closeAllEditors");
+    }
+  });
+
   test("a number has no squiggle and is not an unknown word, until no_letter = false in the text policy (#524, PanGloss#1528)", async () => {
     const policyFile = join(m.workspace, ".pangloss", "text-policy.ta.toml");
     const note = join(m.workspace, "numbers-524.md");

@@ -991,6 +991,7 @@ export function activate(context: vscode.ExtensionContext): VernApi {
         .startedEngines(catalogOf(openGrammar(), extraProjects))
         .map((e) => ({ ...e, defaultTag: defaultTagOf(e.project) })),
     engine: () => ensureEngine(),
+    engineReady: engineReady.event,
     requestsFor: (tags, defaultTag) => textPolicyFor(tags, defaultTag),
     log: (line) => output.appendLine(line),
   });
