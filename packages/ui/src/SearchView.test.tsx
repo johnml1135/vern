@@ -1050,7 +1050,9 @@ describe("SearchView when a project is added or removed (#650)", () => {
   it("says why the results went when a searched project is removed", () => {
     const p = view({ status: "idle", query: "AV", removed: ["second"] });
     expect(
-      screen.getByText("second was removed, so the results that counted it were cleared."),
+      screen.getByText(
+        "second was removed. It was open for that search, so the results were cleared.",
+      ),
     ).toBeTruthy();
     expect(screen.queryByText("Type a query to search the workspace.")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Search again" }));

@@ -59,7 +59,7 @@ Run **Vern: Remove a FieldWorks Project** and pick it. The command is offered on
 
 **What you should see**
 
-- That language has no grammar again, and its marks go. The Root finder no longer offers it; if it was showing that project, its candidate roots go and a note says so. Search clears results that counted the project and says why, with **Search again**. It clears them all, not only that project's hits, because its totals cannot be split by project ([#651](https://github.com/johnml1135/vern/issues/651)). The project's files are not changed.
+- That language has no grammar again, and its marks go. The Root finder no longer offers it; if it was showing that project, its candidate roots go and a note says so. If the project was open for your last search, Search clears its results and says why, with **Search again**. It clears them all, not only that project's hits, because its totals cannot be split by project ([#651](https://github.com/johnml1135/vern/issues/651)). The project's files are not changed.
 
 ## In the dark theme
 

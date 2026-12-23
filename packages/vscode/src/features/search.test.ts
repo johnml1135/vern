@@ -75,7 +75,12 @@ const tam = { sourcePath: "/fw/tam/tam.fwdata", cachedPath: "/cache/tam-1/tam.fw
 const swh = { sourcePath: "/fw/swh/swh.fwdata", cachedPath: "/cache/swh-1/swh.fwdata" };
 
 function setup(
-  opts: { restored?: Promise<unknown>; before?: boolean; routing?: () => Promise<undefined> } = {},
+  opts: {
+    restored?: Promise<unknown>;
+    before?: boolean;
+    routing?: () => Promise<undefined>;
+    ensureSearch?: () => Promise<void>;
+  } = {},
 ) {
   h.runs.length = 0;
   const open: { project: typeof tam | undefined } = { project: opts.before ? undefined : tam };
@@ -96,7 +101,10 @@ function setup(
     } as never,
     {
       editors: {} as never,
-      ensureSearch: async () => ({ ok: true, value: { engine: {} } as never }),
+      ensureSearch: async () => {
+        await opts.ensureSearch?.();
+        return { ok: true, value: { engine: {} } as never };
+      },
       routing: opts.routing ?? (async () => undefined),
       openProjects: () => [...(open.project ? [open.project.sourcePath] : []), ...extras.now],
       restored: opts.restored ?? Promise.resolve(),
@@ -142,7 +150,9 @@ function setup(
     extras.now = sources;
     grammarsChanged();
   };
-  return { feature, posted, current, search, pick, open, extras, added };
+  /** Starts a search without waiting for it to reach the files. */
+  const run = (query: string) => h.handlers?.["search.run"]?.({ query });
+  return { feature, posted, current, search, pick, open, extras, added, run };
 }
 
 describe("Search follows the open project (#644)", () => {
@@ -324,6 +334,52 @@ describe("Search when a project is added or removed (#650)", () => {
     const end = await w.search("AV");
     await end();
     expect(w.current()).toMatchObject({ status: "done", outcome });
+    expect(w.current().removed).toBeUndefined();
+  });
+
+  it("does not count a project added while the engine loads as searched", async () => {
+    let loaded = () => {};
+    const w = setup({ ensureSearch: () => new Promise<void>((r) => (loaded = r)) });
+    w.run("AV");
+    await new Promise((done) => setTimeout(done, 0));
+    w.added(second);
+    loaded();
+    await vi.waitFor(() => expect(h.runs).toHaveLength(1));
+    h.runs[0]?.(found);
+    await vi.waitFor(() => expect(w.current().status).toBe("done"));
+    expect(w.current().notSearched).toEqual(["second"]);
+  });
+
+  it("counts the restored project as searched by a search started during the restore", async () => {
+    let done = () => {};
+    const restored = new Promise<void>((r) => (done = r));
+    // As the host's routing does, this one waits for the restore before the open set is read.
+    const w = setup({
+      before: true,
+      restored,
+      routing: async () => {
+        await restored;
+        return undefined;
+      },
+    });
+    w.run("AV");
+    await new Promise((r) => setTimeout(r, 0));
+    w.open.project = tam;
+    done();
+    await vi.waitFor(() => expect(h.runs).toHaveLength(1));
+    h.runs[0]?.(found);
+    await vi.waitFor(() => expect(w.current().status).toBe("done"));
+    expect(w.current().project).toBe("tam");
+    expect(w.current().notSearched).toBeUndefined();
+  });
+
+  it("drops the removed line when the same project is added back", async () => {
+    const w = setup();
+    w.extras.now = [second];
+    await (await w.search("AV"))();
+    w.added();
+    expect(w.current().removed).toEqual(["second"]);
+    w.added(second);
     expect(w.current().removed).toBeUndefined();
   });
 

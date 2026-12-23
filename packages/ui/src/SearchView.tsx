@@ -435,8 +435,8 @@ const suppressSearchDropdown = (v: string): boolean => {
 };
 
 function removedLine(names: readonly string[]): string {
-  const [was, it] = names.length === 1 ? ["was", "it"] : ["were", "them"];
-  return `${names.join(", ")} ${was} removed, so the results that counted ${it} were cleared.`;
+  const [was, it] = names.length === 1 ? ["was", "It was"] : ["were", "They were"];
+  return `${names.join(", ")} ${was} removed. ${it} open for that search, so the results were cleared.`;
 }
 
 /** A line about what the last search covered, with the way to run it again; it never runs by itself. */

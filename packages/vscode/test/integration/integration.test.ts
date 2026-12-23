@@ -1951,9 +1951,12 @@ suite("vern integration on the tam sample", () => {
       const hits = () => api.searchState().outcome?.hits.length ?? 0;
       assert.ok(hits() > 0, "the search has hits");
       const found = hits();
+      // `searchState` works the line out when read; the page asking again shows it was told.
+      const asked = () => api.rpcCalls.filter((c) => c === "search.current").length;
+      const before = asked();
       await vscode.commands.executeCommand("vern.addProject", { path: second });
       await until(
-        () => api.searchState().notSearched?.[0] === "second",
+        () => asked() > before && api.searchState().notSearched?.[0] === "second",
         "Search to say the added project is not in its results",
         60_000,
       );

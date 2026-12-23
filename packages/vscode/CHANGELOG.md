@@ -4,7 +4,7 @@ Releases are also listed, with generated notes, on the [GitHub releases page](ht
 
 ## Unreleased
 
-Search now follows a project added or removed. After you add one, the results stay, with a line saying they do not include it and a **Search again** button. After you remove one that was searched, the results are cleared and the line says why. Vern never searches by itself ([#650](https://github.com/johnml1135/vern/issues/650)). The project name now shows on a Search page opened while Vern is still starting ([#647](https://github.com/johnml1135/vern/issues/647)).
+Search now follows a project added or removed. After you add one, the results stay, with a line saying they do not include it and a **Search again** button. After you remove one that was open for your last search, the results are cleared and the line says why. Vern never searches by itself ([#650](https://github.com/johnml1135/vern/issues/650)). The project name now shows on a Search page opened while Vern is still starting ([#647](https://github.com/johnml1135/vern/issues/647)).
 
 The Root finder keeps its run, rows and rejected ones when a project is added or removed, as long as the project of the language it shows stays open. A row leaves when its words are now checked by another project, or its project is removed, and the view says so ([#631](https://github.com/johnml1135/vern/issues/631)).
 

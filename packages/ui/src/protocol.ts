@@ -186,7 +186,7 @@ export interface SearchState {
   project?: string;
   /** Projects added since the shown search started: its results do not include them (#650). */
   notSearched?: string[];
-  /** Projects removed that the last search counted: its results were cleared, and this says why (#650). */
+  /** Projects removed that were open for the last search: its results were cleared, and this says why (#650). */
   removed?: string[];
   /** Set on a failed search when the open project has Added stems, which Search cannot find. */
   addedStems?: true;

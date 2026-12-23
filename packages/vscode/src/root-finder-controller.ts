@@ -180,7 +180,7 @@ export class RootFinderController {
     return Promise.resolve();
   }
 
-  /** Reads the words again under the rows in hand: a word no longer this language's leaves them. */
+  /** Reads the words again under the rows in hand: a word no longer among this language's unknown ones leaves them. */
   async #reread(project: string): Promise<void> {
     this.#rereadPending = false;
     const filter = this.#filter;
@@ -198,7 +198,8 @@ export class RootFinderController {
     if (left > 0) {
       const label = this.#deps.projects().find((p) => p.project === project)?.label ?? "";
       this.#notes.push(
-        `${left} candidate root${left === 1 ? "" : "s"} left the list: ${left === 1 ? "its" : "their"} words are no longer checked with ${label}'s grammar.`,
+        // The files are read again too, so an edited word leaves as well as a moved one.
+        `${left} candidate root${left === 1 ? "" : "s"} left the list: ${left === 1 ? "its" : "their"} words are no longer among the unknown words for ${label} (changed in the files, or now checked by another project).`,
       );
     }
     this.#deps.changed();

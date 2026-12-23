@@ -379,9 +379,9 @@ export function register(context: vscode.ExtensionContext, deps: SearchDeps): Se
     error: { code: "no_project", message: "pick a FieldWorks project first" },
   });
 
-  /** The projects the last search read, by source file; undefined when there is no search to speak of. */
+  /** The projects open for the last search, by source file; undefined when there is no search to speak of. */
   let searched: string[] | undefined;
-  /** The removed projects that cleared the last search (#650). */
+  /** The removed projects, by source file, that cleared the last search (#650). */
   let removed: string[] | undefined;
 
   const controller = new SearchController(
@@ -397,11 +397,11 @@ export function register(context: vscode.ExtensionContext, deps: SearchDeps): Se
       const q = parseQueryText(text);
       if (!q.ok) return q;
       const routing = await deps.routing();
-      // Before any further wait: a project removed from here on was part of this search.
-      if (routing && !signal.aborted) searched = deps.openProjects();
+      // Taken before any further wait: a project added or removed from here on is told apart. `routing` has waited
+      // for the start-up restore and the sync.
+      if (!signal.aborted) searched = deps.openProjects();
       const search = routing ? undefined : await deps.ensureSearch();
       if (search && !search.ok) return search;
-      if (!routing && !signal.aborted) searched = deps.openProjects();
       const sources = await deps.languages.sourcesResolver();
       if (routing && !sources) return noProject();
       // Replaced while waiting: the maps and Problems below are the newer run's.
@@ -522,7 +522,7 @@ export function register(context: vscode.ExtensionContext, deps: SearchDeps): Se
   const nameOfSource = (source: string) => basename(source, ".fwdata");
 
   /**
-   * A project was added or removed (#650). Results that counted a removed one go, whole: the counts and coverage
+   * A project was added or removed (#650). Results of a search a removed one was open for go, whole: the counts and coverage
    * cannot be split by project. Otherwise they stay, and the state says what they lack.
    */
   const followOpenSet = () => {
@@ -534,7 +534,7 @@ export function register(context: vscode.ExtensionContext, deps: SearchDeps): Se
       return;
     }
     forget();
-    removed = gone.map(nameOfSource);
+    removed = gone;
     controller.changed();
   };
 
@@ -598,10 +598,13 @@ export function register(context: vscode.ExtensionContext, deps: SearchDeps): Se
         ? cachedFeatureAbbrs.featureAbbreviations
         : undefined;
     const lacking = notSearched();
+    // One added back is not removed any more.
+    const open = new Set(deps.openProjects());
+    const gone = (removed ?? []).filter((s) => !open.has(s)).map(nameOfSource);
     return {
       ...controller.state,
       ...(lacking.length > 0 ? { notSearched: lacking } : {}),
-      ...(removed ? { removed } : {}),
+      ...(gone.length > 0 ? { removed: gone } : {}),
       ...(ws ? { ws } : {}),
       ...(abbrs ? { featureAbbreviations: abbrs } : {}),
       // A failed search has no outcome to say it: the open project's stems do.

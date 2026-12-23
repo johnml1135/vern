@@ -189,7 +189,7 @@ describe("the Root finder follows the open grammars (#614)", () => {
     expect(t.stems()).toEqual(["kitab"]);
     expect(t.c.state().matching).toBe(1);
     expect(t.notes()).toEqual([
-      "1 candidate root left the list: its words are no longer checked with p's grammar.",
+      "1 candidate root left the list: its words are no longer among the unknown words for p (changed in the files, or now checked by another project).",
     ]);
   });
 
