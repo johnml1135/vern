@@ -4,6 +4,8 @@ Releases are also listed, with generated notes, on the [GitHub releases page](ht
 
 ## Unreleased
 
+Two more Text Policy warnings are right while a grammar is still loading. A hand edit between two of your choices no longer brings a warning about another text policy file. A text you had replaced, then put back by hand, by a pull or by undo, warns again if PanGloss refuses it ([#656](https://github.com/johnml1135/vern/issues/656)).
+
 In the Root finder, ticks, opened rows and a half-typed **Edit** belong to the project they were made for. When the view shows another project, or none, they are dropped, and they do not come back when you return. An **Accept**, **Reject** or **Ignore** sent for a project the view has left writes nothing and says so ([#654](https://github.com/johnml1135/vern/issues/654)).
 
 While a grammar is still loading, a text policy choice that you make on top of an earlier one no longer brings a second, wrong warning about another text policy file ([#559](https://github.com/johnml1135/vern/issues/559)).

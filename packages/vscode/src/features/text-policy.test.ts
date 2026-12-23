@@ -490,6 +490,48 @@ describe("Text Policy feature", () => {
     expect(h.warnings[0]).toContain("undid your last 2 changes");
   });
 
+  it("does not call a late refusal another file when a hand edit lies between two choices (#656)", async () => {
+    const loading: { document?: string; answer(r: Result<TextPolicyOutcome>): void }[] = [];
+    await setup({ loading });
+    const path = textPolicyPath(root, "swh");
+    await addJoiner("'");
+    await until(() => loading.length === 1);
+    writeFileSync(
+      path,
+      'format = "pangloss-text-policy/v1"\nlanguage = "swh"\n\n[non_word_rules]\nemails = true\n',
+    );
+    const pick = h.picks.at(-1) as Pick;
+    pick.selectedItems = [pick.items.find((i) => i.key === "urls") as Item];
+    pick.accept();
+    // As above: the first text is refused while the second choice is still writing on top of the hand edit.
+    loading[0]?.answer(refusal);
+    for (let turn = 0; turn < 1000 && loading.length < 2; turn++) await Promise.resolve();
+    expect(loading, "the grammar was not sent a clear after its refusal").toHaveLength(2);
+    loading[1]?.answer(taken);
+    await finishLoading(loading, () => loading.length >= 3);
+    expect(h.warnings).toEqual([]);
+    expect(readFileSync(path, "utf8")).toContain("emails = true");
+    expect(readFileSync(path, "utf8")).toContain("urls = true");
+  });
+
+  it("warns about a replaced text that is put back and refused (#656)", async () => {
+    const loading: { document?: string; answer(r: Result<TextPolicyOutcome>): void }[] = [];
+    await setup({ loading, vernaculars: ["swh", "ngq"] });
+    h.languageAnswer = "swh";
+    const path = textPolicyPath(root, "swh");
+    await addJoiner("'");
+    await until(() => loading.length === 1);
+    const replaced = readFileSync(path, "utf8");
+    await addJoiner("=");
+    await finishLoading(loading, () => !existsSync(path) && h.warnings.length > 0);
+    expect(h.warnings).toHaveLength(1);
+    writeFileSync(path, replaced);
+    h.languageAnswer = "ngq";
+    await addJoiner("=");
+    await finishLoading(loading, () => h.warnings.length > 1);
+    expect(h.warnings[1]).toContain("did not take another text policy file: no such switch");
+  });
+
   it("does not start a grammar for a refusal that comes after the picker closed (#601)", async () => {
     const loading: { document?: string; answer(r: Result<TextPolicyOutcome>): void }[] = [];
     const { engine } = await setup({ loading });

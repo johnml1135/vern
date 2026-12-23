@@ -94,18 +94,21 @@ export function register(context: vscode.ExtensionContext, deps: TextPolicyDeps)
   >();
   /**
    * Documents whose refusal says nothing any more: one already dealt with (the same refusal reaches every choice that
-   * waited for that grammar), or one Vern has since written over before every grammar answered.
+   * waited for that grammar), or one Vern has since written over before every grammar answered. It speaks again while
+   * a file holds it: put back by hand, by a pull or by undo.
    */
   const undone = new Set<string>();
   /** One write at a time: a second one waits, so neither reads the file the other is changing. */
   let queue: Promise<void> = Promise.resolve();
 
   async function settle(refused: readonly Refusal[]): Promise<void> {
+    const handled = new Set<string | undefined>();
     for (const [path, file] of unanswered) {
       const own = refused.filter((r) => r.document !== undefined && r.document === file.wrote);
       if (own.length === 0) continue;
       unanswered.delete(path);
       undone.add(file.wrote as string);
+      handled.add(file.wrote);
       const put = await restorePolicyFile(file.root, file.tag, file.before, file.wrote);
       if (put) await syncAll();
       const name = `.pangloss/text-policy.${file.tag}.toml`;
@@ -119,7 +122,18 @@ export function register(context: vscode.ExtensionContext, deps: TextPolicyDeps)
         }`,
       );
     }
-    const others = refused.filter((r) => r.document === undefined || !undone.has(r.document));
+    const inForce = new Set(
+      deps
+        .loadedEngines()
+        .flatMap((e) => deps.requestsFor(e.vernacular, e.defaultTag))
+        .map((r) => (r as { document?: string }).document),
+    );
+    const others = refused.filter(
+      (r) =>
+        r.document === undefined ||
+        !undone.has(r.document) ||
+        (!handled.has(r.document) && inForce.has(r.document)),
+    );
     if (others.length > 0)
       void vscode.window.showWarningMessage(
         `Vern: PanGloss did not take another text policy file: ${others.map((r) => r.message).join(" ")}`,
@@ -424,7 +438,8 @@ export function register(context: vscode.ExtensionContext, deps: TextPolicyDeps)
             const held = unanswered.get(path);
             // A text Vern did not write lies between (a hand edit, a pull): that is not Vern's to undo.
             const earlier = held?.wrote === before ? held : undefined;
-            if (earlier?.wrote !== undefined) undone.add(earlier.wrote);
+            // Written over either way, so its refusal is no longer news.
+            if (held?.wrote !== undefined) undone.add(held.wrote);
             unanswered.set(path, {
               tag,
               root,
