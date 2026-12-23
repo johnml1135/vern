@@ -17,6 +17,8 @@ export function register(
     projectChosen(): boolean;
     writingSystems(): readonly WsInfo[];
     otherWritingSystems(): readonly (readonly WsInfo[])[];
+    /** The chosen project's name, then the others' in the same order. */
+    projectNames(): readonly (string | undefined)[];
     /** A grammar project was added or removed. */
     onGrammarsChanged: vscode.Event<void>;
     editors: Editors;
@@ -44,6 +46,7 @@ export function register(
     projectChosen: deps.projectChosen,
     writingSystems: deps.writingSystems,
     otherWritingSystems: deps.otherWritingSystems,
+    projectNames: deps.projectNames,
     log: deps.log,
     connected: (api) => {
       deps.editors.attach(api);

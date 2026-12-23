@@ -1058,6 +1058,13 @@ export function activate(context: vscode.ExtensionContext): VernApi {
     projectChosen: () => session.project !== undefined && session.index !== undefined,
     writingSystems: () => session.index?.ws() ?? [],
     otherWritingSystems: () => extraProjects.map((p) => p.index.ws()),
+    projectNames: () => [
+      ...grammarLabels(
+        [session.project?.cachedPath, ...extraProjects.map((p) => p.handle.cachedPath)].filter(
+          (p) => p !== undefined,
+        ),
+      ).values(),
+    ],
     onGrammarsChanged: grammarsChanged.event,
     onProjectChanged: projectChanged.event,
     restored: restoring,

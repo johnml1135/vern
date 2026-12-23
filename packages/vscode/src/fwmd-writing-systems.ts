@@ -28,6 +28,34 @@ export function writingSystemMap(
   return map;
 }
 
+/**
+ * One line for each tag a later project declares with another font or direction than the one used, which is that of
+ * the first project declaring the tag (#608). `lists` and `names` are in `writingSystemMap`'s order.
+ */
+export function writingSystemClashes(
+  lists: readonly (readonly WsInfo[])[],
+  names: readonly (string | undefined)[],
+): string[] {
+  const used = new Map<string, { at: number; w: WsInfo }>();
+  const lines: string[] = [];
+  for (const [at, list] of lists.entries()) {
+    for (const w of list) {
+      const first = used.get(w.id.toLowerCase());
+      if (!first) used.set(w.id.toLowerCase(), { at, w });
+      else if (
+        first.at !== at &&
+        ((w.fontFamily && w.fontFamily !== first.w.fontFamily) ||
+          // A direction not declared is drawn left to right.
+          (w.direction && w.direction !== (first.w.direction ?? "ltr")))
+      )
+        lines.push(
+          `FieldWorks Markdown draws ${w.id} as ${names[first.at]} declares it; ${names[at]} declares another font or direction.`,
+        );
+    }
+  }
+  return lines;
+}
+
 export interface FwmdHost {
   /** FWMD when it is installed and enabled. */
   extension(): { activate(): PromiseLike<unknown> } | undefined;
@@ -36,6 +64,8 @@ export interface FwmdHost {
   writingSystems(): readonly WsInfo[];
   /** Those of each other open grammar project. */
   otherWritingSystems?(): readonly (readonly WsInfo[])[];
+  /** The chosen project's name, then the others' in the same order. */
+  projectNames?(): readonly (string | undefined)[];
   log(line: string): void;
   /** FWMD's API, once it is activated. */
   connected?(api: unknown): void;
@@ -71,9 +101,14 @@ export class FwmdWritingSystems {
   update(): Promise<void> {
     if (this.disposed) return Promise.resolve();
     const chosen = this.host.projectChosen();
-    const next = chosen
-      ? writingSystemMap(this.host.writingSystems(), this.host.otherWritingSystems?.())
-      : {};
+    const others = chosen ? (this.host.otherWritingSystems?.() ?? []) : [];
+    const next = chosen ? writingSystemMap(this.host.writingSystems(), others) : {};
+    if (others.length > 0 && this.host.extension())
+      for (const line of writingSystemClashes(
+        [this.host.writingSystems(), ...others],
+        this.host.projectNames?.() ?? [],
+      ))
+        this.sayOnce(line);
     if (this.registration && !this.host.extension()) {
       this.registration.dispose();
       this.registration = undefined;
@@ -108,9 +143,13 @@ export class FwmdWritingSystems {
   }
 
   private say(why: string): void {
-    if (this.said.has(why)) return;
-    this.said.add(why);
-    this.host.log(`${PREFIX} ${why}`);
+    this.sayOnce(`${PREFIX} ${why}`);
+  }
+
+  private sayOnce(line: string): void {
+    if (this.said.has(line)) return;
+    this.said.add(line);
+    this.host.log(line);
   }
 
   dispose(): void {

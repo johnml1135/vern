@@ -6,6 +6,8 @@ Releases are also listed, with generated notes, on the [GitHub releases page](ht
 
 A refused word list now names every open grammar that refused it, not only the last, in the warning, the status bar's hover and **Vern: Open Refused File**. Two projects with one name get their folder added. The status bar's warning mark now goes as soon as no open grammar refuses the file ([#606](https://github.com/johnml1135/vern/issues/606)).
 
+When two open projects declare one language with a different font or writing direction, the **Vern** output log now says which one FieldWorks Markdown uses, naming both ([#608](https://github.com/johnml1135/vern/issues/608)).
+
 The message after you add a project now names its languages, and says which of them your main project already checks ([#612](https://github.com/johnml1135/vern/issues/612)).
 
 The list of **Vern: Pick FieldWorks Project**, which a click on the status bar item also opens, now ends with **Add another project…** while a project is chosen ([#611](https://github.com/johnml1135/vern/issues/611)).

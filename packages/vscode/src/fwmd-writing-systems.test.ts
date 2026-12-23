@@ -18,6 +18,7 @@ function setup(extension: "good" | "absent" | "old" | "throws-on-activate" | "th
     markdown: false,
     list: [ws("ta", { fontFamily: "Noto Sans Tamil" })],
     others: [] as WsInfo[][],
+    names: [] as string[],
   };
   const seen = { activated: 0, changes: 0, disposed: 0, log: [] as string[] };
   let provider: WritingSystemProvider | undefined;
@@ -46,6 +47,7 @@ function setup(extension: "good" | "absent" | "old" | "throws-on-activate" | "th
     projectChosen: () => state.chosen,
     writingSystems: () => state.list,
     otherWritingSystems: () => state.others,
+    projectNames: () => state.names,
     log: (line) => seen.log.push(line),
   };
   return {
@@ -173,5 +175,23 @@ describe("FwmdWritingSystems", () => {
     await t.link.update();
     t.link.dispose();
     expect(t.seen.disposed).toBe(1);
+  });
+});
+
+describe("a tag two projects declare differently (#608)", () => {
+  it("is logged once, naming both, and only then", async () => {
+    const t = setup("good");
+    t.state.chosen = true;
+    t.state.names = ["tam", "tam (two)", "swh"];
+    t.state.others = [
+      [ws("TA", { fontFamily: "Other" }), ws("en", { direction: "ltr" })],
+      [ws("ta", { fontFamily: "Noto Sans Tamil" }), ws("en", { direction: "rtl" })],
+    ];
+    await t.link.update();
+    await t.link.update();
+    expect(t.seen.log).toEqual([
+      "FieldWorks Markdown draws TA as tam declares it; tam (two) declares another font or direction.",
+      "FieldWorks Markdown draws en as tam (two) declares it; swh declares another font or direction.",
+    ]);
   });
 });

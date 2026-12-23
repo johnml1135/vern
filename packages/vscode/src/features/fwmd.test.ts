@@ -42,6 +42,7 @@ function setup(chosen: () => boolean, restored: PromiseLike<unknown>) {
     projectChosen: chosen,
     writingSystems: () => [],
     otherWritingSystems: () => [],
+    projectNames: () => [],
     onGrammarsChanged: () => ({ dispose() {} }),
     editors: { attach() {}, detach() {} } as never,
     pickers: {} as never,
