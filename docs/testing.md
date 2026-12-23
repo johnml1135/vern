@@ -45,7 +45,7 @@ The first job of `ci`, `plan` (`scripts/ci-plan.mjs`, #581), decides which of th
 
 `.stile/on-worktree-new` gives a new worktree a reflink copy of one installed `node_modules` (`.stile/link-modules.mjs`, #619), so it writes a few tens of MB and not 400. The data is shared until written; the files are the worktree's own.
 
-- A copy is made from the first `npm ci` for its key: the lock file, `package.json` and each linked workspace's, Node's full version, platform and arch. It is in the main clone's `.git/vern-modules/`. The two copies used last are kept.
+- A copy is made from the first `npm ci` for its key: the lock file, `package.json` and each linked workspace's, Node's full version, platform and arch. It is in the main clone's `.git/vern-modules/`. The two copies used last are kept. Deleting `<main clone>/.git/vern-modules` is always safe, and is the way to start afresh.
 - With no copy, a file system without reflinks (CI, ext4), or any other doubt, the hook runs `npm ci` and its line says why.
 
 ## Running

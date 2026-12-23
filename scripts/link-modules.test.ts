@@ -73,6 +73,39 @@ function reflinkParent() {
 }
 const NO_REFLINK = "no reflink here (it needs btrfs or XFS), as on CI";
 
+/** A made-up main clone with this hook, and worktrees of it where `npm` is the given script. */
+function hookRepository(script: string, parent?: string) {
+  const repo = temp(parent);
+  const clone = join(repo, "clone");
+  checkout(clone);
+  for (const file of [".stile/link-modules.mjs", ".stile/on-worktree-new"]) {
+    write(join(clone, file), readFileSync(join(here, file), "utf8"));
+  }
+  write(join(clone, ".nvmrc"), process.versions.node.split(".")[0]);
+  const git = (...args: string[]) =>
+    execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", ...args], { cwd: clone });
+  git("init", "-q");
+  git("add", "-A");
+  git("commit", "-qm", "c");
+  const npm = join(repo, "bin/npm");
+  write(npm, `#!/bin/sh\n${script}`);
+  chmodSync(npm, 0o755);
+  const hook = (name: string) => {
+    const worktree = join(repo, name);
+    git("worktree", "add", "-q", "--detach", worktree);
+    const env = { ...process.env, PATH: `${dirname(npm)}:${process.env.PATH}` };
+    delete env.VERN_WORKTREE_INSTALL;
+    const r = spawnSync("bash", [".stile/on-worktree-new"], { cwd: worktree, env });
+    return { worktree, status: r.status, said: r.stdout.toString().trim() };
+  };
+  return { clone, hook };
+}
+// Installs the made-up tree, and records what it was asked.
+const INSTALLS = `echo "$*" > npm-args
+mkdir -p node_modules/dep node_modules/@v && echo dep > node_modules/dep/index.js
+ln -s ../../packages/a node_modules/@v/a
+`;
+
 describe.skipIf(process.platform === "win32")("shared node_modules (#619)", () => {
   it("keys on the lock file, the workspace manifests, Node, platform and arch", () => {
     const root = checkout(temp());
@@ -134,6 +167,31 @@ describe.skipIf(process.platform === "win32")("shared node_modules (#619)", () =
     expect(existsSync(join(store, key))).toBe(false);
   });
 
+  it("removes a copy that lost its tree, so that the next save makes it again", () => {
+    const first = installed(temp());
+    const store = temp();
+    save(first, store, plain);
+    const key = moduleKey(first);
+    rmSync(join(store, key, "tree"), { recursive: true });
+    write(join(store, "beside"), "x");
+    expect(() => use(checkout(temp()), store, plain)).toThrow("is incomplete, removed it");
+    expect(readdirSync(store)).toEqual(["beside"]);
+    expect(save(first, store, plain)).toContain("saved shared copy");
+  });
+
+  it("keeps a good install when old copies cannot be deleted, and says so in its line", () => {
+    const first = installed(temp());
+    const store = temp();
+    // Listed, but gone when looked at: as when another run removes it meanwhile.
+    symlinkSync("nowhere", join(store, ".tmp-gone"));
+    expect(save(first, store, plain)).toMatch(
+      /^saved shared copy .*; old copies not removed: ENOENT/,
+    );
+    const second = checkout(temp());
+    expect(use(second, store, plain)).toMatch(/^node_modules: .*; old copies not removed: ENOENT/);
+    expect(existsSync(join(second, "node_modules/dep/index.js"))).toBe(true);
+  });
+
   it("never offers an interrupted copy, and removes old leftovers", () => {
     const first = installed(temp());
     const store = temp();
@@ -169,7 +227,7 @@ describe.skipIf(process.platform === "win32")("shared node_modules (#619)", () =
     utimesSync(join(store, b, "manifest.json"), old, old);
     save(roots[2], store, plain);
     expect(readdirSync(store).sort()).toEqual([a, c, "f".repeat(64)].sort());
-    // Deleting a copy leaves the checkouts that link to it whole.
+    // Deleting a copy leaves the checkouts made from it whole.
     expect(readFileSync(join(roots[1], "node_modules/dep/index.js"), "utf8")).toBe("dep");
   });
 
@@ -189,41 +247,13 @@ describe.skipIf(process.platform === "win32")("shared node_modules (#619)", () =
 
   it("installs once through the hook, then copies for the next worktree where it can", () => {
     const parent = reflinkParent();
-    const repo = temp(parent);
-    const clone = join(repo, "clone");
-    checkout(clone);
-    for (const file of [".stile/link-modules.mjs", ".stile/on-worktree-new"]) {
-      write(join(clone, file), readFileSync(join(here, file), "utf8"));
-    }
-    write(join(clone, ".nvmrc"), process.versions.node.split(".")[0]);
-    const git = (...args: string[]) =>
-      execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", ...args], { cwd: clone });
-    git("init", "-q");
-    git("add", "-A");
-    git("commit", "-qm", "c");
-    // A stand-in for npm that installs the made-up tree.
-    const npm = join(repo, "bin/npm");
-    write(
-      npm,
-      `#!/bin/sh
-mkdir -p node_modules/dep node_modules/@v && echo dep > node_modules/dep/index.js
-ln -s ../../packages/a node_modules/@v/a
-`,
-    );
-    chmodSync(npm, 0o755);
-    const hook = (name: string) => {
-      const worktree = join(repo, name);
-      git("worktree", "add", "-q", "--detach", worktree);
-      const env = { ...process.env, PATH: `${dirname(npm)}:${process.env.PATH}` };
-      delete env.VERN_WORKTREE_INSTALL;
-      const r = spawnSync("bash", [".stile/on-worktree-new"], { cwd: worktree, env });
-      expect(r.status).toBe(0);
-      return { worktree, said: r.stdout.toString().trim() };
-    };
+    const { clone, hook } = hookRepository(INSTALLS, parent);
     const one = hook("one");
+    expect(one.status).toBe(0);
     expect(one.said).toMatch(/^npm ci: ok .*no copy used: no shared copy /);
     expect(one.said.split("\n")).toHaveLength(1);
     const two = hook("two");
+    expect(two.status).toBe(0);
     expect(storeFor(two.worktree)).toBe(join(clone, ".git/vern-modules"));
     if (parent) {
       expect(one.said).toContain("saved shared copy");
@@ -233,5 +263,20 @@ ln -s ../../packages/a node_modules/@v/a
       expect(two.said).toMatch(/^npm ci: ok /);
     }
     expect(readFileSync(join(two.worktree, "node_modules/dep/index.js"), "utf8")).toBe("dep\n");
+  });
+
+  it("asks npm for every package, whatever the environment leaves out", () => {
+    const { worktree, status } = hookRepository(INSTALLS).hook("one");
+    expect(status).toBe(0);
+    const args = readFileSync(join(worktree, "npm-args"), "utf8").trim().split(" ");
+    expect(args).toEqual(expect.arrayContaining(["ci", "--include=dev", "--include=optional"]));
+  });
+
+  it("fails the hook, and saves nothing, when npm ci fails", () => {
+    const { clone, hook } = hookRepository("echo broken; exit 1\n");
+    const { status, said } = hook("one");
+    expect(status).toBe(1);
+    expect(said).toContain("npm ci FAILED");
+    expect(existsSync(join(clone, ".git/vern-modules"))).toBe(false);
   });
 });

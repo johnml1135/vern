@@ -29,7 +29,8 @@ if [ -f "${linker}" ]; then
         exit 0
     fi
 fi
-if ! out=$(nice -n 10 npm ci --prefer-offline --no-audit --no-fund 2>&1); then
+# Everything, whatever NODE_ENV or npm's `omit` say: what this installs is saved for every other worktree.
+if ! out=$(nice -n 10 npm ci --include=dev --include=optional --prefer-offline --no-audit --no-fund 2>&1); then
     printf '%s\n' "$out" | tail -n 8
     echo "npm ci FAILED: see the output above; fix it and run 'npm ci' here, or set VERN_WORKTREE_INSTALL=0 to skip"
     exit 1

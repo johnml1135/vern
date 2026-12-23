@@ -129,6 +129,16 @@ function prune(store, current) {
   for (const { path } of copies.slice(KEEP - 1)) discard(store, path);
 }
 
+/** `prune`, whose failure must not undo the install it follows: returns what to add to the line. */
+function tidy(store, current) {
+  try {
+    prune(store, current);
+    return "";
+  } catch (e) {
+    return `; old copies not removed: ${String(e.message).split("\n")[0]}`;
+  }
+}
+
 /** Saves what `npm ci` just installed in `root`, unless there is a copy for its key already. */
 export function save(root, store = storeFor(root), clone = reflinkTree) {
   const key = moduleKey(root);
@@ -151,8 +161,7 @@ export function save(root, store = storeFor(root), clone = reflinkTree) {
   } finally {
     rmSync(tmp, { recursive: true, force: true });
   }
-  prune(store, key);
-  return `saved shared copy ${key.slice(0, 12)}`;
+  return `saved shared copy ${key.slice(0, 12)}${tidy(store, key)}`;
 }
 
 /** Gives `root` its node_modules from the shared copy, or throws saying why not, leaving none behind. */
@@ -162,9 +171,9 @@ export function use(root, store = storeFor(root), clone = reflinkTree) {
   if (!existsSync(copy)) throw new Error(`no shared copy ${key.slice(0, 12)} yet`);
   const manifest = readManifest(copy);
   const made = [];
-  let incomplete = !manifest;
+  let incomplete = !manifest?.dirs.every((dir) => existsSync(join(copy, "tree", dir)));
   try {
-    if (manifest) {
+    if (!incomplete) {
       for (const dir of manifest.dirs) {
         const to = join(root, dir);
         rmSync(to, { recursive: true, force: true });
@@ -187,8 +196,7 @@ export function use(root, store = storeFor(root), clone = reflinkTree) {
     if (incomplete) discard(store, copy);
     throw e;
   }
-  prune(store, key);
-  return `node_modules: reflink copy of shared copy ${key.slice(0, 12)} (node ${process.version})`;
+  return `node_modules: reflink copy of shared copy ${key.slice(0, 12)} (node ${process.version})${tidy(store, key)}`;
 }
 
 function main(command) {
