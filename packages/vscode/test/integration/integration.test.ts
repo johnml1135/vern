@@ -759,6 +759,49 @@ suite("vern integration on the tam sample", () => {
       60_000,
     );
     await vscode.commands.executeCommand("workbench.action.files.revert");
+
+    // Bold that ends inside the word (#686): the fix changes the letters after it and leaves the markers.
+    const [head, tail] = [typo.slice(0, 4), typo.slice(4)];
+    const half = join(dir, "partly-bold.fw.md");
+    writeFileSync(half, `---\nfwmd: 1\n---\n\n[**${head}**${tail}]{lang=ta}\n`);
+    const halfDoc = await vscode.workspace.openTextDocument(vscode.Uri.file(half));
+    const halfEditor = await vscode.window.showTextDocument(halfDoc);
+    const onHalf = () => api.spellFindings(halfDoc.uri).find((f) => f.word === typo);
+    await until(() => onHalf() !== undefined, "the finding on the partly bold word", 120_000);
+    const bold = onHalf();
+    assert.ok(bold);
+    halfEditor.selection = new vscode.Selection(
+      halfDoc.positionAt(bold.start),
+      halfDoc.positionAt(bold.start),
+    );
+    await vscode.commands.executeCommand("editor.action.quickFix");
+    await takeScreenshot("fwmd-partly-bold-quickfix", { theme: "light", settleMs: 2000 });
+    await vscode.commands.executeCommand("hideCodeActionWidget");
+    const offered = await vscode.commands.executeCommand<vscode.CodeAction[]>(
+      "vscode.executeCodeActionProvider",
+      halfDoc.uri,
+      new vscode.Range(halfDoc.positionAt(bold.start), halfDoc.positionAt(bold.end)),
+      vscode.CodeActionKind.QuickFix.value,
+    );
+    const wanted = `${typo}\u0ba9\u0bcd`;
+    const longer = offered.find((a) => a.edit && a.title.includes(wanted));
+    assert.ok(
+      longer?.edit,
+      `a suggestion for the partly bold word: ${offered.map((a) => a.title)}`,
+    );
+    await vscode.workspace.applyEdit(longer.edit);
+    const fixed = halfDoc.lineAt(4).text;
+    assert.strictEqual(
+      fixed,
+      `[**${head}**${tail}\u0ba9\u0bcd]{lang=ta}`,
+      "the bold covers the same letters",
+    );
+    await until(
+      () => api.spellFindings(halfDoc.uri).length === 0,
+      "the partly bold word to read as the suggestion",
+      60_000,
+    );
+    await vscode.commands.executeCommand("workbench.action.files.revert");
     await vscode.commands.executeCommand("workbench.action.closeAllEditors");
     rmSync(dir, { recursive: true, force: true });
   });

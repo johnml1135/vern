@@ -54,22 +54,26 @@ Put the cursor in a marked word and press **Ctrl+.**, or use **Vern: Next Misspe
 
 **What you should see**
 
-- The same fixes as in a plain-text file, except for a word with bold or italic inside it (below).
+- The same fixes as in a plain-text file. A word with bold or italic inside it can have fewer (below).
 - Choosing a place in the **Words** view or in Search selects it in the Rich Text Editor when it is open there.
 
 **If it does not work**
 
 - If suggestions are still being looked for, Vern tells you when they are ready: press **Ctrl+.** on the word again.
 
-## A letter saved as a code
+## A letter saved as a code, or bold inside a word
 
 Next to bold or italic, the Rich Text Editor can save a letter as a code such as `&#2960;` (that is `ஐ`). The text still reads and displays the same, and Vern checks the right word and offers its fixes. Where the bold, italic or strikethrough beside it needs it, a fix writes the new letter as a code too, for example `&#2962;`. This picture is of the plain-text editor:
 
 ![The quick fix on a word whose first letter is saved as a code](img/fwmd-coded-quickfix.png)
 
-A coded word in a very long paragraph (over 16,000 characters) gets no fix. Another program that reads the file as plain text will not find the word.
+A word with bold, italic or strikethrough that starts or ends inside it gets its fixes too. A fix changes only the letters that differ, so the bold covers the same letters afterwards. Here the first four code points are bold and the fix adds letters after them:
 
-A word with bold or italic that starts or ends inside it, such as `**un-**happy`, gets no suggestion and no look-alike fix, with or without a code, and the fix-all commands skip it, so that the bold is never removed ([#686](https://github.com/johnml1135/vern/issues/686)).
+![The quick fix on a word whose first letters are bold](img/fwmd-partly-bold-quickfix.png)
+
+Some suggestions are left out, because Vern cannot tell which side of the bold a letter belongs on: a letter added where bold starts or ends, letters changed on both sides, or one of two equal letters removed across the bold. If none is left, the menu says **Fix to... (not offered here: change this word by hand)**. Fix All and Fix Look-alike Letters skip such a word. A word with a link, code or other markup inside it gets no fix at all.
+
+Such a word, or a coded one, in a very long paragraph (over 16,000 characters) gets no fix. Another program that reads the file as plain text will not find the word.
 
 ## What is missing here
 
