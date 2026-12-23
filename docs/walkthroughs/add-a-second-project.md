@@ -34,9 +34,12 @@ Pick the project. Vern only reads it.
 The message shows one line until you open it with its arrow. Here it goes on to say: *Your main project, tam, already checks Tamil, so second is not used for Tamil.*
 
 - Your second language is now checked. Your main project is still your main project.
-- The **Words** view and the **Root finder**, if you have them open, follow. The Words view reads your folder again and lists those words under their own project instead of **No grammar for the span's language**. The Root finder offers the added language; it keeps a run and its rows unless the change affects the words of the language it shows.
+- The **Words** view and the **Root finder**, if you have them open, follow. The Words view reads your folder again and lists those words under their own project instead of **No grammar for the span's language**. The Root finder offers the added language. It keeps its run and rows; a row whose words are now checked by the added project leaves the list, and a note says so.
+- **Search**, if it has results, keeps them and says **These results do not include second, added since this search.** Press **Search again** to include it; Vern does not search by itself.
 
 ![The second language checked, with the misspelled word marked](img/add-project-checked.light.png)
+
+![Search results with the line saying they do not include the added project](img/search-added-project.light.png)
 
 **If it does not work**
 
@@ -56,7 +59,7 @@ Run **Vern: Remove a FieldWorks Project** and pick it. The command is offered on
 
 **What you should see**
 
-- That language has no grammar again, and its marks go. The Root finder no longer offers it. The project's files are not changed.
+- That language has no grammar again, and its marks go. The Root finder no longer offers it; if it was showing that project, its candidate roots go and a note says so. Search clears results that counted the project and says why, with **Search again**. It clears them all, not only that project's hits, because its totals cannot be split by project ([#651](https://github.com/johnml1135/vern/issues/651)). The project's files are not changed.
 
 ## In the dark theme
 
@@ -65,6 +68,7 @@ Run **Vern: Remove a FieldWorks Project** and pick it. The command is offered on
 ![The list of projects to add, dark](img/add-project-list.dark.png)
 ![The added message, dark](img/add-project-message.dark.png)
 ![The second language checked, dark](img/add-project-checked.dark.png)
+![Search results with the added project's line, dark](img/search-added-project.dark.png)
 ![The list of added projects, dark](img/remove-project-list.dark.png)
 
 ## Who this is for
@@ -79,4 +83,4 @@ A back-translation in a second language is checked as soon as its project is add
 
 ### Linguist
 
-Ana can keep two grammars open without editing JSON, and the message says which languages the added one brought and which her main project already checks. A project that changes the words of the language shown in the Root finder starts it again, so rows not yet accepted are gone ([#631](https://github.com/johnml1135/vern/issues/631)). The Words view asks only one grammar about each word ([#536](https://github.com/johnml1135/vern/issues/536)).
+Ana can keep two grammars open without editing JSON, and the message says which languages the added one brought and which her main project already checks. Her rows and rejected roots in the Root finder survive adding or removing another project. Picking another main project or reloading a changed one still drops them without a note ([#652](https://github.com/johnml1135/vern/issues/652)), and removing a project clears a long search's results even for the projects she kept ([#651](https://github.com/johnml1135/vern/issues/651)). The Words view asks only one grammar about each word ([#536](https://github.com/johnml1135/vern/issues/536)).

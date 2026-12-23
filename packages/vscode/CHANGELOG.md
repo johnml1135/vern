@@ -4,6 +4,10 @@ Releases are also listed, with generated notes, on the [GitHub releases page](ht
 
 ## Unreleased
 
+Search now follows a project added or removed. After you add one, the results stay, with a line saying they do not include it and a **Search again** button. After you remove one that was searched, the results are cleared and the line says why. Vern never searches by itself ([#650](https://github.com/johnml1135/vern/issues/650)). The project name now shows on a Search page opened while Vern is still starting ([#647](https://github.com/johnml1135/vern/issues/647)).
+
+The Root finder keeps its run, rows and rejected ones when a project is added or removed, as long as the project of the language it shows stays open. A row leaves when its words are now checked by another project, or its project is removed, and the view says so ([#631](https://github.com/johnml1135/vern/issues/631)).
+
 Two private-use codes such as `qaa-x-abc` and `qaa-x-def` are no longer taken for one language. Text, dictionary picks and vernacular marks go only to a project of the same language, and with none open the text is skipped and the pickers say so. Text marked only `qaa`, `mis` or `und` no longer goes to a project of a `qaa-x-name` or similar language: the status bar says there is no grammar for it, or that some text was skipped. Write the full code of the language there, as FieldWorks shows it ([#646](https://github.com/johnml1135/vern/issues/646)).
 
 Search now follows the open project too. After you pick or close a project, the results, error and chosen entries of the old one are gone and the new name shows at once; the text you typed stays. Picking the project that is already open, while its files are unchanged, changes nothing in Search or in Build a Word, and reloading an added project no longer clears Build a Word ([#644](https://github.com/johnml1135/vern/issues/644)).
@@ -22,7 +26,7 @@ The message after you add a project now names its languages, and says which of t
 
 The list of **Vern: Pick FieldWorks Project**, which a click on the status bar item also opens, now ends with **Add another project…** while a project is chosen ([#611](https://github.com/johnml1135/vern/issues/611)).
 
-The Root finder now follows a project added or removed while it is open. It starts again, dropping a run and rows not yet accepted, only when that changes the words of the language it shows ([#614](https://github.com/johnml1135/vern/issues/614)).
+The Root finder now follows a project added or removed while it is open ([#614](https://github.com/johnml1135/vern/issues/614)).
 
 The Words view no longer stays on "Checking words..." when you change a PanGloss setting while it is checking; it goes on with the new PanGloss ([#627](https://github.com/johnml1135/vern/issues/627)).
 
