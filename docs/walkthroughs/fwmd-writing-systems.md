@@ -4,7 +4,7 @@ For someone who writes notes or lessons in Markdown, in the language of a FieldW
 
 ## Before you start
 
-- Install [FieldWorks Markdown](https://marketplace.visualstudio.com/items?itemName=johnml1135.fwmd) **0.3.0 or later** beside Vern. Vern does not install it for you. It opens `*.fw.md` files in its Rich Text Editor. To open them as plain text instead, run **FieldWorks Markdown: Open as Plain Text**, or set `"workbench.editorAssociations": { "*.fw.md": "default" }`.
+- Install [FieldWorks Markdown](https://marketplace.visualstudio.com/items?itemName=johnml1135.fwmd) **0.4.0 or later** beside Vern. Vern does not install it for you. It opens `*.fw.md` files in its Rich Text Editor. To open them as plain text instead, run **FieldWorks Markdown: Open as Plain Text**, or set `"workbench.editorAssociations": { "*.fw.md": "default" }`.
 - Install your project's fonts on this computer. Vern passes on their names, not the fonts.
 
 ## 1. Mark the language of your words
@@ -33,7 +33,7 @@ To write in the languages of more than one project, list the other `.fwdata` fil
 
 Run **Markdown: Open Preview**. Vern supplies the same fonts and directions to FieldWorks Markdown's Rich Text Editor.
 
-> **Warning:** do not edit in the Rich Text Editor of FieldWorks Markdown 0.2.0: it can delete languages, link definitions and table cells, and undo can delete text ([Fieldworks-Markdown#49](https://github.com/johnml1135/Fieldworks-Markdown/issues/49), [#54](https://github.com/johnml1135/Fieldworks-Markdown/issues/54), [#55](https://github.com/johnml1135/Fieldworks-Markdown/issues/55)). Version 0.3.0 fixes the first two and most of the third. What is left in 0.3.0: a few edits save something other than what you see ([#67](https://github.com/johnml1135/Fieldworks-Markdown/issues/67)); dragging, copying or joining text, or making it bold, can lose its language ([#79](https://github.com/johnml1135/Fieldworks-Markdown/issues/79)); and a block may be rewritten in the standard form, which can change or drop how you wrote it (#55); a warning usually quotes the change, and one Undo restores the text.
+> **Warning:** in the Rich Text Editor of FieldWorks Markdown 0.4.0, two edits still delete or change content you did not touch ([Fieldworks-Markdown#55](https://github.com/johnml1135/Fieldworks-Markdown/issues/55)): Backspace at the start of a quote's first paragraph deletes a link definition that is in the same quote, and deleting all the text of a GitHub alert's first paragraph and then typing turns the alert into a plain quote. One Undo restores the file. Also, text joined to a code block loses its language ([#79](https://github.com/johnml1135/Fieldworks-Markdown/issues/79)), and clicking a problem in the front matter selects all of it, so that typing replaces it until you undo ([#153](https://github.com/johnml1135/Fieldworks-Markdown/issues/153)). Typing with Keyman or a Windows keyboard layout has not been tested by hand. Versions before 0.4.0 lose more.
 >
 > Files named `*.fw.md` open in that editor by default. To leave it, run **FieldWorks Markdown: Open as Plain Text**. To have them always open as text, add `"workbench.editorAssociations": { "*.fw.md": "default" }` to your settings.
 
