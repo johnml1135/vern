@@ -39,7 +39,7 @@ Select a row and press Enter. Vern writes only that one key to the file and make
 - *"Open the folder that holds your project files"*: Vern keeps the file in the first folder of the workspace, so open one.
 - *"this PanGloss cannot show a text policy; update Vern"*: the PanGloss in use is older than v0.48.0.
 
-A language other than the project's default is not the one PanGloss holds in this session. Its rows show only what the file itself sets (`on` or `off · set in this file`); a switch the file leaves out says `not set in this file`, and Vern does not work out a value for it: PanGloss decides that. Pressing Enter on such a row writes `true` for it, the same as for the default language. The top line says PanGloss applies the file once it has a session for that language. While a grammar is loaded, a change made here to such a file is at present refused and undone ([#673](https://github.com/johnml1135/vern/issues/673)). This works without PanGloss running, and a file that cannot be read shows a warning row with the reason instead of switches.
+A language other than the project's default is not the one PanGloss holds in this session. Its rows show only what the file itself sets (`on` or `off · set in this file`); a switch the file leaves out says `not set in this file`, and Vern does not work out a value for it: PanGloss decides that. Pressing Enter on such a row writes `true` for it, the same as for the default language. The top line says PanGloss applies the file once it has a session for that language. Your change stays in that file, also while a grammar is loaded: PanGloss turning the file down only because this session holds another language is not reported. This works without PanGloss running, and a file that cannot be read shows a warning row with the reason instead of switches.
 
 ## 3. Edit a list
 
@@ -127,7 +127,7 @@ The numbers pictures come from the integration test "a number has no squiggle an
 
 ### Writer
 
-Writes a few hundred lines of Tamil, with the odd web link or `@name` pasted in. Opens the list, switches **Web addresses** and **@mentions** on, and the underlines on them go away. Years and verse numbers are never underlined. With two vernacular languages, picks the language first and edits its file without leaving the list. Works. Gap: for the language that is not the project's default, the list shows the file, not what PanGloss will use (PanGloss answers per language only in a later version, vern#536), so a switch the file does not set has no value shown. A hand edit that PanGloss refuses is now said in a warning; one already in the file when Vern starts is only in the Vern output ([#674](https://github.com/johnml1135/vern/issues/674)).
+Writes a few hundred lines of Tamil, with the odd web link or `@name` pasted in. Opens the list, switches **Web addresses** and **@mentions** on, and the underlines on them go away. Years and verse numbers are never underlined. With two vernacular languages, picks the language first and edits its file without leaving the list; the change stays in that file and nothing says it was turned down. Works. Gap: for the language that is not the project's default, the list shows the file, not what PanGloss will use (PanGloss answers per language only in a later version, vern#536), so a switch the file does not set has no value shown. A hand edit that PanGloss refuses is now said in a warning; one already in the file when Vern starts is only in the Vern output ([#674](https://github.com/johnml1135/vern/issues/674)).
 
 ### Translator
 

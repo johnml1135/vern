@@ -1022,4 +1022,54 @@ describe("Text Policy feature", () => {
     await until(() => h.warnings.length > 0, 2_000);
     expect(h.warnings[0]).toContain("segmentation.joiners");
   });
+
+  /** A file written while nothing watched it: before the window opened, or while VS Code was closed. */
+  const onDisk = (tag: string, text: string) => {
+    mkdirSync(join(root, ".pangloss"), { recursive: true });
+    writeFileSync(file(tag), text);
+  };
+
+  it("keeps the picker's change to another language's file that PanGloss holds no session for (#673)", async () => {
+    await setup({ vernaculars: ["swh", "ngq"], held: ["swh"] });
+    h.languageAnswer = "ngq";
+    const shown = h.command?.();
+    const pick = await opened();
+    await toggle(pick, true);
+    await settle();
+    expect(readFileSync(file("ngq"), "utf8")).toContain("urls = true");
+    expect(h.warnings).toEqual([]);
+    expect(pick.placeholder).toContain("applies the file once it has a session for ngq");
+    pick.hide();
+    await shown;
+  });
+
+  it("does not report another language's file on a choice for the default language (#673)", async () => {
+    await setup({ vernaculars: ["swh", "ngq"], held: ["swh"] });
+    onDisk("ngq", policy("ngq"));
+    h.languageAnswer = "swh";
+    const shown = h.command?.();
+    const pick = await opened();
+    await toggle(pick, true);
+    await settle();
+    expect(h.warnings).toEqual([]);
+    pick.hide();
+    await shown;
+  });
+
+  it("keeps another language's change when the grammar refuses it only once it has loaded (#673)", async () => {
+    const loading: { document?: string; answer(r: Result<TextPolicyOutcome>): void }[] = [];
+    await setup({ loading, vernaculars: ["swh", "ngq"], held: ["swh"] });
+    h.languageAnswer = "ngq";
+    await addJoiner("'");
+    await until(() => loading.length === 1, 2_000);
+    loading[0]?.answer({
+      ok: false,
+      error: { code: "bad_request", message: "another language", reason: "language" },
+    });
+    await until(() => loading.length > 1, 2_000);
+    loading[1]?.answer(taken);
+    await settle();
+    expect(h.warnings).toEqual([]);
+    expect(existsSync(file("ngq"))).toBe(true);
+  });
 });

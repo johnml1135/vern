@@ -106,7 +106,9 @@ export function register(context: vscode.ExtensionContext, deps: TextPolicyDeps)
   /** One write at a time: a second one waits, so neither reads the file the other is changing. */
   let queue: Promise<void> = Promise.resolve();
 
-  async function settle(refused: readonly Refusal[]): Promise<void> {
+  async function settle(answers: readonly Refusal[]): Promise<void> {
+    // Another language's file waiting for its own session is not a change PanGloss turned down: it is kept (#673).
+    const refused = answers.filter((r) => !r.otherLanguage);
     for (const [path, file] of unanswered) {
       const own = refused.filter((r) => r.document !== undefined && r.document === file.wrote);
       if (own.length === 0) continue;
@@ -155,7 +157,7 @@ export function register(context: vscode.ExtensionContext, deps: TextPolicyDeps)
       // Behind the writes already queued, so the picker's own refusal is dealt with by the picker's rules first.
       queue = queue.then(async () => {
         try {
-          await settle(refused.filter((r) => !r.otherLanguage));
+          await settle(refused);
         } catch (e) {
           deps.log(`Vern text policy: ${(e as Error).message}`);
         }
