@@ -14,6 +14,7 @@ vi.mock("vscode", () => {
     return { dispose() {} };
   };
   return {
+    ThemeIcon: class {},
     workspace: {
       get textDocuments() {
         return h.documents;
