@@ -4,7 +4,7 @@ For someone who writes notes or lessons in Markdown, in the language of a FieldW
 
 ## Before you start
 
-- Install [FieldWorks Markdown](https://marketplace.visualstudio.com/items?itemName=johnml1135.fwmd) **0.4.0 or later** beside Vern. Vern does not install it for you. It opens `*.fw.md` files in its Rich Text Editor. To open them as plain text instead, run **FieldWorks Markdown: Open as Plain Text**, or set `"workbench.editorAssociations": { "*.fw.md": "default" }`.
+- Install [FieldWorks Markdown](https://marketplace.visualstudio.com/items?itemName=johnml1135.fwmd) **0.5.0 or later**. Installing Vern installs it too; if you removed it, or have an older one, install or update it. It opens `*.fw.md` files in its Rich Text Editor. To open them as plain text instead, run **FieldWorks Markdown: Open as Plain Text**, or set `"workbench.editorAssociations": { "*.fw.md": "default" }`.
 - Install your project's fonts on this computer. Vern passes on their names, not the fonts.
 
 ## 1. Mark the language of your words
@@ -21,7 +21,7 @@ fwmd: 1
 [அவன் சென்றான்]{lang=ta} means [he went]{lang=en}.
 ```
 
-The tag after `lang=` must be your project's writing-system id exactly: `ta` does not match `ta-Taml` or `ta-IN`, and a tag that does not match gets FieldWorks Markdown's own font without a word.
+Use your project's writing-system id after `lang=`. What the project declares for `ta` is also used for `ta-Taml` and for `ta-IN`, but not for `ta-Latn` or `ta-fonipa`; a tag that does not match gets FieldWorks Markdown's own font without a word.
 
 ## 2. Choose your project
 
@@ -33,7 +33,9 @@ To write in the languages of more than one project, list the other `.fwdata` fil
 
 Run **Markdown: Open Preview**. Vern supplies the same fonts and directions to FieldWorks Markdown's Rich Text Editor.
 
-> **Warning:** in the Rich Text Editor of FieldWorks Markdown 0.4.0, two edits still delete or change content you did not touch ([Fieldworks-Markdown#55](https://github.com/johnml1135/Fieldworks-Markdown/issues/55)): Backspace at the start of a quote's first paragraph deletes a link definition that is in the same quote, and deleting all the text of a GitHub alert's first paragraph and then typing turns the alert into a plain quote. One Undo restores the file. Also, text joined to a code block loses its language ([#79](https://github.com/johnml1135/Fieldworks-Markdown/issues/79)), and clicking a problem in the front matter selects all of it, so that typing replaces it until you undo (fixed in the next FieldWorks Markdown version, [#153](https://github.com/johnml1135/Fieldworks-Markdown/pull/153)). Typing with Keyman or a Windows keyboard layout has not been tested by hand. Versions before 0.4.0 lose more.
+> **Warning:** a block you edit in the Rich Text Editor is saved in one standard style, which changes lines in your file. Change one word in a paragraph wrapped over several lines, and the whole paragraph is saved as one line; in an edited block, list numbers run 1, 2, 3, indented code gets fences, reference-style links become direct links, and `_emphasis_` and table padding are written plainly. Blocks you do not edit are unchanged. Undo brings the earlier text back.
+>
+> Also: text joined to a code block loses its language, because code cannot hold one ([#79](https://github.com/johnml1135/Fieldworks-Markdown/issues/79)); large files are slow, with no warning ([#56](https://github.com/johnml1135/Fieldworks-Markdown/issues/56)). Typing with Keyman or a Windows keyboard layout has not been tested by hand. Versions before 0.5.0 can delete or change content you did not edit.
 >
 > Files named `*.fw.md` open in that editor by default. To leave it, run **FieldWorks Markdown: Open as Plain Text**. To have them always open as text, add `"workbench.editorAssociations": { "*.fw.md": "default" }` to your settings.
 
@@ -49,7 +51,7 @@ Run **Markdown: Open Preview**. Vern supplies the same fonts and directions to F
 
 - The preview shows the brackets and `{lang=ta}` as text: the file does not start with the `fwmd: 1` lines.
 - Nothing changes: check that FieldWorks Markdown is installed and enabled. The **Vern** output channel says once why it was not supplied.
-- The font looks the same: the tag is not your project's writing-system id, or the font your project names is not installed.
+- The font looks the same: the tag does not match your project's writing-system id, or the font your project names is not installed.
 - Your file's own `writing-systems:` settings at the top always win over the project.
 - The language name and the keyboard are not taken from the project.
 

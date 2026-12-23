@@ -19,6 +19,7 @@ exports.run = async function run() {
     !ext.extensionPath.includes("packages"),
     `the installed copy is under test, not the repo: ${ext.extensionPath}`,
   );
+  assert.strictEqual(vscode.extensions.getExtension("johnml1135.fwmd"), undefined);
   await ext.activate();
   assert.ok(ext.isActive, "the extension activated");
 

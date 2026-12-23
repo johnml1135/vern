@@ -4,8 +4,12 @@ Releases are also listed, with generated notes, on the [GitHub releases page](ht
 
 ## Unreleased
 
+**Before you update:** Vern now installs FieldWorks Markdown, an editor for `*.fw.md` files, and that editor opens those files.
+
 ### Breaking changes
 
+- **FieldWorks Markdown is installed with Vern**, on a new install and on this update, and it opens `*.fw.md` files in its Rich Text Editor. **To do:** nothing to keep it. To edit as text, run **FieldWorks Markdown: Open as Plain Text** or set `"workbench.editorAssociations": { "*.fw.md": "default" }`; or uninstall it, and Vern works without it. **Uninstalling Vern uninstalls it too, also if you had installed it yourself** ([#683](https://github.com/johnml1135/vern/issues/683)).
+- **FieldWorks Markdown 0.5.0 saves what you edit in one standard style.** Change one word in a paragraph wrapped over several lines, and the whole paragraph is saved as one line; in an edited block, list numbers run 1, 2, 3, indented code gets fences and reference-style links become direct links. Blocks you do not edit are unchanged ([its changelog](https://github.com/johnml1135/Fieldworks-Markdown/blob/v0.5.0/packages/vscode/CHANGELOG.md)).
 - **Three platforms are no longer built:** `linux-armhf` (32-bit ARM Linux), `alpine-x64` and `alpine-arm64` (Alpine Linux, and any other Linux built on musl). They cost build time in every PanGloss release and few people use them. A Vern already installed on one of them stays at the last version published for it and gets no updates.
 
 ### Other changes

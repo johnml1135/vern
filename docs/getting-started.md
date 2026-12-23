@@ -1,11 +1,13 @@
 # Getting started
 
-Vern is a Preview release. These steps cover what works in 0.5.0. The [README](../README.md) has screenshots and the list of what waits for PanGloss.
+Vern is a Preview release. These steps cover what works in 0.5.0; installing FieldWorks Markdown with Vern comes in the version after 0.6.0. The [README](../README.md) has screenshots and the list of what waits for PanGloss.
 
 ## Install
 
 1. Download the `.vsix` for your machine from the [releases page](https://github.com/johnml1135/vern/releases): `vern-win32-x64`, `vern-win32-arm64`, `vern-linux-x64`, `vern-linux-arm64`, `vern-darwin-x64` or `vern-darwin-arm64`. There is no build for 32-bit ARM Linux or for Alpine (musl) Linux.
 2. In VS Code run `Extensions: Install from VSIX...` and pick the file, or run `code --install-extension vern-<target>.vsix`.
+
+Installing Vern also installs [FieldWorks Markdown](walkthroughs/fwmd-writing-systems.md), an editor for `*.fw.md` files. From a `.vsix` file, VS Code gets it from the Marketplace; if it cannot reach it, it warns and installs Vern alone. You can uninstall it and keep Vern. Uninstalling Vern uninstalls it too, also if you had installed it yourself.
 
 The vsix carries the PanGloss binary that vern is pinned to (`pangloss.pin.json`), so no download happens at first use. To try a different binary, set `vern.pangloss.path` in your user settings; a workspace's settings file cannot set it, because Vern now starts with the window.
 

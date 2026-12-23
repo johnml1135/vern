@@ -29,6 +29,12 @@ for (const [key, asset] of Object.entries(pin.assets)) {
   const ver = /<Identity[^>]*\sVersion="([^"]+)"/.exec(manifest)?.[1];
   if (target !== key) problems.push(`${file}: TargetPlatform is ${target}, expected ${key}`);
   if (ver !== version) problems.push(`${file}: version is ${ver}, expected ${version}`);
+  // Installing vern installs FieldWorks Markdown (#573). A pack member can be removed; a dependency could not.
+  const built = JSON.parse(unzip("-p", file, "extension/package.json"));
+  if (!built.extensionPack?.includes("johnml1135.fwmd") || built.extensionDependencies)
+    problems.push(
+      `${file}: johnml1135.fwmd is not in extensionPack, or it has extensionDependencies`,
+    );
   const hashOf = (name) =>
     createHash("sha256")
       .update(execFileSync("unzip", ["-p", file, name], { maxBuffer: 1 << 28 }))

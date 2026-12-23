@@ -31,6 +31,12 @@ The pictures are rendered by a script on the public Tamil sample grammar.
 - **A supported platform.** Vern publishes one build per platform: Windows, Linux and macOS, each x64 and arm64. VS Code picks the right one. There is no build for 32-bit ARM Linux or for Alpine (musl) Linux. The macOS PanGloss binaries are unsigned and have not been tested on a Mac, so Gatekeeper may block them. There is no web version.
 - **VS Code 1.100 or later.**
 
+## FieldWorks Markdown comes with it
+
+Installing Vern also installs [FieldWorks Markdown](https://marketplace.visualstudio.com/items?itemName=johnml1135.fwmd), an editor and preview for `*.fw.md` files. It opens those files in its Rich Text Editor; **FieldWorks Markdown: Open as Plain Text** goes back. Vern works without it, so you can uninstall it. Uninstalling Vern uninstalls it too, also when you installed it yourself.
+
+**Editing there changes lines in your file.** A block you edit in the Rich Text Editor is saved in one standard style: a paragraph wrapped over several lines becomes one line, even if you changed one word. Blocks you do not edit are unchanged.
+
 ## PanGloss is bundled
 
 Each platform build contains one pinned PanGloss executable, sha256-checked when the build was made. Nothing downloads at first use, and Vern runs it as a local child process (`pangloss serve`). To try a different binary, set `vern.pangloss.path`. The PanGloss licence and its third-party notices are in the extension's `dist/pangloss-notices` folder.

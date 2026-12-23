@@ -5,6 +5,8 @@ import { describe, expect, it } from "vitest";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const pkg = JSON.parse(readFileSync(join(here, "..", "package.json"), "utf8")) as {
+  extensionPack?: string[];
+  extensionDependencies?: string[];
   contributes: {
     viewsContainers: { activitybar: { id: string; title: string; icon: string }[] };
     views: Record<string, { id: string; name: string; type?: string }[]>;
@@ -13,6 +15,14 @@ const pkg = JSON.parse(readFileSync(join(here, "..", "package.json"), "utf8")) a
   };
 };
 const c = pkg.contributes;
+
+// A pack member can be removed and vern still runs; a dependency could not (#573).
+describe("installing vern also installs FieldWorks Markdown (#573)", () => {
+  it("names it in the extension pack, not as a dependency", () => {
+    expect(pkg.extensionPack).toEqual(["johnml1135.fwmd"]);
+    expect(pkg.extensionDependencies).toBeUndefined();
+  });
+});
 
 describe("the Vern sidebar contribution (#135)", () => {
   it("is one activity-bar container with Search, Words, the Root finder, and Build a Word, in that order", () => {

@@ -41,6 +41,9 @@
   "engines": {
     "vscode": "^1.100.0"
   },
+  "extensionPack": [
+    "johnml1135.fwmd"
+  ],
   "activationEvents": [
     "onStartupFinished"
   ],

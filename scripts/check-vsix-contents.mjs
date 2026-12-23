@@ -60,4 +60,14 @@ if (missing.length) {
   );
   process.exit(1);
 }
+// Installing vern installs FieldWorks Markdown (#573). A pack member can be removed; a dependency could not.
+const built = JSON.parse(
+  execFileSync("unzip", ["-p", vsix, "extension/package.json"], { encoding: "utf8" }),
+);
+if (!built.extensionPack?.includes("johnml1135.fwmd") || built.extensionDependencies) {
+  console.error(
+    "the vsix must name johnml1135.fwmd in extensionPack and have no extensionDependencies",
+  );
+  process.exit(1);
+}
 console.log("ok");

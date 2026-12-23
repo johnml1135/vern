@@ -51,6 +51,7 @@ The first job of `ci`, `plan` (`scripts/ci-plan.mjs`, #581), decides which of th
 
 ## Running
 
+- Installing vern installs FieldWorks Markdown too (O71). Only the release's `windows-install` job fetches it from the Marketplace; `startup-activation.mjs` installs with `--do-not-include-pack-dependencies`, and the VS Code test hosts load from folders, so they reach no Marketplace.
 - `npm run test:vscode` builds, then runs @vscode/test-cli. Locally only under `xvfb-run -a`. Never set `DISPLAY=:0` (on WSL it opens VS Code on the owner's desktop). With no xvfb, let CI run it. `takeScreenshot` also refuses `:0`/`:1` and `WAYLAND_DISPLAY`.
 - `packages/vscode/test/suite/workspace-guard.test.ts` fails a `test:vscode` run that leaves `packages/vscode/test/workspace` different from the checkout (#269).
 

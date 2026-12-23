@@ -68,6 +68,9 @@ const installed = spawnSync(
     mkdtempSync(join(work, "ud-i-")),
     "--install-extension",
     vsix,
+    // Vern alone, offline: FieldWorks Markdown, the other member of its extension pack, is not fetched, so these
+    // windows also show that Vern works without it (#573). The release's Windows install test fetches it.
+    "--do-not-include-pack-dependencies",
   ],
   { encoding: "utf8" },
 );
