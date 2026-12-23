@@ -1,6 +1,8 @@
 import type { WordAnalysis } from "@vern/engine";
+import type { ProjectIndex } from "@vern/fieldworks";
 import type { SelectionState } from "@vern/ui/host";
 import { describe, expect, it } from "vitest";
+import { type GrammarProject, grammarNamed } from "./grammar-catalog.ts";
 import { type GrammarLookup, withProjects } from "./selection-projects.ts";
 
 const a = {} as WordAnalysis;
@@ -69,6 +71,27 @@ describe("withProjects", () => {
       "/cache/1b2c-1/P.fwdata",
     );
     expect(Object.values(r.projects ?? {}).map((p) => p.name)).toEqual(["P (north)", "P (south)"]);
+  });
+
+  it("names the open and an added project by their own folders, and drops them when one is removed", () => {
+    const index = { ws: () => [...ws] } as unknown as ProjectIndex;
+    const open = { sourcePath: "/fw/north/P.fwdata", cachedPath: "/cache/1b2c-1/P.fwdata" };
+    const added = {
+      source: "/fw/south/P.fwdata",
+      handle: { cachedPath: "/cache/9f3a-2/P.fwdata" },
+      index,
+    } as unknown as GrammarProject;
+    const names = (extras: GrammarProject[]) =>
+      Object.values(
+        withProjects(
+          sel(undefined, added.handle.cachedPath),
+          (p) => grammarNamed(p, open, index, extras),
+          open.cachedPath,
+        ).projects ?? {},
+      ).map((p) => p.name);
+    expect(names([added])).toEqual(["P (north)", "P (south)"]);
+    // Removed, its words are of a closed project, and the open one needs no folder.
+    expect(names([])).toEqual(["P", "P"]);
   });
 
   it("does not change its input", () => {

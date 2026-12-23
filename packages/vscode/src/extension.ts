@@ -72,6 +72,7 @@ import {
   catalogOf,
   type GrammarProject,
   GrammarProjects,
+  grammarNamed,
   openSetChanges,
   vernacularOf,
 } from "./grammar-catalog.ts";
@@ -662,21 +663,9 @@ export function activate(context: vscode.ExtensionContext): VernApi {
     return catalogOf(openGrammar(), extraProjects);
   }
 
-  /** The name and index of a project (the open one when none is named). */
-  function grammarOf(
-    project?: string,
-  ): { name: string; source: string; index: ProjectIndex } | undefined {
-    const open = session.project;
-    if (!project || project === open?.cachedPath)
-      return open && session.index
-        ? {
-            name: basename(open.sourcePath, ".fwdata"),
-            source: open.sourcePath,
-            index: session.index,
-          }
-        : undefined;
-    const p = extraProjects.find((x) => x.handle.cachedPath === project);
-    return p && { name: basename(p.source, ".fwdata"), source: p.source, index: p.index };
+  /** The name, own file and index of a project (the open one when none is named). */
+  function grammarOf(project?: string) {
+    return grammarNamed(project, session.project, session.index, extraProjects);
   }
 
   /** What a routed search needs, or undefined when `vern.grammarProjects` adds no project to the open one. */

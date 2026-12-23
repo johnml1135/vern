@@ -18,6 +18,7 @@ Select the text and run **Vern: Show Word Analysis**.
 - The status bar, and the lines that appear when you point at it, name the projects the same way.
 - If PanGloss refuses a project's roots, or a project's files change in FieldWorks, the status bar says which one with the same name.
 - If the two folders have the same name too, the whole folder path is shown instead.
+- A backup you opened (`.fwbackup`) is named by the backup's file name, as in **Tamil (Tamil 2026-01-05 1030)**. Two backups with the same file name are numbered.
 - When the names differ, nothing is added.
 
 **If it does not work**

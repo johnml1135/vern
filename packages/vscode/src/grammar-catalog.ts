@@ -1,3 +1,4 @@
+import { basename } from "node:path";
 import type { CatalogProject } from "@vern/engine";
 import type { ProjectHandle, ProjectIndex } from "@vern/fieldworks";
 
@@ -7,6 +8,27 @@ export interface GrammarProject {
   source: string;
   handle: Pick<ProjectHandle, "cachedPath" | "refresh" | "isStale" | "settled">;
   index: ProjectIndex;
+}
+
+/**
+ * The name, own file and index of the project Vern reads at `project` (the open one when none is named). The name
+ * and `source` are the project's own, never those of the copy.
+ */
+export function grammarNamed(
+  project: string | undefined,
+  open: { sourcePath: string; cachedPath: string } | undefined,
+  openIndex: ProjectIndex | undefined,
+  extras: readonly GrammarProject[],
+): { name: string; source: string; index: ProjectIndex } | undefined {
+  const named = (source: string, index: ProjectIndex) => ({
+    name: basename(source, ".fwdata"),
+    source,
+    index,
+  });
+  if (!project || project === open?.cachedPath)
+    return open && openIndex ? named(open.sourcePath, openIndex) : undefined;
+  const p = extras.find((x) => x.handle.cachedPath === project);
+  return p && named(p.source, p.index);
 }
 
 export interface GrammarProjectsDeps {
