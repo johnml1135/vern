@@ -3,12 +3,12 @@
 // where @vscode/test-electron puts them whatever its cache path is.
 import {
   existsSync,
+  lstatSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
   renameSync,
   rmSync,
-  statSync,
 } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -17,7 +17,8 @@ import { downloadAndUnzipVSCode } from "@vscode/test-electron";
 const RELEASES = "https://update.code.visualstudio.com/api/releases/stable";
 // What @vscode/test-electron writes into an installation once it is whole.
 const COMPLETE = "is-complete";
-const STAGING = "staging-";
+// Ours alone: VERN_VSCODE_CACHE may name a folder that holds other things, and these are deleted.
+const STAGING = "vern-vscode-staging-";
 /** Old versions are removed when a new one is installed; the one before it stays for runs that already use it. */
 const KEEP = 2;
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -41,15 +42,25 @@ function buildPlatform() {
 
 const newestFirst = (a, b) => b.localeCompare(a, "en", { numeric: true });
 
-/** The complete versions of this platform in the cache, newest first. */
-function installed(cache, platform) {
+/** Every version of this platform that has a folder in the cache, whole or not. */
+function folders(cache, platform) {
   const prefix = `vscode-${platform}-`;
   return readdirSync(cache)
     .filter((n) => n.startsWith(prefix) && /^[0-9.]+$/.test(n.slice(prefix.length)))
-    .filter((n) => existsSync(join(cache, n, COMPLETE)))
-    .map((n) => n.slice(prefix.length))
-    .sort(newestFirst);
+    .map((n) => n.slice(prefix.length));
 }
+
+const isComplete = (cache, platform, version) =>
+  existsSync(join(cache, `vscode-${platform}-${version}`, COMPLETE));
+
+/** The complete versions, newest first. */
+const installed = (cache, platform) =>
+  folders(cache, platform)
+    .filter((v) => isComplete(cache, platform, v))
+    .sort(newestFirst);
+
+// The proxy settings npm_config_proxy and npm_config_https_proxy are not read here (the library's download does read
+// them): behind such a proxy this fails, and a run with an empty cache with it.
 
 async function latestStable(cache, platform) {
   try {
@@ -66,15 +77,36 @@ async function latestStable(cache, platform) {
   }
 }
 
+// Cleanup never fails a run: an entry may vanish under it, and Windows refuses to delete a file in use.
+function cleanup(path, work) {
+  try {
+    work();
+  } catch (e) {
+    console.warn(`VS Code cache: could not clean up ${path} (${e.code ?? e.message})`);
+  }
+}
+
+const remove = (path) => rmSync(path, { recursive: true, force: true });
+
 function prune(cache, platform, used) {
-  for (const version of installed(cache, platform).slice(KEEP))
-    if (version !== used)
-      rmSync(join(cache, `vscode-${platform}-${version}`), { recursive: true, force: true });
+  const keep = new Set([used, ...installed(cache, platform).slice(0, KEEP)]);
+  // A folder with no marker is what a removal that stopped part-way left: no run builds under this name.
+  for (const version of folders(cache, platform)) {
+    if (keep.has(version)) continue;
+    const path = join(cache, `vscode-${platform}-${version}`);
+    cleanup(path, () => {
+      // The marker first, so that a half-removed copy is not taken for a whole one.
+      rmSync(join(path, COMPLETE), { force: true });
+      remove(path);
+    });
+  }
   // Left by a run that was killed while it downloaded.
   for (const name of readdirSync(cache)) {
+    if (!name.startsWith(STAGING)) continue;
     const path = join(cache, name);
-    if (name.startsWith(STAGING) && Date.now() - statSync(path).mtimeMs > DAY_MS)
-      rmSync(path, { recursive: true, force: true });
+    cleanup(path, () => {
+      if (Date.now() - lstatSync(path).mtimeMs > DAY_MS) remove(path);
+    });
   }
 }
 
@@ -92,6 +124,9 @@ export async function ensureVSCode(
     latest = latestStable,
   } = {},
 ) {
+  // `vscode-test --code-version` would be silently ignored: the configs name the executable themselves.
+  if (process.argv.some((a) => /^--code-?version/i.test(a)))
+    throw new Error("--code-version is not supported: these tests run the newest stable VS Code");
   mkdirSync(cache, { recursive: true });
   const number = version === "stable" ? await latest(cache, platform) : version;
   const name = `vscode-${platform}-${number}`;
@@ -108,10 +143,10 @@ export async function ensureVSCode(
         if (!existsSync(join(final, COMPLETE))) throw e;
       }
     } finally {
-      rmSync(staging, { recursive: true, force: true });
+      cleanup(staging, () => remove(staging));
     }
-    prune(cache, platform, number);
   }
+  prune(cache, platform, number);
   // Finds it there and only says where the executable is.
   return download({ version: number, platform, cachePath: cache });
 }

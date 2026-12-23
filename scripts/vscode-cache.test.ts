@@ -1,7 +1,15 @@
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  utimesSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { ensureVSCode, vscodeCachePath } from "./vscode-cache.mjs";
 
 describe("the shared VS Code folder", () => {
@@ -65,5 +73,60 @@ describe("ensureVSCode", () => {
       "vscode-linux-x64-1.10.0",
       "vscode-linux-x64-1.11.0",
     ]);
+  });
+
+  const old = (path: string) => utimesSync(path, new Date(0), new Date(0));
+
+  it("removes only its own old staging folders, also when nothing is downloaded", async () => {
+    const o = options();
+    await ensureVSCode("1.2.3", o);
+    const [gone, young, foreign] = [
+      "vern-vscode-staging-old",
+      "vern-vscode-staging-new",
+      "staging-x",
+    ];
+    for (const name of [gone, young, foreign]) mkdirSync(join(o.cache, name));
+    old(join(o.cache, gone));
+    old(join(o.cache, foreign));
+    await ensureVSCode("1.2.3", o);
+    expect(readdirSync(o.cache).sort()).toEqual([foreign, young, "vscode-linux-x64-1.2.3"]);
+  });
+
+  // Windows and root delete from a read-only folder, so there is nothing to fail there.
+  it.skipIf(process.platform === "win32" || process.getuid?.() === 0)(
+    "warns, and still runs, when a folder cannot be removed",
+    async () => {
+      const o = options();
+      const stuck = join(o.cache, "vern-vscode-staging-stuck");
+      mkdirSync(join(stuck, "locked", "file"), { recursive: true });
+      chmodSync(join(stuck, "locked"), 0o500);
+      old(stuck);
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+      try {
+        await expect(ensureVSCode("1.2.3", o)).resolves.toContain("1.2.3");
+        expect(warn).toHaveBeenCalledWith(expect.stringContaining(stuck));
+      } finally {
+        warn.mockRestore();
+        chmodSync(join(stuck, "locked"), 0o700);
+      }
+    },
+  );
+
+  it("uses the newest copy it has when the newest release cannot be asked for", async () => {
+    const o = options();
+    vi.stubGlobal("fetch", async () => {
+      throw new Error("offline");
+    });
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      await expect(ensureVSCode("stable", o)).rejects.toThrow("offline");
+      await ensureVSCode("1.9.0", o);
+      await ensureVSCode("1.10.0", o);
+      expect(await ensureVSCode("stable", o)).toContain("1.10.0");
+      expect(o.downloads).toEqual(["1.9.0", "1.10.0"]);
+    } finally {
+      warn.mockRestore();
+      vi.unstubAllGlobals();
+    }
   });
 });
