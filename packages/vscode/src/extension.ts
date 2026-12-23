@@ -5,6 +5,7 @@ import {
   type CatalogProject,
   CONFIG_FILE,
   type EngineState,
+  emptyDocument,
   type PanGlossEngine,
   type Result,
   type RoutedSearchDeps,
@@ -736,7 +737,9 @@ export function activate(context: vscode.ExtensionContext): VernApi {
       (cached) => {
         const lang = defaultTagOf(cached);
         const read = lang ? readRoots(folder, lang) : undefined;
-        return read?.ok ? (read.value ?? "none") : undefined;
+        if (!read?.ok) return undefined;
+        // PanGloss takes a document only under the grammar's own name.
+        return read.value ?? emptyDocument(stemStore.nameOf(cached), "", null);
       },
       (p, notice) => lexiconNotices.set(p, notice),
     )

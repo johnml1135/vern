@@ -40,7 +40,7 @@ describe("sendRoots", () => {
 
   it("takes the roots back when the file is gone", async () => {
     const e = engine(doc("a"));
-    await sendRoots(e.engines, () => "none", heard);
+    await sendRoots(e.engines, () => emptyDocument("g", "", null), heard);
     expect(e.sent.map((d) => d.entries)).toEqual([[]]);
   });
 
@@ -52,7 +52,7 @@ describe("sendRoots", () => {
       heard,
     );
     const never = engine();
-    await sendRoots(never.engines, () => "none", heard);
+    await sendRoots(never.engines, () => emptyDocument("g", "", null), heard);
     const broken = engine(doc("a"));
     await sendRoots(broken.engines, () => undefined, heard);
     expect([same.sent, never.sent, broken.sent]).toEqual([[], [], []]);

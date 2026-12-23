@@ -2946,6 +2946,72 @@ suite("vern integration on the tam sample", () => {
     }
   });
 
+  test("a .pangloss folder that arrives, is swapped or goes gives and takes back its word list and added roots (#689)", async () => {
+    const folder = join(m.workspace, ".pangloss");
+    const note = join(m.workspace, "folder-689.md");
+    const listed = m.wordList.misspelling;
+    // A Tamil string the sample grammar does not know, and takes as a noun stem.
+    const root = "ரொட்டா";
+    const aside = mkdtempSync(join(dirname(m.workspace), "lists-aside-"));
+    const at = (name: string) => join(aside, name);
+    try {
+      writeFileSync(note, `${listed} ${root}\n`);
+      const doc = await vscode.workspace.openTextDocument(note);
+      await vscode.window.showTextDocument(doc);
+      const marked = () => api.spellFindings(doc.uri).map((f) => f.word);
+      const marks = (...words: string[]) =>
+        until(
+          () => marked().join() === words.join(),
+          `${words.join() || "nothing"} marked, not ${marked().join()}`,
+          60_000,
+        );
+      if (existsSync(folder)) renameSync(folder, at("before"));
+      await marks(listed, root);
+
+      // The roots file as Add Root writes it, then taken away: the folder's files arrive with it below.
+      const index = api.getIndex();
+      assert.ok(index);
+      const noun = classPickerFromIndex(index, "en").find((c) => c.label === "Noun");
+      await vscode.commands.executeCommand("vern.addRoot", {
+        stem: root,
+        classId: noun?.signature.pos?.id,
+      });
+      await marks(listed);
+      mkdirSync(at("shared"));
+      cpSync(join(folder, "roots.ta.json"), join(at("shared"), "roots.ta.json"));
+      writeFileSync(
+        join(at("shared"), "word-lists.ta.toml"),
+        `format = "pangloss-word-lists/v2"\nlanguage = "ta"\naccepted = ["${listed.normalize("NFD")}"]\nignored = []\n`,
+      );
+      rmSync(folder, { recursive: true });
+      await marks(listed, root);
+
+      // It arrives, as with a first pull.
+      renameSync(at("shared"), folder);
+      await marks();
+      // Another folder put in its place in one go: VS Code reports only that `.pangloss` changed.
+      mkdirSync(at("empty"));
+      await sleep(2000);
+      renameSync(folder, at("shared"));
+      renameSync(at("empty"), folder);
+      await marks(listed, root);
+      await sleep(2000);
+      renameSync(folder, at("empty"));
+      renameSync(at("shared"), folder);
+      await marks();
+      // And it goes.
+      renameSync(folder, at("shared"));
+      await marks(listed, root);
+    } finally {
+      rmSync(folder, { recursive: true, force: true });
+      if (existsSync(at("before"))) renameSync(at("before"), folder);
+      else mkdirSync(folder, { recursive: true });
+      rmSync(aside, { recursive: true, force: true });
+      rmSync(note, { force: true });
+      await vscode.commands.executeCommand("workbench.action.closeAllEditors");
+    }
+  });
+
   test("a number has no squiggle and is not an unknown word, until no_letter = false in the text policy (#524, PanGloss#1528)", async () => {
     const policyFile = join(m.workspace, ".pangloss", "text-policy.ta.toml");
     const note = join(m.workspace, "numbers-524.md");
