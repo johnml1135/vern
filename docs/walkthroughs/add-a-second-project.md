@@ -44,6 +44,7 @@ The message shows one line until you open it with its arrow. Here it goes on to 
 - **... is already open**: that project is your main one, or it is added and open.
 - No project chosen yet, or you ran **Close FieldWorks Project**: **Add** works like **Pick FieldWorks Project**. After a close, the projects you added before come back with the one you pick.
 - Both projects have the same language: your main project answers for it.
+- A language with no ISO code has a tag such as `qaa-x-abc` in FieldWorks. The part after `x` names the language: a project with `qaa-x-def` is another language, and Vern does not use it for `qaa-x-abc`.
 
 In FieldWorks Markdown's pickers, the line **No open project has the language "..."** now adds a project too: press **Enter** on it, then click **▾** again.
 

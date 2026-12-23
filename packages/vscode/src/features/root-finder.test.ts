@@ -45,7 +45,7 @@ async function setup() {
     stems: { kitabu: [choice("kitab")], kiti: [choice("kit")] },
   });
   await engine.loadProject("p");
-  const catalog = { now: catalogOf([["p", "x"]]) };
+  const catalog = { now: catalogOf([["p", "sw"]]) };
   const read: string[] = [];
   const log: string[] = [];
   let grammars = () => {};
@@ -119,9 +119,9 @@ async function setup() {
   };
 }
 
-const P: Open = ["p", "x"];
-/** A project that takes words from `p`: its own language `x-TZ` was `p`'s by the router's primary-subtag match. */
-const TZ: Open = ["tz", "x-TZ"];
+const P: Open = ["p", "sw"];
+/** A project that takes words from `p`: its own language `sw-TZ` was `p`'s by the router's same-language match. */
+const TZ: Open = ["tz", "sw-TZ"];
 
 describe("the Root finder follows the open grammars (#614)", () => {
   beforeEach(() => {

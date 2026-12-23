@@ -4,6 +4,7 @@ import {
   isFontName,
   type LanguageBreakdown,
   type LensSpan,
+  privateLanguage,
 } from "@vern/engine";
 import { percent } from "./format.ts";
 import { LatestOnly } from "./latest-only.ts";
@@ -181,11 +182,14 @@ export interface WritingSystemKinds {
   readonly kind: string;
 }
 
-/** A tag's language and script, the script filled in by likely subtags (`ta` is `ta`+`Taml`); undefined for a tag Intl rejects. */
+/**
+ * A tag's language and script, the script filled in by likely subtags (`ta` is `ta`+`Taml`), and the language a private
+ * part names, which `Intl` drops; undefined for a tag Intl rejects.
+ */
 function languageScript(tag: string): string | undefined {
   try {
     const l = new Intl.Locale(tag).maximize();
-    return `${l.language}-${l.script ?? ""}`;
+    return `${l.language}-${l.script ?? ""}-${privateLanguage(tag) ?? ""}`;
   } catch {
     return undefined;
   }

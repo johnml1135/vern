@@ -65,6 +65,14 @@ describe("the pinned dictionary list", () => {
     expect(dictionaryFor("sw")).toBeUndefined();
     expect(dictionaryFor("zzz")).toBeUndefined();
   });
+
+  it("gives a language named in the private part no other language's dictionary (#646)", () => {
+    const [en] = PINNED_DICTIONARIES.dictionaries;
+    if (!en) throw new Error("no pinned dictionary");
+    const list = { ...PINNED_DICTIONARIES, dictionaries: [{ ...en, tag: "qaa-x-abc" }] };
+    expect(dictionaryFor("qaa-x-def", list)).toBeUndefined();
+    expect(dictionaryFor("qaa-Latn-x-abc", list)?.tag).toBe("qaa-x-abc");
+  });
 });
 
 describe("source choice", () => {

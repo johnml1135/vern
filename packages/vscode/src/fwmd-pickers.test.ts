@@ -403,3 +403,31 @@ describe("FieldWorks Markdown pickers", () => {
     expect(registerPickers({ apiVersion: 1 }, {} as PickerHost)).toBeUndefined();
   });
 });
+
+describe("pickers with private-use languages (#646)", () => {
+  const project = (name: string, tag: string): PickerGrammar => ({
+    project: `/${name}`,
+    name,
+    ws: [{ id: tag, kind: "vern" }],
+  });
+  const abc = project("abc", "qaa-x-abc");
+  const def = project("def", "qaa-x-def");
+
+  it("takes the project of the language, not the chosen one with another", () => {
+    const request = { kind: "morpheme", lang: "qaa-x-def" } as const;
+    expect(grammarFor(request, [abc, def])?.name).toBe("def");
+    expect(grammarFor(request, [abc])).toBeUndefined();
+  });
+
+  it("says no open project has the language, and loads no grammar", async () => {
+    const engine = vi.fn(async () => ok(await fake({})));
+    const { qp } = setup(
+      ok(await fake({})),
+      { grammars: async () => [abc], engine },
+      { kind: "morpheme", lang: "qaa-x-def" },
+    );
+    await settle();
+    expect(qp.labels()).toEqual(['No open project has the language "qaa-x-def"']);
+    expect(engine).not.toHaveBeenCalled();
+  });
+});

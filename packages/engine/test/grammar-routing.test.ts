@@ -13,6 +13,8 @@ import {
   type ScreenObject,
   type SourceFile,
   searchFilesRouted,
+  vernacularMatcher,
+  vernacularTagFor,
 } from "../src/index.ts";
 
 const SWH = "/cache/swh.fwdata";
@@ -355,5 +357,75 @@ describe(".fw.md sidecar (#252)", () => {
     ]);
     expect(rs).toHaveLength(2);
     for (const r of rs) expect(r).toMatchObject({ skipped: true });
+  });
+});
+
+describe("tags that name their language in the private part (#646)", () => {
+  const two: CatalogProject[] = [
+    { project: "abc", vernacular: ["qaa-x-abc"] },
+    { project: "def", vernacular: ["qaa-fonipa-x-def-etic"] },
+  ];
+  const onlyDef = two.slice(1);
+
+  it("routes each to its own language, whatever the script and variants", () => {
+    for (const tag of ["qaa-x-abc", "QAA-X-ABC", "qaa-Latn-x-abc", "qaa-fonipa-x-abc-etic"])
+      expect(chooseGrammar([tag], two, "def")?.project, tag).toBe("abc");
+    expect(chooseGrammar(["qaa-x-def"], two, "abc")?.project).toBe("def");
+    expect(chooseGrammar(["qaa-x-def-audio"], two)?.project).toBe("def");
+  });
+
+  it("has no project when only another language is open", () => {
+    for (const tag of ["qaa-x-abc", "qaa-Latn-x-abc", "qaa", "qaa-x-audio", "x-def"])
+      expect(chooseGrammar([tag], onlyDef, "def"), tag).toBeUndefined();
+    expect(chooseGrammar(["x-abc"], [{ project: "p", vernacular: ["x-def"] }])).toBeUndefined();
+    for (const lang of ["qtz", "mis", "mul", "und"]) {
+      const one = [{ project: "p", vernacular: [`${lang}-x-abc`] }];
+      expect(chooseGrammar([`${lang}-x-def`], one), lang).toBeUndefined();
+      expect(chooseGrammar([`${lang}-Latn-x-abc`], one)?.project, lang).toBe("p");
+    }
+    expect(vernacularMatcher(["qaa-x-def"])(["qaa-x-abc"])).toBe(false);
+    expect(vernacularTagFor("qaa-x-abc", ["qaa-x-def"])).toBeUndefined();
+    expect(vernacularTagFor("qaa-Latn-x-abc", ["qaa-x-def", "qaa-x-abc"])).toBe("qaa-x-abc");
+  });
+
+  it("still never crosses scripts", () => {
+    const latn = [{ project: "p", vernacular: ["qaa-Latn-x-abc"] }];
+    expect(chooseGrammar(["qaa-Cyrl-x-abc"], latn)).toBeUndefined();
+  });
+
+  it("leaves a real language matching by its first part", () => {
+    const real: CatalogProject[] = [
+      { project: "ta", vernacular: ["ta"] },
+      { project: "sr", vernacular: ["sr-Cyrl"] },
+      { project: "seh", vernacular: ["seh"] },
+    ];
+    expect(chooseGrammar(["ta-IN"], real)?.project).toBe("ta");
+    expect(chooseGrammar(["sr-Latn"], real)).toBeUndefined();
+    expect(chooseGrammar(["seh-x-dialect"], real)?.project).toBe("seh");
+    expect(chooseGrammar(["seh"], [{ project: "d", vernacular: ["seh-x-dialect"] }])?.project).toBe(
+      "d",
+    );
+  });
+
+  it("sends a search's span to its own project and skips it when only another is open", async () => {
+    const t = routed();
+    const body = file(
+      "p.xml",
+      '<p xml:lang="qaa-x-abc">kitabu</p><p xml:lang="qaa-x-def">buku</p>',
+    );
+    const both = [
+      { project: SWH, vernacular: ["qaa-x-abc"] },
+      { project: IND, vernacular: ["qaa-x-def"] },
+    ];
+    await searchFilesRouted(t.deps({ catalog: both }), query, [body]);
+    expect([t.asked[SWH], t.asked[IND]]).toEqual([["kitabu"], ["buku"]]);
+
+    const one = routed();
+    const unrouted: number[] = [];
+    await searchFilesRouted(one.deps({ catalog: both.slice(1) }), query, [body], {
+      onUnrouted: (_p, n) => unrouted.push(n),
+    });
+    expect([one.asked[SWH], one.asked[IND]]).toEqual([undefined, ["buku"]]);
+    expect(unrouted).toEqual([1]);
   });
 });

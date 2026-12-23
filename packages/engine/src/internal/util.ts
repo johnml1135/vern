@@ -9,8 +9,28 @@ export const fail = <T>(code: string, message: string): Result<T> => ({
   error: { code, message },
 });
 
-/** The primary language subtag of a BCP 47 tag, lowercased. */
-export const primary = (tag: string): string => tag.toLowerCase().split("-")[0] as string;
+/** First subtags that name no language: the private-use range, a wholly private tag, and `mis`, `mul`, `und`. */
+const NO_LANGUAGE = /^(q[a-t][a-z]|x|mis|mul|und)$/;
+
+/** Private-use subtags FieldWorks writes for a kind of writing system (libpalaso `CommonPrivateUseVariants`), not a language. */
+const KINDS = new Set(["audio", "emic", "etic"]);
+
+/**
+ * For a tag whose first subtag names no language, that subtag and the name in the private part, which FieldWorks puts
+ * first after `x` (`qaa-Latn-x-abc` -> `qaa-x-abc`; libpalaso `IetfLanguageTag`). Undefined for any other language.
+ */
+export function privateLanguage(tag: string): string | undefined {
+  const parts = tag.toLowerCase().split("-");
+  const first = parts[0] as string;
+  if (!NO_LANGUAGE.test(first)) return undefined;
+  const x = parts.indexOf("x");
+  const name = x < 0 ? undefined : parts[x + 1];
+  return name && !KINDS.has(name) ? `${first}-x-${name}` : first;
+}
+
+/** What makes two tags the same language, script aside: the primary subtag, else `privateLanguage`. */
+export const languageKey = (tag: string): string =>
+  privateLanguage(tag) ?? (tag.toLowerCase().split("-")[0] as string);
 
 /** Lets timers and I/O run; used between files so a large workspace cannot freeze the host. */
 export const yieldToLoop = (): Promise<void> => new Promise((r) => setTimeout(r, 0));

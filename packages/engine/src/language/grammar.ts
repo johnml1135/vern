@@ -1,4 +1,4 @@
-import { primary } from "../internal/util.ts";
+import { languageKey } from "../internal/util.ts";
 /** One project the router can send spans to: the pool key (the cached copy's path) and its vernacular writing systems. */
 export interface CatalogProject {
   project: string;
@@ -25,20 +25,20 @@ const exact = (tag: string, catalog: readonly CatalogProject[]): CatalogProject[
   return catalog.filter((p) => p.vernacular.some((v) => v.toLowerCase() === t));
 };
 
-/** Same language by primary subtag, but never across scripts: sr-Latn is not sr-Cyrl. A tag without a script may match either. */
+/** Same language (`languageKey`), but never across scripts: sr-Latn is not sr-Cyrl. A tag without a script may match either. */
 const byPrimary = (tag: string, catalog: readonly CatalogProject[]): CatalogProject[] => {
   const sc = script(tag);
   return catalog.filter((p) =>
     p.vernacular.some((v) => {
       const vs = script(v);
-      return primary(v) === primary(tag) && !(sc && vs && sc !== vs);
+      return languageKey(v) === languageKey(tag) && !(sc && vs && sc !== vs);
     }),
   );
 };
 
 /**
  * The project for a span (#21). Walks the span's ordered languages (the first is its primary, O24)
- * and takes the first one (exact tags across the whole set first, then primary-subtag matches, never across scripts) a project's vernacular writing systems include; when several projects
+ * and takes the first one (exact tags across the whole set first, then same-language matches (`languageKey`), never across scripts) a project's vernacular writing systems include; when several projects
  * include it, the default project if it is one of them, else the first in catalog order. An empty
  * language set goes to the default project. A set that no project matches has no choice: the span
  * is skipped (not sent to the default project, whose grammar does not know the language).
@@ -49,7 +49,7 @@ export function chooseGrammar(
   defaultProject?: string,
 ): GrammarChoice | undefined {
   if (languages.length === 0) return defaultProject ? { project: defaultProject } : undefined;
-  // An exact tag anywhere in the set beats a primary-subtag match on an earlier language.
+  // An exact tag anywhere in the set beats a same-language match on an earlier language.
   for (const match of [exact, byPrimary]) {
     for (const language of languages) {
       const found = match(language, catalog);
@@ -62,7 +62,7 @@ export function chooseGrammar(
 
 /**
  * A test for whether a span's languages count for a project with these vernacular writing systems:
- * the same rule as `chooseGrammar` over that one project (primary-subtag match, never across
+ * the same rule as `chooseGrammar` over that one project (same-language match, never across
  * scripts; an empty set counts, as it goes to the default project).
  */
 export function vernacularMatcher(
@@ -74,7 +74,7 @@ export function vernacularMatcher(
     languages.length > 0 && chooseGrammar(languages, catalog, only) !== undefined;
 }
 
-/** The tag, among a project's vernacular writing systems, that stands for a span language: the exact tag, else the same language by primary subtag, never across scripts. */
+/** The tag, among a project's vernacular writing systems, that stands for a span language: the exact tag, else the same language (`languageKey`), never across scripts. */
 export function vernacularTagFor(
   language: string,
   vernacular: readonly string[],
@@ -88,7 +88,7 @@ export function vernacularTagFor(
     vernacular.find((v) => v.toLowerCase() === t) ??
     vernacular.find((v) => {
       const vs = script(v);
-      return primary(v) === primary(language) && !(sc && vs && sc !== vs);
+      return languageKey(v) === languageKey(language) && !(sc && vs && sc !== vs);
     })
   );
 }

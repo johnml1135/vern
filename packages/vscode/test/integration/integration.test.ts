@@ -1885,6 +1885,15 @@ suite("vern integration on the tam sample", () => {
       await wordsBecome(true, "the Words view to check the second language (#613)");
       assert.deepStrictEqual(listedWords(false), [], "no word is left under No grammar");
       await takeScreenshot("add-project-checked", { theme: "both", settleMs: 500 });
+      // Another private-use language is not the added one, so its text has no grammar (#646).
+      const other = join(dir, "other.fw.md");
+      writeFileSync(other, readFileSync(note, "utf8").replace("qaa-x-two", "qaa-x-other"));
+      const elsewhere = await vscode.workspace.openTextDocument(vscode.Uri.file(other));
+      await vscode.window.showTextDocument(elsewhere);
+      await until(noGrammar, "no grammar for another private-use language", 60_000);
+      assert.deepStrictEqual(api.spellFindings(elsewhere.uri), []);
+      await vscode.commands.executeCommand("workbench.action.closeActiveEditor");
+      rmSync(other);
       await vscode.commands.executeCommand("vern.addProject", { path: second });
       assert.deepStrictEqual(listed(), [second], "never written twice");
 

@@ -355,6 +355,13 @@ describe("vernacular style", () => {
 });
 
 describe("sameLanguageScript", () => {
+  it("tells apart the languages a private part names (#646)", () => {
+    expect(sameLanguageScript("qaa-x-abc", "qaa-x-def")).toBe(false);
+    expect(sameLanguageScript("qaa-x-abc", "qaa")).toBe(false);
+    expect(sameLanguageScript("qaa-x-abc", "qaa-x-ABC-etic")).toBe(true);
+    expect(sameLanguageScript("seh-x-dialect", "seh")).toBe(true);
+  });
+
   it("matches a bare tag to its script tag, both ways, and not another script or language", () => {
     expect(sameLanguageScript("ta", "ta-Taml")).toBe(true);
     expect(sameLanguageScript("ta-Taml", "ta")).toBe(true);

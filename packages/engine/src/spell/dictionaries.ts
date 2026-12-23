@@ -9,6 +9,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
+import { languageKey } from "../internal/util.ts";
 import list from "./data/dictionaries.json" with { type: "json" };
 
 /** One pinned wooorm/dictionaries release: what to download, how to check it, and under which licence. */
@@ -56,11 +57,10 @@ export function dictionaryListProblems(l: DictionaryList = PINNED_DICTIONARIES):
 }
 
 const lower = (s: string) => s.toLowerCase();
-const primary = (s: string) => lower(s).split("-")[0] ?? "";
 
 /**
- * The pinned entry for a language tag: the exact tag first, then the same primary subtag when exactly one
- * regional or script variant matches, else the bare primary tag (`en-NZ` -> `en`). Undefined when none fits.
+ * The pinned entry for a language tag: the exact tag first, then the same language (`languageKey`) when exactly one
+ * regional or script variant matches, else the bare tag of the language (`en-NZ` -> `en`). Undefined when none fits.
  */
 export function dictionaryFor(
   tag: string,
@@ -68,9 +68,9 @@ export function dictionaryFor(
 ): DictionaryEntry | undefined {
   const exact = l.dictionaries.find((d) => lower(d.tag) === lower(tag));
   if (exact) return exact;
-  const bare = l.dictionaries.find((d) => lower(d.tag) === primary(tag));
+  const bare = l.dictionaries.find((d) => lower(d.tag) === languageKey(tag));
   if (bare) return bare;
-  const same = l.dictionaries.filter((d) => primary(d.tag) === primary(tag));
+  const same = l.dictionaries.filter((d) => languageKey(d.tag) === languageKey(tag));
   return same.length === 1 ? same[0] : undefined;
 }
 
