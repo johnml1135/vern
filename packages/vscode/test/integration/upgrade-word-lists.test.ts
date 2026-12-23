@@ -293,7 +293,7 @@ suite("vern word lists from 0.4.0 on the tam sample", () => {
 
   test("a list two projects of one name refuse is told once, naming both by folder (#606)", async () => {
     // A second project with the sample's own name, in another folder.
-    const copy = join(manifest.workspace, "..", "second-copy");
+    const copy = join(manifest.workspace, "..", "secondcopy");
     cpSync(dirname(manifest.project), copy, { recursive: true });
     const path = await startOn(list("sw", ""));
     try {
@@ -304,10 +304,13 @@ suite("vern word lists from 0.4.0 on the tam sample", () => {
         word: manifest.wordList.misspelling,
         project: api.extraProjects()[0]?.cachedPath,
       });
+      // The hover is markdown, which escapes punctuation: the folder's name has none.
       await until(
-        () => api.statusTooltip().includes("second-copy"),
+        () => api.statusTooltip().includes("secondcopy"),
         "the second grammar's refusal in the hover",
-      );
+      ).catch((e) => {
+        throw new Error(`${e.message}\n${api.statusTooltip()}\n${api.outputTrace().join("\n")}`);
+      });
       await vscode.commands.executeCommand("workbench.action.closeAllEditors");
       await vscode.commands.executeCommand("notifications.clearAll");
       const story = vscode.Uri.file(join(manifest.workspace, manifest.story.file));
@@ -318,7 +321,7 @@ suite("vern word lists from 0.4.0 on the tam sample", () => {
         "ta",
         manifest.wordList.misspelling,
       );
-      const both = /for .+ \(.+\) and .+ \(second-copy\), so words in it may be marked/;
+      const both = /for .+ \(.+\) and .+ \(secondcopy\), so words in it may be marked/;
       await notice(both);
       assert.strictEqual((await notices(REFUSED)).length, 1, "one warning for both");
       await takeScreenshot("keep-your-words-two-refused", {
@@ -333,7 +336,7 @@ suite("vern word lists from 0.4.0 on the tam sample", () => {
 
       await setSetting("grammarProjects", undefined);
       await until(
-        () => !api.statusTooltip().includes("second-copy"),
+        () => !api.statusTooltip().includes("secondcopy"),
         "the removed project leaves the hover at once",
       );
       assert.match(api.statusText(), /\$\(warning\)/, "the first grammar still refuses it");

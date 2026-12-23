@@ -64,7 +64,7 @@ Save the file.
 
 ![The Command Palette offering Vern: Open Refused File](img/keep-your-words-palette.png)
 
-With two open grammars for one language, the warning, the hover and **Vern: Open Refused File** name every one of them that refused the file, as in `.pangloss/word-lists.ta.toml for tam and swh`. Two projects with one name get their folder added, as in `tam (second-copy)`. A reason that differs from grammar to grammar is given with each.
+With two open grammars for one language, the warning, the hover and **Vern: Open Refused File** name every one of them that refused the file, as in `.pangloss/word-lists.ta.toml for tam and swh`. Two projects with one name get their folder added, as in `tam (secondcopy)`. A reason that differs from grammar to grammar is given with each.
 
 ![One warning naming two projects of one name that both refused the word list, each with its folder, in the light theme](img/keep-your-words-two-refused.light.png)
 
