@@ -37,14 +37,18 @@ export async function chooseRefused(
   pick: (files: readonly RefusedFile[]) => PromiseLike<string | undefined>,
 ): Promise<string | undefined> {
   if (path !== undefined) return refusedFile(path, notices, refusedLists);
+  // A list file is listed once, however many reasons it was refused for.
+  const lists = new Map<string, string[]>();
+  for (const l of refusedLists)
+    lists.set(l.path, [
+      ...(lists.get(l.path) ?? []),
+      l.grammar ? `${l.grammar}: ${l.reason}` : l.reason,
+    ]);
   const files = [
     ...notices.flatMap((n) =>
       n.file ? [{ file: n.file, detail: `${baseName(n.project)}: ${n.message}` }] : [],
     ),
-    ...refusedLists.map((l) => ({
-      file: l.path,
-      detail: l.grammar ? `${l.grammar}: ${l.reason}` : l.reason,
-    })),
+    ...[...lists].map(([file, details]) => ({ file, detail: details.join("; ") })),
   ];
   return files.length > 1 ? pick(files) : files[0]?.file;
 }

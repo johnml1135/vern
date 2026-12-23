@@ -91,6 +91,7 @@ import {
   openBackupFile,
   pickerRows,
 } from "./project-choice.ts";
+import { toldApart } from "./project-names.ts";
 import { POLL_MS, ProjectSession, SETTLE_MS, watchProjectFolder } from "./project-session.ts";
 import { defaultProjectsFolder, type ProjectEntry } from "./projects.ts";
 import type { RootFinderController } from "./root-finder-controller.ts";
@@ -380,6 +381,21 @@ export function activate(context: vscode.ExtensionContext): VernApi {
   /** The refused word lists of the grammars open now. */
   const openRefusals = () =>
     listRefusals.list(catalogOf(openGrammar(), extraProjects).map((c) => c.project));
+  /** A project's own file, not the copy Vern reads. */
+  const sourceOf = (p: string) =>
+    session.project?.cachedPath === p
+      ? session.project.sourcePath
+      : extraProjects.find((x) => x.handle.cachedPath === p)?.source;
+  /** What each of these projects is called, two with one name told apart (#606). */
+  const grammarLabels = (projects: readonly string[]) => {
+    const names = toldApart(
+      projects.map((p) => ({
+        name: grammarOf(p)?.name ?? basename(p, ".fwdata"),
+        source: sourceOf(p) ?? p,
+      })),
+    );
+    return new Map(projects.map((p, i) => [p, names[i]]));
+  };
   const refusalTooltip = (markdown: string) => {
     const tooltip = new vscode.MarkdownString(markdown);
     tooltip.isTrusted = { enabledCommands: [OPEN_REFUSED_COMMAND] };
@@ -434,7 +450,9 @@ export function activate(context: vscode.ExtensionContext): VernApi {
         const holders = catalogOf(openGrammar(), extraProjects).filter((c) =>
           c.vernacular.some((v) => v.toLowerCase() === tag),
         );
-        return holders.length > 1 ? grammarOf(project)?.name : undefined;
+        return holders.length > 1
+          ? grammarLabels(holders.map((c) => c.project)).get(project)
+          : undefined;
       },
     },
   );
@@ -954,10 +972,7 @@ export function activate(context: vscode.ExtensionContext): VernApi {
     workspaceFolder: () => vscode.workspace.workspaceFolders?.[0]?.uri.fsPath,
     nameOf: (p) => grammarOf(p)?.name ?? basename(p, ".fwdata"),
     indexOf: (p) => grammarOf(p)?.index,
-    sourceOf: (p) =>
-      session.project?.cachedPath === p
-        ? session.project.sourcePath
-        : extraProjects.find((x) => x.handle.cachedPath === p)?.source,
+    sourceOf,
     engineFor: (p) => engineFor(p),
   };
   const spell = registerSpell(context, {
@@ -1507,10 +1522,7 @@ export function activate(context: vscode.ExtensionContext): VernApi {
     engineFor: (p) => engineFor(p),
     nameOf: (p) => grammarOf(p)?.name ?? basename(p, ".fwdata"),
     indexOf: (p) => grammarOf(p)?.index,
-    sourceOf: (p) =>
-      session.project?.cachedPath === p
-        ? session.project.sourcePath
-        : extraProjects.find((x) => x.handle.cachedPath === p)?.source,
+    sourceOf,
     spell,
     lexiconNotices,
     onProjectChanged: projectChanged.event,

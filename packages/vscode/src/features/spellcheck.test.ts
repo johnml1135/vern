@@ -1275,6 +1275,22 @@ describe("features/spellcheck severity, ignore, hold-back, degradation, and fix-
       });
     });
 
+    it("warns once for one save, naming both ready grammars that refused it (#606)", async () => {
+      const shownWarnings: string[] = [];
+      await setup(undefined, undefined, {
+        others: [undefined],
+        wordListsError: { code: "bad_request", message: "half an entry" },
+        listRefusals: new WordListRefusals((m) => shownWarnings.push(m), {
+          grammar: (_path, project) => project.slice(1),
+        }),
+      });
+      h.state.root = "/ws";
+      fire("watchChange", listFile("/ws/.pangloss/word-lists.en.toml"));
+      await vi.advanceTimersByTimeAsync(10);
+      expect(shownWarnings).toHaveLength(1);
+      expect(shownWarnings[0]).toContain("for p and p0, so");
+    });
+
     it("warns once while autosave sends new refused texts, and again after a save by the person", async () => {
       const shownWarnings: string[] = [];
       const t = await setup(undefined, undefined, {

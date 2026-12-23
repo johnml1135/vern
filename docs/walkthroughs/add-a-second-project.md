@@ -74,7 +74,7 @@ Mwajuma can follow the status bar message to the list without knowing what a set
 
 ### Translator
 
-A back-translation in a second language is checked as soon as its project is added. Refused word lists from two projects with one name are hard to tell apart ([#606](https://github.com/johnml1135/vern/issues/606)).
+A back-translation in a second language is checked as soon as its project is added. A refused word list names the projects that refused it, two with one name by their folders ([Keep the words you accepted](keep-your-words.md)).
 
 ### Linguist
 

@@ -1112,12 +1112,14 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
     const counted = up.some((e) => e.engine.state.kind === "loading")
       ? ignoredWords(root, tag)
       : undefined;
+    // One warning for the text, naming every ready grammar that refused it (#606).
+    const warn = deps.listRefusals?.hold(path);
     const answers = await awaitReady(up, send, async (answer) => {
       if (answer === "unasked" || !current() || !counted) return;
       const before = await counted;
       const after = await ignoredWords(root, tag);
       for (const word of new Set([...moved, ...differing(before, after)])) ignoreChanged.fire(word);
-    });
+    }).finally(() => warn?.());
     if (answers.includes("refused")) return "refused";
     return answers.length === 0 || answers.includes("unasked") ? "unasked" : "taken";
   }

@@ -48,7 +48,10 @@ describe("WordListRefusals", () => {
     refusals.taken(path, "/b");
     expect(refusals.list()).toEqual([{ path, reason: "no" }]);
     refusals.refused(path, "/b", "one", "nor this");
-    expect(refusals.list()).toEqual([{ path, reason: "nor this" }]);
+    expect(refusals.list()).toEqual([
+      { path, reason: "no" },
+      { path, reason: "nor this" },
+    ]);
     expect(shown).toHaveLength(1);
     refusals.forget("/b");
     expect(refusals.list()).toEqual([{ path, reason: "no" }]);
@@ -87,5 +90,42 @@ describe("WordListRefusals", () => {
     refusals.refused(path, "/tam", "two", "no", true);
     expect(shown[1]).toContain("did not take .pangloss/word-lists.ta.toml for tam, so");
     expect(refusals.list()).toEqual([{ path, reason: "no", grammar: "tam" }]);
+  });
+
+  it("names every open grammar that refused a file, in the list and in one warning (#606)", () => {
+    const shown: string[] = [];
+    const refusals = new WordListRefusals((m) => shown.push(m), {
+      open: () => ["/tam", "/swh"],
+      grammar: (_path, project) => project.slice(1),
+    });
+    const release = refusals.hold(path);
+    refusals.refused(path, "/swh", "one", "no");
+    refusals.refused(path, "/tam", "one", "no");
+    expect(shown).toEqual([]);
+    release();
+    expect(shown).toEqual([
+      "Vern: PanGloss did not take .pangloss/word-lists.ta.toml for tam and swh, so words in it may be marked until it is corrected: no",
+    ]);
+    expect(refusals.list(["/tam", "/swh"])).toEqual([
+      { path, reason: "no", grammar: "tam and swh" },
+    ]);
+    refusals.refused(path, "/swh", "two", "nor this", true);
+    expect(shown[1]).toContain("for tam and swh, so");
+    expect(shown[1]).toContain("corrected: tam: no; swh: nor this");
+  });
+
+  it("changes what is shown at once when a hidden grammar holds the latest refusal (#606)", () => {
+    let open = ["/a", "/b"];
+    const refusals = new WordListRefusals(() => {}, { open: () => open });
+    let changes = 0;
+    refusals.onChange(() => changes++);
+    refusals.refused(path, "/a", "one", "no");
+    refusals.refused(path, "/b", "one", "no");
+    refusals.refused(path, "/gone", "one", "later");
+    open = ["/a"];
+    changes = 0;
+    refusals.taken(path, "/a");
+    expect(changes).toBe(1);
+    expect(refusals.list(open)).toEqual([]);
   });
 });

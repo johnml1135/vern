@@ -65,6 +65,24 @@ describe("the refused files in the status tooltip (#597)", () => {
     expect(statusView([], undefined).markdown).toBeUndefined();
   });
 
+  it("lists a list file once, with every grammar's reason (#606)", async () => {
+    const offered: string[] = [];
+    await chooseRefused(
+      undefined,
+      [],
+      [
+        { ...list, grammar: "tam", reason: "no" },
+        { ...list, grammar: "swh", reason: "nor this" },
+        { path: "/w/other.toml", reason: "x" },
+      ],
+      async (files) => {
+        offered.push(...files.map((f) => `${f.file} ${f.detail}`));
+        return undefined;
+      },
+    );
+    expect(offered).toEqual([`${list.path} tam: no; swh: nor this`, "/w/other.toml x"]);
+  });
+
   it("names the grammar of a refused list in the tooltip when it has one (#602)", () => {
     const v = statusView([], undefined, [], [{ ...list, grammar: "tam" }]);
     expect(v.tooltip).toContain(".pangloss/word-lists.ta.toml for tam: ");

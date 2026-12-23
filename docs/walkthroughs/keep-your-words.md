@@ -64,7 +64,13 @@ Save the file.
 
 ![The Command Palette offering Vern: Open Refused File](img/keep-your-words-palette.png)
 
-With two open grammars for one language, the warning and the hover say which of them refused the file, as in `.pangloss/word-lists.ta.toml for tam`.
+With two open grammars for one language, the warning, the hover and **Vern: Open Refused File** name every one of them that refused the file, as in `.pangloss/word-lists.ta.toml for tam and swh`. Two projects with one name get their folder added, as in `tam (second-copy)`. A reason that differs from grammar to grammar is given with each.
+
+![One warning naming two projects of one name that both refused the word list, each with its folder, in the light theme](img/keep-your-words-two-refused.light.png)
+
+![The same warning in the dark theme](img/keep-your-words-two-refused.dark.png)
+
+- The warning is shown once. A grammar that is still loading and refuses the file later is added to the hover, with no second warning.
 
 ![A list with an entry half typed, and the warning mark beside Vern in the status bar](img/keep-your-words-status.png)
 
@@ -80,9 +86,14 @@ Mwajuma accepted a few dozen names and new words in 0.4.0. After the update they
 
 Ana keeps the folder in version control. The new file is plain text, one word per line, so she can fill it with her editor's multiple cursors and commit it for the whole team. The warning with PanGloss's reason tells her which entry is wrong.
 
+### Translator
+
+Sam checks a book before a consultant visit, with a grammar from a linguist. When the warning names two projects with their folders, Sam can tell the linguist which one objects, without knowing TOML. The reason is still PanGloss's own wording ([#587](https://github.com/johnml1135/vern/issues/587)).
+
 ### Gaps
 
 - A warning about a refused list gives PanGloss's reason but does not move the cursor to the wrong line ([#587](https://github.com/johnml1135/vern/issues/587)); PanGloss does not yet give the line and column ([PanGloss#1586](https://github.com/sillsdev/PanGloss/issues/1586)).
-- When both grammars of a language refuse a file, the hover names the one whose reason it shows, the latest. Two projects whose files have the same name are not told apart ([#606](https://github.com/johnml1135/vern/issues/606)).
+- A grammar that refuses a file after the warning was shown is named in the hover only ([#637](https://github.com/johnml1135/vern/issues/637)).
+- Two projects with one name are told apart here, but not on the status bar's engine lines ([#636](https://github.com/johnml1135/vern/issues/636)) or in the analysis list ([#635](https://github.com/johnml1135/vern/issues/635)).
 - A file opens at its first line, from the palette as from the link.
 - There is no way to add many words at once without editing the file by hand ([#588](https://github.com/johnml1135/vern/issues/588)).

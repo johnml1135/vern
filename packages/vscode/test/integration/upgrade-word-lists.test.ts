@@ -1,6 +1,6 @@
 import * as assert from "node:assert";
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { basename, dirname, join } from "node:path";
 import * as vscode from "vscode";
 import type { VernApi } from "../../src/extension.ts";
 import { takeScreenshot } from "../suite/screenshot.ts";
@@ -288,6 +288,57 @@ suite("vern word lists from 0.4.0 on the tam sample", () => {
       assert.deepStrictEqual(await notices(/imported \d+ new word/), []);
     } finally {
       await setSetting("spell.fieldWorksWordLists", "");
+    }
+  });
+
+  test("a list two projects of one name refuse is told once, naming both by folder (#606)", async () => {
+    // A second project with the sample's own name, in another folder.
+    const copy = join(manifest.workspace, "..", "second-copy");
+    cpSync(dirname(manifest.project), copy, { recursive: true });
+    const path = await startOn(list("sw", ""));
+    try {
+      await setSetting("grammarProjects", [join(copy, basename(manifest.project))]);
+      await until(() => api.extraProjects().length === 1, "the second project is open");
+      // Its PanGloss starts when something is asked of it.
+      await vscode.commands.executeCommand("vern.showAnalysis", {
+        word: manifest.wordList.misspelling,
+        project: api.extraProjects()[0]?.cachedPath,
+      });
+      await until(
+        () => api.statusTooltip().includes("second-copy"),
+        "the second grammar's refusal in the hover",
+      );
+      await vscode.commands.executeCommand("workbench.action.closeAllEditors");
+      await vscode.commands.executeCommand("notifications.clearAll");
+      const story = vscode.Uri.file(join(manifest.workspace, manifest.story.file));
+      await vscode.window.showTextDocument(story);
+      await vscode.commands.executeCommand(
+        "vern.spell.addWord",
+        story,
+        "ta",
+        manifest.wordList.misspelling,
+      );
+      const both = /for .+ \(.+\) and .+ \(second-copy\), so words in it may be marked/;
+      await notice(both);
+      assert.strictEqual((await notices(REFUSED)).length, 1, "one warning for both");
+      await takeScreenshot("keep-your-words-two-refused", {
+        theme: "both",
+        keepNotifications: true,
+        settleMs: 500,
+      });
+      await vscode.commands.executeCommand("notifications.clearAll");
+      // One file, so nothing to choose.
+      await vscode.commands.executeCommand("vern.openRefusedFile");
+      assert.strictEqual(vscode.window.activeTextEditor?.document.uri.fsPath, path);
+
+      await setSetting("grammarProjects", undefined);
+      await until(
+        () => !api.statusTooltip().includes("second-copy"),
+        "the removed project leaves the hover at once",
+      );
+      assert.match(api.statusText(), /\$\(warning\)/, "the first grammar still refuses it");
+    } finally {
+      await setSetting("grammarProjects", undefined);
     }
   });
 });

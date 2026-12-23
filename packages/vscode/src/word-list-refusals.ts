@@ -12,7 +12,7 @@ export const isListRefusal = (code: string): boolean =>
 export interface RefusedList {
   path: string;
   reason: string;
-  /** The grammar that gave `reason`, when the person needs telling which. */
+  /** The grammars that gave `reason`, when the person needs telling which. */
   grammar?: string | undefined;
 }
 
@@ -27,6 +27,8 @@ export class WordListRefusals {
   /** File, then project: one grammar taking a list says nothing about another that refused it (#598). */
   readonly #refused = new Map<string, Map<string, RefusedList & { document: string }>>();
   readonly #listeners = new Set<() => void>();
+  /** Files whose warning waits (`hold`), with the projects whose refusal asked for it. */
+  readonly #held = new Map<string, { holds: number; due: Set<string> }>();
   readonly #show: (message: string, path: string) => void;
 
   readonly #context: RefusalContext;
@@ -43,14 +45,44 @@ export class WordListRefusals {
       (p) => p === project || !open || open.includes(p),
     );
     this.#edit(path, (by) => {
-      // Last, so that the newest reason is the one listed.
-      by.delete(project);
       by.set(project, { path, document, reason });
     });
     if (told && !again) return;
-    const grammar = this.#context.grammar?.(path, project);
+    const held = this.#held.get(samePath(path));
+    if (held) held.due.add(project);
+    else this.#warn(path, [project]);
+  }
+
+  /**
+   * Until the returned call, a warning due for the file waits, so that it can name every grammar that refused it: the
+   * answers of several grammars to one text come one at a time.
+   */
+  hold(path: string): () => void {
+    const key = samePath(path);
+    const held = this.#held.get(key) ?? { holds: 0, due: new Set<string>() };
+    held.holds++;
+    this.#held.set(key, held);
+    return () => {
+      if (--held.holds > 0) return;
+      this.#held.delete(key);
+      if (held.due.size > 0) this.#warn(path, [...held.due]);
+    };
+  }
+
+  #warn(path: string, due: readonly string[]): void {
+    const open = this.#context.open?.();
+    const lines = this.list(open && [...open, ...due]).filter(
+      (l) => samePath(l.path) === samePath(path),
+    );
+    const [first, ...rest] = lines;
+    if (!first) return;
+    const grammars = lines.flatMap((l) => l.grammar ?? []);
+    const reason =
+      rest.length === 0
+        ? first.reason
+        : lines.map((l) => (l.grammar ? `${l.grammar}: ${l.reason}` : l.reason)).join("; ");
     this.#show(
-      `Vern: PanGloss did not take .pangloss/${basename(path)}${grammar ? ` for ${grammar}` : ""}, so words in it may be marked until it is corrected: ${reason}`,
+      `Vern: PanGloss did not take .pangloss/${basename(path)}${grammars.length ? ` for ${grammars.join(" and ")}` : ""}, so words in it may be marked until it is corrected: ${reason}`,
       path,
     );
   }
@@ -94,16 +126,27 @@ export class WordListRefusals {
   }
 
   /**
-   * Every file refused now, with PanGloss's latest reason. With `open`, only the refusals of those projects: one of a
-   * project switched away from is kept for when it is back, as its serve still holds the older text.
+   * Every file refused now, once for each reason PanGloss gave, with the grammars that gave it. With `open`, only the
+   * refusals of those projects: one of a project switched away from is kept for when it is back, as its serve still
+   * holds the older text.
    */
   list(open?: readonly string[]): RefusedList[] {
     return [...this.#refused.values()].flatMap((by) => {
-      const last = [...by].filter(([p]) => !open || open.includes(p)).at(-1);
-      if (!last) return [];
-      const [project, { path, reason }] = last;
-      const grammar = this.#context.grammar?.(path, project);
-      return [{ path, reason, ...(grammar ? { grammar } : {}) }];
+      const shown = [...by].filter(([p]) => !open || open.includes(p));
+      // In the order the grammars are open, not the order they happened to answer in.
+      if (open) shown.sort(([a], [b]) => open.indexOf(a) - open.indexOf(b));
+      const reasons = new Map<string, { path: string; grammars: string[] }>();
+      for (const [project, { path, reason }] of shown) {
+        const line = reasons.get(reason) ?? { path, grammars: [] };
+        const grammar = this.#context.grammar?.(path, project);
+        if (grammar) line.grammars.push(grammar);
+        reasons.set(reason, line);
+      }
+      return [...reasons].map(([reason, { path, grammars }]) => ({
+        path,
+        reason,
+        ...(grammars.length ? { grammar: grammars.join(" and ") } : {}),
+      }));
     });
   }
 
@@ -113,11 +156,12 @@ export class WordListRefusals {
 
   #edit(path: string, change: (by: Map<string, RefusedList & { document: string }>) => void): void {
     const key = samePath(path);
-    const before = JSON.stringify(this.list());
+    const shown = () => JSON.stringify(this.list(this.#context.open?.()));
+    const before = shown();
     const by = this.#refused.get(key) ?? new Map<string, RefusedList & { document: string }>();
     change(by);
     if (by.size > 0) this.#refused.set(key, by);
     else this.#refused.delete(key);
-    if (JSON.stringify(this.list()) !== before) for (const l of this.#listeners) l();
+    if (shown() !== before) for (const l of this.#listeners) l();
   }
 }
