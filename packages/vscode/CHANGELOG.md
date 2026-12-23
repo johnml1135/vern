@@ -6,7 +6,7 @@ Releases are also listed, with generated notes, on the [GitHub releases page](ht
 
 ### Breaking changes
 
-- **Three platforms are no longer built:** `linux-armhf` (32-bit ARM Linux), `alpine-x64` and `alpine-arm64` (Alpine Linux). They cost build time in every PanGloss release and few people use them. A Vern already installed on one of them stays at the last version published for it and gets no updates.
+- **Three platforms are no longer built:** `linux-armhf` (32-bit ARM Linux), `alpine-x64` and `alpine-arm64` (Alpine Linux, and any other Linux built on musl). They cost build time in every PanGloss release and few people use them. A Vern already installed on one of them stays at the last version published for it and gets no updates.
 
 ### Other changes
 
