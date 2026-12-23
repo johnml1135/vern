@@ -4,7 +4,7 @@ For someone writing interlinear text in FieldWorks Markdown's Rich Text Editor. 
 
 ## Before you start
 
-- You need FieldWorks Markdown **0.3.0 or later**; use 0.5.0 or later, which installing Vern brings with it, and read [what editing there changes in your file](fwmd-writing-systems.md#3-look-at-the-page).
+- You need FieldWorks Markdown **0.5.0 or later**, which installing Vern brings with it. Read [what editing there changes in your file](fwmd-writing-systems.md#3-look-at-the-page).
 - Opening on the recorded sense, and reading the project of the example's language on a gloss pick, need **0.4.0 or later**. With 0.3.0, the line you clicked decides the project.
 - Choose your project with **Vern: Pick FieldWorks Project**, and open your file in the Rich Text Editor. Until a project is chosen, the pick buttons do nothing or are not shown.
 - Say which languages your lines are in, on the line (`\mb-ta`, `\ge-en`) or once at the top of the file.

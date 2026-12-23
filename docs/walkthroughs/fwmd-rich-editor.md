@@ -8,7 +8,7 @@ To fill in an example's glosses from your dictionary there, see [Pick a gloss or
 
 ## Before you start
 
-- You need FieldWorks Markdown **0.3.0 or later**. With 0.2.0, Vern works as before and follows only the plain-text editor.
+- You need FieldWorks Markdown **0.5.0 or later**, which installing Vern brings with it.
 - Choose your project with **Vern: Pick FieldWorks Project**.
 - Say which language your words are in. In a `*.fw.md` file, text with no language is not checked. For example `[அவன் செல்வா]{lang=ta}`.
 
@@ -54,14 +54,20 @@ Put the cursor in a marked word and press **Ctrl+.**, or use **Vern: Next Misspe
 
 **What you should see**
 
-- The same fixes as in a plain-text file.
+- The same fixes as in a plain-text file, except for a word the editor has saved with a code (below).
 - Choosing a place in the **Words** view or in Search selects it in the Rich Text Editor when it is open there.
 
 **If it does not work**
 
 - If suggestions are still being looked for, Vern tells you when they are ready: press **Ctrl+.** on the word again.
 
+## A letter saved as a code
+
+Next to bold or italic, the Rich Text Editor can save a letter as a code such as `&#2960;` (that is `ஐ`). The text still reads and displays the same, and Vern still checks the right word. Another program that reads the file as plain text will not find the word.
+
 ## What is missing here
+
+A word saved with such a code gets no spelling suggestion and no look-alike fix, and the fix-all commands skip it; nothing wrong is replaced ([#685](https://github.com/johnml1135/vern/issues/685)).
 
 The coloured language underlines and the box round a look-alike letter are drawn only in the plain-text editor ([#578](https://github.com/johnml1135/vern/issues/578)).
 
