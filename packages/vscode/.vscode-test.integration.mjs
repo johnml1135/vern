@@ -35,15 +35,7 @@ const suite = {
 };
 
 export default defineConfig([
-  {
-    ...suite,
-    label: "main",
-    files: "dist/test-integration/!(fwmd-*|upgrade-*).test.cjs",
-    // A notification is expanded for its picture through the window's debugging port; without one it is not.
-    launchArgs: process.env.VERN_INTEGRATION_CDP_PORT
-      ? [...suite.launchArgs, `--remote-debugging-port=${process.env.VERN_INTEGRATION_CDP_PORT}`]
-      : suite.launchArgs,
-  },
+  { ...suite, label: "main", files: "dist/test-integration/!(fwmd-*|upgrade-*).test.cjs" },
   // What a person with 0.4.0 word lists sees. Its own user data, so no project is chosen and nothing was told before;
   // pressing a notification's button needs the window's debugging port.
   // Without that port (scripts/screenshots.mjs) there is no such window.
