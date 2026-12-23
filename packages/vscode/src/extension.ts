@@ -1543,6 +1543,8 @@ export function activate(context: vscode.ExtensionContext): VernApi {
     ensureEngine: () => engineFor(),
     search,
     words,
+    onProjectChanged: projectChanged.event,
+    restored: restoring,
     rpcCalls,
   });
 

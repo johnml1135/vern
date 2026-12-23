@@ -8,6 +8,8 @@ The status bar's hover now names every open grammar that refused a word list, no
 
 When two open projects declare one language with a different font or writing direction, the **Vern** output log now says which one FieldWorks Markdown uses, naming both ([#608](https://github.com/johnml1135/vern/issues/608)).
 
+Build a Word now follows the open project. It no longer says no project is open while one is, and after you pick, close or reload a project it starts again, with no root or affix of the old one ([#639](https://github.com/johnml1135/vern/issues/639)).
+
 The message after you add a project now names its languages, and says which of them your main project already checks ([#612](https://github.com/johnml1135/vern/issues/612)).
 
 The list of **Vern: Pick FieldWorks Project**, which a click on the status bar item also opens, now ends with **Add another project…** while a project is chosen ([#611](https://github.com/johnml1135/vern/issues/611)).

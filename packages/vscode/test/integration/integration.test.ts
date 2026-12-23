@@ -1688,8 +1688,24 @@ suite("vern integration on the tam sample", () => {
     await vscode.commands.executeCommand("workbench.action.closeAllEditors");
     await takeScreenshot("grammar-changed-reloaded.light", { theme: "light", settleMs: 2000 });
 
+    // Build a Word keeps no root of the project it was chosen in (#639).
+    const rootRows = await api.searchMorphemes({ query: "செல்", kind: "root" });
+    assert.strictEqual(rootRows.kind, "ok", JSON.stringify(rootRows));
+    const chosen = rootRows.outcome.rows.find((r) => r.entryGuid && r.msaGuid);
+    assert.ok(chosen?.entryGuid && chosen.msaGuid);
+    await api.buildWordSetRoot({
+      key: "switch",
+      entryGuid: chosen.entryGuid,
+      msaGuid: chosen.msaGuid,
+      msaClass: "MoStemMsa",
+      form: chosen.form,
+      category: chosen.category,
+    });
+    assert.ok(api.buildWordState().root, "a root is chosen");
+
     // Back to the sample project for anything that runs after.
     await vscode.commands.executeCommand("vern.pickProject", { path: m.project });
+    assert.strictEqual(api.buildWordState().root, undefined, "the root stayed after the switch");
     rmSync(dirname(copyDir), { recursive: true, force: true });
   });
   test("an extra grammar project changed in FieldWorks is named on the status bar and reloaded with the same click (#336)", async () => {

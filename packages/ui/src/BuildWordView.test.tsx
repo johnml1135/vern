@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import type {
   FeatureAbbreviations,
   GenerateOutcome,
@@ -677,6 +677,39 @@ describe("BuildWordView", () => {
       />,
     );
     expect(screen.queryByLabelText("Affix picker")).toBeNull();
+  });
+
+  it("drops the root search of the old project when resetKey bumps (#639)", async () => {
+    let answer: (r: MorphemeSearchReply) => void = () => {};
+    const search = () =>
+      new Promise<MorphemeSearchReply>((r) => {
+        answer = r;
+      });
+    const view = (resetKey: number) => (
+      <BuildWordView
+        state={{ availability: "ready", affixes: [], resetKey }}
+        onSetRoot={vi.fn()}
+        onSetAffixes={vi.fn()}
+        onSearchMorphemes={search}
+        onCopy={vi.fn()}
+        onSearchWord={vi.fn()}
+      />
+    );
+    const { rerender } = render(view(1));
+    fireEvent.change(screen.getByRole("combobox", { name: "Root morpheme" }), {
+      target: { value: "go" },
+    });
+    rerender(view(2));
+    await act(async () =>
+      answer(
+        okSearch([
+          { entryGuid: "e-go", msaGuid: "m-go", form: "goer", kind: "root" } as LexiconSearchRow,
+        ]),
+      ),
+    );
+    expect(screen.queryByRole("listbox")).toBeNull();
+    const box = screen.getByRole("combobox", { name: "Root morpheme" }) as HTMLInputElement;
+    expect(box.value).toBe("");
   });
 
   it("supports HTML5 drag-and-drop chip reorder, empty-affix Search, trace steps/alternatives/unresolved, dynamic lang, and root switch category reset", async () => {

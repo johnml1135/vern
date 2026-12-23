@@ -367,7 +367,9 @@ export function BuildWordView({
     <div className="vern-bw">
       <section className="vern-bw-section" aria-label="Step 1: Root">
         <div className="vern-bw-step-heading">1. Root</div>
+        {/* A new project or grammar gets a new picker: no filter, row or late reply of the old one stays. */}
         <MorphemePicker
+          key={state.resetKey}
           value={rootDraft}
           onChange={setRootDraft}
           onSearch={onSearchMorphemes}

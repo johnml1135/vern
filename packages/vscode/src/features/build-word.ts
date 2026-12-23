@@ -20,6 +20,9 @@ export interface BuildWordDeps {
   ensureEngine(): Promise<Result<PanGlossEngine>>;
   search: Pick<SearchFeature, "searchMorphemes">;
   words: Pick<WordsFeature, "controller">;
+  onProjectChanged: vscode.Event<void>;
+  /** Settles when the last project is open again at start-up; nothing is announced for it. */
+  restored: Promise<unknown>;
   rpcCalls: (keyof Api)[];
 }
 
@@ -52,7 +55,10 @@ export function register(context: vscode.ExtensionContext, deps: BuildWordDeps):
   });
 
   const handlers: Handlers = {
-    "buildWord.current": () => controller.state(),
+    "buildWord.current": async () => {
+      await deps.restored;
+      return controller.state();
+    },
     "buildWord.setRoot": ({ root }) => {
       void controller.setRoot(root).catch(() => undefined);
       return null;
@@ -104,6 +110,8 @@ export function register(context: vscode.ExtensionContext, deps: BuildWordDeps):
   };
 
   context.subscriptions.push(
+    // A pick, a close or a reload: nothing chosen in the old project stays, and its late answers are dropped.
+    deps.onProjectChanged(() => controller.reset()),
     vscode.workspace.onDidChangeConfiguration((e) => {
       if (e.affectsConfiguration("vern.morphemes.showFullFeatureNames")) {
         controller.refreshSettings();
