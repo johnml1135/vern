@@ -388,6 +388,26 @@ describe("tags that name their language in the private part (#646)", () => {
     expect(vernacularTagFor("qaa-Latn-x-abc", ["qaa-x-def", "qaa-x-abc"])).toBe("qaa-x-abc");
   });
 
+  it("reads no script after x, so two writing systems of one language match", () => {
+    const pairs = [
+      ["qaa-x-abc-etic", "qaa-x-abc-emic"],
+      ["qaa-Latn-x-abc", "qaa-fonipa-x-abc-etic"],
+      ["qaa-Latn-x-kalm", "qaa-x-kalm"],
+      ["seh-x-etic", "seh-Latn"],
+    ] as const;
+    for (const [a, b] of pairs)
+      for (const [tag, own] of [
+        [a, b],
+        [b, a],
+      ] as const)
+        expect(vernacularTagFor(tag, [own]), `${tag} in ${own}`).toBe(own);
+    for (const [a, b] of [
+      ["qaa-Latn-x-abc", "qaa-Cyrl-x-abc"],
+      ["seh-Latn-x-etic", "seh-Cyrl"],
+    ] as const)
+      expect(vernacularTagFor(a, [b]), `${a} in ${b}`).toBeUndefined();
+  });
+
   it("still never crosses scripts", () => {
     const latn = [{ project: "p", vernacular: ["qaa-Latn-x-abc"] }];
     expect(chooseGrammar(["qaa-Cyrl-x-abc"], latn)).toBeUndefined();

@@ -93,6 +93,31 @@ describe("words routed by their span's language (#95)", () => {
     ]);
   });
 
+  it("reads each private-use language's words in its own project, and in no other (#646)", async () => {
+    const both: CatalogProject[] = [
+      { project: SWH, vernacular: ["qaa-x-abc"] },
+      { project: IND, vernacular: ["qaa-x-def"] },
+    ];
+    const tagged = {
+      path: "m.xml",
+      text: '<r><p xml:lang="qaa-x-abc">kitabu</p><p xml:lang="qaa-x-def">buku</p></r>',
+    };
+    const read = async (catalog: CatalogProject[]) => {
+      const { r } = await routing({ catalog, sources: () => ({}) });
+      const got = await routedWordsOfText(tagged, { routing: r });
+      if (!got.ok) throw new Error(got.error.message);
+      return [got.value.words.map((w) => [w.text, w.project, w.lang]), got.value.unrouted];
+    };
+    expect(await read(both)).toEqual([
+      [
+        ["kitabu", SWH, "qaa-x-abc"],
+        ["buku", IND, "qaa-x-def"],
+      ],
+      0,
+    ]);
+    expect(await read(both.slice(1))).toEqual([[["buku", IND, "qaa-x-def"]], 1]);
+  });
+
   it("finds no word in a span no project matches, and says so", async () => {
     const { r, asked } = await routing();
     const got = await wordAt(file, text.indexOf("livre") + 1, r);

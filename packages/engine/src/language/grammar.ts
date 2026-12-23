@@ -12,13 +12,12 @@ export interface GrammarChoice {
   language?: string;
 }
 
-/** The script subtag (four letters after the language), lowercased; undefined when the tag has none. */
-const script = (tag: string): string | undefined =>
-  tag
-    .toLowerCase()
-    .split("-")
-    .slice(1)
-    .find((t) => /^[a-z]{4}$/.test(t));
+/** The script subtag (four letters after the language, before any private `x`), lowercased; undefined when the tag has none. */
+const script = (tag: string): string | undefined => {
+  const parts = tag.toLowerCase().split("-");
+  const x = parts.indexOf("x");
+  return parts.slice(1, x < 0 ? undefined : x).find((t) => /^[a-z]{4}$/.test(t));
+};
 
 const exact = (tag: string, catalog: readonly CatalogProject[]): CatalogProject[] => {
   const t = tag.toLowerCase();

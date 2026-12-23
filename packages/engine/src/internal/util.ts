@@ -18,6 +18,8 @@ const KINDS = new Set(["audio", "emic", "etic"]);
 /**
  * For a tag whose first subtag names no language, that subtag and the name in the private part, which FieldWorks puts
  * first after `x` (`qaa-Latn-x-abc` -> `qaa-x-abc`; libpalaso `IetfLanguageTag`). Undefined for any other language.
+ * libpalaso reads the name this way for `qaa` only; vern treats `qab` to `qtz` (and the rest) alike on purpose, as no
+ * match is safer than the wrong grammar.
  */
 export function privateLanguage(tag: string): string | undefined {
   const parts = tag.toLowerCase().split("-");

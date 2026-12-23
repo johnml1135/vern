@@ -4,7 +4,7 @@ Releases are also listed, with generated notes, on the [GitHub releases page](ht
 
 ## Unreleased
 
-Two private-use codes such as `qaa-x-abc` and `qaa-x-def` are no longer taken for one language. Text, dictionary picks and vernacular marks go only to a project of the same language, and with none open the text is skipped and the pickers say so ([#646](https://github.com/johnml1135/vern/issues/646)).
+Two private-use codes such as `qaa-x-abc` and `qaa-x-def` are no longer taken for one language. Text, dictionary picks and vernacular marks go only to a project of the same language, and with none open the text is skipped and the pickers say so. Text marked only `qaa`, `mis` or `und` no longer goes to a project of a `qaa-x-name` or similar language: the status bar says there is no grammar for it, or that some text was skipped. Write the full code of the language there, as FieldWorks shows it ([#646](https://github.com/johnml1135/vern/issues/646)).
 
 The status bar's hover now names every open grammar that refused a word list, not only the last, and so does the list **Vern: Open Refused File** shows when there is more than one refused file. The warning after you save a list or add a word names every ready grammar that refused it; at start or after a restart the warning still names only the grammar that refused first. Two projects with one name get their folder added. The status bar's warning mark now goes as soon as no open grammar refuses the file ([#606](https://github.com/johnml1135/vern/issues/606)).
 
