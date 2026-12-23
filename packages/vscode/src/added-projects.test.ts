@@ -224,7 +224,7 @@ describe("the message after a project is added (#612)", () => {
 
   it("says so when the project has no vernacular language", () => {
     expect(addedMessage(added(), main)).toBe(
-      "Vern: added second. It has no vernacular language. Vern now uses it too.",
+      "Vern: added second. It names no language of its own. Vern now uses it too.",
     );
   });
 });

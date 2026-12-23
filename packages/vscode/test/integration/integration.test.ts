@@ -1776,13 +1776,35 @@ suite("vern integration on the tam sample", () => {
       await takeScreenshot("add-project-no-grammar", { theme: "both", settleMs: 500 });
 
       const adding = vscode.commands.executeCommand("vern.addProject");
-      await takeScreenshot("add-project-list", { theme: "both", settleMs: 800 });
+      await sleep(1500);
       await vscode.commands.executeCommand("workbench.action.closeQuickOpen");
       await adding;
       assert.strictEqual(listed(), undefined, "a closed list writes nothing");
 
-      await vscode.commands.executeCommand("vern.addProject", { path: second });
+      // The list a person clicks: its last row is Add (#611), and the first row of the list it opens is the second project.
+      const picking = vscode.commands.executeCommand("vern.pickProject");
+      await sleep(1500);
+      await vscode.commands.executeCommand("workbench.action.quickOpenSelectPrevious");
+      await takeScreenshot("add-project-pick-row", { theme: "both", settleMs: 800 });
+      await vscode.commands.executeCommand("workbench.action.acceptSelectedQuickOpenItem");
+      await picking;
+      await takeScreenshot("add-project-list", { theme: "both", settleMs: 1500 });
+      await sleep(500);
+      await vscode.commands.executeCommand("notifications.clearAll");
+      await vscode.commands.executeCommand("workbench.action.acceptSelectedQuickOpenItem");
+      await until(() => listed() !== undefined, "the project to be written", 10_000);
       assert.deepStrictEqual(listed(), [second]);
+      const added = () => api.outputTrace().find((l) => l.includes("Vern: added second"));
+      await until(() => added() !== undefined, "the added message", 60_000);
+      assert.match(
+        added() ?? "",
+        /added second, for Tamil and qaa-x-two\..*Your main project, tam, already checks Tamil/,
+      );
+      await takeScreenshot("add-project-message", {
+        theme: "both",
+        keepNotifications: true,
+        settleMs: 800,
+      });
       await until(
         () => api.spellFindings(doc.uri).length === 1,
         "the second language to be checked",

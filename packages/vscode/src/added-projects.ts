@@ -52,7 +52,7 @@ export function addedMessage(added: Named, chosen: Named | undefined): string {
   const tags = added.vernacular;
   const brought = tags.length
     ? `, for ${and(tags.map(languageName))}.`
-    : ". It has no vernacular language.";
+    : ". It names no language of its own.";
   const covered = chosen
     ? tags.filter(
         (t) => chooseGrammar([t], [chosen, added], chosen.project)?.project === chosen.project,
