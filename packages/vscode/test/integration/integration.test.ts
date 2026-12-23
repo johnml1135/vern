@@ -1959,7 +1959,10 @@ suite("vern integration on the tam sample", () => {
       );
       assert.strictEqual(hits(), found, "the results stay");
       await vscode.commands.executeCommand("notifications.clearAll");
+      // The Search view sits in the panel by now: made tall, the line and its button are both in the picture.
+      await vscode.commands.executeCommand("workbench.action.toggleMaximizedPanel");
       await takeScreenshot("search-added-project", { theme: "both", settleMs: 1500 });
+      await vscode.commands.executeCommand("workbench.action.toggleMaximizedPanel");
       await search();
       assert.strictEqual(api.searchState().notSearched, undefined, "searching again includes it");
       await vscode.commands.executeCommand("vern.removeProject", { path: second });
