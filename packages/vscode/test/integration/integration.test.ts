@@ -1851,6 +1851,20 @@ suite("vern integration on the tam sample", () => {
       await until(noGrammar, "the second language to have no grammar again", 60_000);
       await until(() => api.spellFindings(doc.uri).length === 0, "its marks to go", 30_000);
       await wordsBecome(false, "the words back under No grammar");
+
+      // The Root finder, open while the project is added again, offers it and reads its words (#614).
+      await vscode.commands.executeCommand("vern.rootFinder.focus");
+      const offered = () => api.rootFinder.state().projects.length;
+      await until(() => offered() === 1, "the Root finder to offer one project", 60_000);
+      await vscode.commands.executeCommand("vern.addProject", { path: second });
+      await until(() => offered() === 2, "the Root finder to offer the added project", 60_000);
+      await api.rootFinder.setFilter({ pattern: "" }, api.extraProjects()[0]?.cachedPath);
+      assert.ok(
+        (api.rootFinder.state().matching ?? 0) > 0,
+        `the added project's unknown words are read: ${JSON.stringify(api.rootFinder.state())}`,
+      );
+      await vscode.commands.executeCommand("vern.removeProject", { path: second });
+      await until(() => offered() === 1, "the Root finder to stop offering it", 60_000);
     } finally {
       await excluded({ [LISTS]: true });
       await vscode.commands.executeCommand("workbench.action.closeAllEditors");

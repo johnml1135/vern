@@ -221,8 +221,9 @@ export function register(
           usedBy(before, shownFor, tags, deps.defaultProject()) ===
             usedBy(catalog, shownFor, tags, deps.defaultProject());
         await refreshProjects(catalog);
-        if (same) return notify();
+        // The scan is shared: it is read again for the new grammars before this view next reads from it.
         deps.words.follow(catalog);
+        if (same) return notify();
         reading.invalidate();
         await controller.reroute(view?.visible === true);
       });
