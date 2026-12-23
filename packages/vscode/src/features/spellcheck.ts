@@ -16,7 +16,13 @@ import {
   WordListsError,
   type WordRouting,
 } from "@vern/engine";
-import { type BlockOutline, drive, readBlock, scanBlocks, type TextSource } from "@vern/extract";
+import {
+  type BlockOutline,
+  drive,
+  readBlockSteps,
+  scanBlocks,
+  type TextSource,
+} from "@vern/extract";
 import * as vscode from "vscode";
 import {
   projectClasses,
@@ -695,7 +701,10 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
       hasEditors: editors.length > 0,
       isActive: activeEditor !== undefined,
       async readBlockWords(idx, checkAnyway, blockSignal) {
-        const reading = readBlock(source, outline, idx, { signal: blockSignal, checkAnyway });
+        const reading = await drive(
+          readBlockSteps(source, outline, idx, { signal: blockSignal, checkAnyway }),
+          { signal: blockSignal },
+        );
         if (!reading || blockSignal.aborted || !isCurrent()) return undefined;
         if (reading.skipped) {
           const d = reading.diagnostics[0];

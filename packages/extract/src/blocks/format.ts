@@ -1,4 +1,4 @@
-import { fwmdExtractor, markdownExtractor } from "../markdown.ts";
+import { fwmdExtractor, markdownExtractor } from "../markdown-extractors.ts";
 import { plainTextExtractor } from "../plain.ts";
 import type { Extractor } from "../types.ts";
 import { type BlockFormat, LIMITS } from "./types.ts";

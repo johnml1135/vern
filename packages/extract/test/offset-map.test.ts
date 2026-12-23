@@ -1,4 +1,4 @@
-import { decodeNamedCharacterReference } from "decode-named-character-reference";
+import MarkdownIt from "markdown-it";
 import { describe, expect, it } from "vitest";
 import type { Span } from "../src/index.ts";
 import {
@@ -79,19 +79,15 @@ function checkRoundTrip(raw: string, span: Span): void {
     } else {
       // A USFM verse boundary: one inserted space mapped to the `\\v` marker.
       if (piece.startsWith("\\v ") && text[i] === " ") continue;
+      // A CRLF line end reads as one line break, which stands for both.
+      if (piece === "\r\n" && text[i] === "\n") continue;
       // An escape: backslash or character reference, decoding to this unit's code point.
       expect(ch === "\\" || ch === "&").toBe(true);
       if (ch === "\\") expect(piece).toBe(`\\${text[i]}`);
       else {
         // The reference must decode to the span's unit(s) at i.
-        const m = /^&(#[xX][0-9a-fA-F]+|#[0-9]+|[A-Za-z0-9]+);$/.exec(piece);
-        expect(m).not.toBeNull();
-        const body = m?.[1] as string;
-        const decoded = body.startsWith("#")
-          ? String.fromCodePoint(
-              Number(body[1] === "x" || body[1] === "X" ? `0${body.slice(1)}` : body.slice(1)),
-            )
-          : (decodeNamedCharacterReference(body) as string);
+        expect(piece).toMatch(/^&(#[xX][0-9a-fA-F]+|#[0-9]+|[A-Za-z0-9]+);$/);
+        const decoded = new MarkdownIt().utils.unescapeAll(piece);
         expect(
           text.startsWith(
             decoded,

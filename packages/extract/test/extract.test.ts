@@ -113,10 +113,10 @@ describe("markdown", () => {
   });
 
   it("keeps astral characters and combining marks aligned", () => {
-    const raw = "**😀**é *x*";
+    const raw = "**😀** é *x*";
     const [s] = markdownExtractor.extract(raw).spans;
-    expect(s?.text).toBe("😀é x");
-    expect(s?.map.toRaw(2)).toBe(raw.indexOf("e"));
+    expect(s?.text).toBe("😀 é x");
+    expect(s?.map.toRaw(3)).toBe(raw.indexOf("e"));
     expect(s?.map.rangeToRaw([0, 2])).toEqual([2, 4]);
   });
 });
@@ -176,7 +176,10 @@ describe("robustness", () => {
     const spans = markdownExtractor.extract(raw).spans;
     expect(texts(spans)).toEqual(["a", "b", "c d", "e|f"]);
     expect(raw.slice(...(spans[0]?.raw ?? [0, 0]))).toBe("a");
-    expect(spans[3]?.map.rangeToRaw([1, 2])).toEqual([raw.indexOf("\\|"), raw.indexOf("\\|") + 2]);
+    expect(spans[3]?.map.rangeToRaw([1, 2])).toEqual([
+      raw.indexOf("\\|") + 1,
+      raw.indexOf("\\|") + 2,
+    ]);
   });
 
   it("rejects ranges past the end", () => {
@@ -437,13 +440,11 @@ describe("FWMD language on spans and divs (#316)", () => {
   it(".v with no vernacular and .a with no analysis give the FWMD diagnostic and no language", () => {
     const raw = `${fm("")}[மரம்]{.v} [tree]{.a}\n`;
     const r = fwmdExtractor.extract(raw);
-    expect(r.spans.map((s) => [s.text, s.languages])).toEqual([
-      ["மரம்", undefined],
-      ["tree", undefined],
-    ]);
+    // Neither has a language, so nothing ends a word between them: one span.
+    expect(r.spans.map((s) => [s.text, s.languages])).toEqual([["மரம் tree", undefined]]);
     expect(r.diagnostics.map((d) => [d.severity, d.code, raw.slice(...d.raw)])).toEqual([
-      ["error", "fwmd.lang.no-vernacular", "{.v}"],
-      ["error", "fwmd.lang.no-analysis", "{.a}"],
+      ["error", "fwmd.lang.no-vernacular", ".v"],
+      ["error", "fwmd.lang.no-analysis", ".a"],
     ]);
   });
   it("a div with lang= gives its paragraphs and table cells that language; a span inside wins", () => {

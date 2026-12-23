@@ -1,13 +1,14 @@
 import MarkdownIt from "markdown-it";
-import { fwmdFrontMatter } from "../fwmd-file.ts";
-import { eachLine, isBlank, lineHash, pickCut } from "./scan-util.ts";
+import { canCutBefore, type DocContext } from "../../vendor/markdown-it-fwmd/runs.js";
+import { documentContext } from "../markdown.ts";
+import { eachLine, isBlank } from "./scan-util.ts";
 import { lineRanges, type TextSource } from "./source.ts";
 import { type BlockShape, LIMITS, type Oversize } from "./types.ts";
 
 /**
- * Only markdown-it's block step is used: it says where each top-level block starts and which link reference
- * definitions exist. The inline step, linkify and typography are off (none of it is read), so a step costs a parse of
- * block structure alone.
+ * Only markdown-it's block step is used: it says where each top-level block starts, and which are fences or HTML. The
+ * inline step, linkify and typography are off (none of it is read), so a step costs a parse of block structure alone.
+ * Where a block may be cut off from the text before it is `canCutBefore`'s to say, not markdown-it's.
  */
 const md = new MarkdownIt("commonmark").enable("table");
 md.core.ruler.disable(["inline", "text_join", "linkify", "replacements", "smartquotes"], true);
@@ -18,43 +19,15 @@ export interface MarkdownCuts {
   readonly starts: readonly number[];
   /** Blocks (by start offset) that are one line over `longLineChars`. */
   readonly oversize: ReadonlyMap<number, Oversize>;
-  /** Blocks (by start offset) that are a fence or an HTML block, found by scanning lines. */
+  /** Blocks (by start offset) that are a fence or an HTML block and nothing else, found by scanning lines. */
   readonly shapes: ReadonlyMap<number, BlockShape>;
-  /** The normalised labels of every link reference definition markdown-it found. */
-  readonly references: ReadonlySet<string>;
   readonly frontMatterEnd: number;
-  readonly vernacular?: string | undefined;
-  readonly analysis?: string | undefined;
-}
-
-/** The key a link reference label has in markdown-it's `references`: what a definition and its uses must agree on. */
-export function normalizeLabel(label: string): string {
-  return md.utils.normalizeReference(label);
+  readonly context: DocContext;
 }
 
 interface Top {
   line: number;
   type: string;
-}
-
-const LIST_ITEM = /^ {0,3}(?:[-+*]|\d{1,9}[.)])(?:[ \t]|$)/;
-const QUOTE = /^ {0,3}>/;
-/** A paragraph line that can start a piece: one that no other block starts with. */
-const PROSE_LINE = /^(?:[\p{L}|]|\d+(?![\d.)]))/u;
-
-/** Which lines of a block of this markdown-it type a cut may fall before (the block is then read as two). */
-function cutLine(type: string): (line: string) => boolean {
-  switch (type) {
-    case "bullet_list_open":
-    case "ordered_list_open":
-      return (l) => LIST_ITEM.test(l);
-    case "blockquote_open":
-      return (l) => QUOTE.test(l);
-    case "paragraph_open":
-      return (l) => PROSE_LINE.test(l);
-    default:
-      return (l) => !isBlank(l);
-  }
 }
 
 /** The most front matter text kept to read languages from; a longer one is read as far as this and closed there. */
@@ -116,7 +89,7 @@ function* fenceEnd(
   startLine: number,
   signal: AbortSignal | undefined,
 ): Generator<void, number | undefined> {
-  const open = /^ {0,3}(`{3,}|~{3,})/.exec(source.text(startLine, startLine + 1));
+  const open = /^\uFEFF? {0,3}(`{3,}|~{3,})/.exec(source.text(startLine, startLine + 1));
   if (!open) return startLine + 1;
   const fence = open[1] as string;
   const ch = fence.charCodeAt(0);
@@ -155,7 +128,7 @@ function* htmlEnd(
   startLine: number,
   signal: AbortSignal | undefined,
 ): Generator<void, number | undefined> {
-  const first = source.text(startLine, startLine + 1);
+  const first = source.text(startLine, startLine + 1).replace(/^\uFEFF/, "");
   const kind = HTML_ENDS.find(([open]) => open.test(first));
   if (kind?.[1].test(first)) return startLine + 1;
   for (const [a, b] of lineRanges(source, startLine + 1, source.lineCount)) {
@@ -179,8 +152,8 @@ function* htmlEnd(
 }
 
 /**
- * Where a block with no cut point in it ends: before the first line at column 0 that follows a blank line. Nothing
- * continues across it but a list or quote, which read the same cut or not.
+ * How far a block too long for a chunk goes: to the first line at column 0 that follows a blank line, or that may open
+ * a fence or HTML block, which markdown-it must see from its first line.
  */
 function* uncuttableEnd(
   source: TextSource,
@@ -195,7 +168,9 @@ function* uncuttableEnd(
     eachLine(chunk, (s, e) => {
       const blank = isBlank(chunk, s, e);
       const c = chunk.charCodeAt(s);
-      if (afterBlank && !blank && c !== 32 && c !== 9) {
+      // 96 is a backtick, 126 a tilde, 60 `<`.
+      const opens = (c === 96 || c === 126) && chunk.charCodeAt(s + 2) === c;
+      if (!blank && c !== 32 && c !== 9 && (afterBlank || opens || c === 60)) {
         end = n;
         return true;
       }
@@ -211,15 +186,14 @@ function* uncuttableEnd(
 }
 
 /**
- * The first pass over a Markdown or fwmd text: where its blocks start. A block is a top-level markdown-it block that
- * begins after a blank line (so what it means doesn't depend on what is above it), plus pieces cut out of blocks too long
- * to read at once. Reads the text in line ranges and never holds more than a chunk of it, and yields between steps.
+ * The first pass over a Markdown or fwmd text: where its blocks start. A block is one or more top-level markdown-it
+ * blocks, and starts only where `canCutBefore` says a piece may. Reads the text in line ranges and never holds more
+ * than a chunk of it, and yields between steps.
  *
  * markdown-it sees about `chunkChars` of text at a time. The last two blocks of a chunk are held back and scanned again
  * with the next one, because they may go on in it (one held back was not enough in 3 of 12,000 random documents,
- * two in none of 400,000). A chunk that is one block is cut by what it is: a fence or HTML block is scanned by line;
- * a paragraph, list, quote or table is cut again at lines picked by their own content (so one typed letter changes one
- * piece, not all that follow).
+ * two in none of 400,000). A chunk that is one block is gone past: a fence or HTML block by scanning lines, anything
+ * else by looking at more of it, and then to the next line that may start a block.
  */
 export function* markdownCuts(
   source: TextSource,
@@ -230,31 +204,50 @@ export function* markdownCuts(
   if (!fm) return undefined;
   const total = source.lineCount;
   const frontMatterEnd = fm.endLine > 0 ? source.offsetAt(fm.endLine) : 0;
+  const context = documentContext(fm.text, fwmd);
+  context.bodyStart = frontMatterEnd;
   const starts: number[] = [0];
   const oversize = new Map<number, Oversize>();
-  const shapes = new Map<number, BlockShape>();
-  const references = new Set<string>();
+  /** Fences and HTML blocks: where each starts, and the line after it. */
+  const scannedBlocks: { start: number; endLine: number; shape: BlockShape }[] = [];
   const addCut = (offset: number): void => {
     if (offset > (starts[starts.length - 1] as number) && offset < source.length)
       starts.push(offset);
   };
   const isLong = (line: number): boolean =>
     source.offsetAt(line + 1) - source.offsetAt(line) > LIMITS.longLineChars;
+  /** The lines of the chunk markdown-it is on, which most questions are about. */
+  let chunk: { from: number; lines: string[] } = { from: 0, lines: [] };
+  /**
+   * Line `n`, counted from 1, without its line end: what `canCutBefore` reads. The front matter's lines are blank to
+   * it, and a line over the limit is just a line of text: it is never read.
+   */
+  const lineAt = (n: number): string | undefined => {
+    const line = n - 1;
+    if (line >= total) return undefined;
+    if (line < fm.endLine) return "";
+    const known = line - chunk.from;
+    if (known >= 0 && known < chunk.lines.length) return chunk.lines[known];
+    return isLong(line) ? "x" : source.text(line, n).replace(/[\r\n]+$/, "");
+  };
+  const cutBefore = (line: number): void => {
+    const at = source.offsetAt(line);
+    if (at > (starts[starts.length - 1] as number) && canCutBefore(line + 1, lineAt) === "yes")
+      addCut(at);
+  };
+  // The front matter is a block of its own, which the parser reads as nothing.
   addCut(frontMatterEnd);
 
   let line = fm.endLine;
-  // The front matter is blanked before markdown-it sees it, so the line after it counts as after a blank line.
-  let prevBlank = true;
   let growth = 1;
   while (line < total) {
     if (signal?.aborted) return undefined;
     if (isLong(line)) {
-      // One line that long is a block of its own, and is not given to markdown-it.
+      // One line that long is a block of its own, and is not given to markdown-it: vern's limit, whatever is around it.
       addCut(source.offsetAt(line));
       oversize.set(source.offsetAt(line), "line");
       line++;
       addCut(source.offsetAt(line));
-      prevBlank = false;
       continue;
     }
     const from = line;
@@ -271,95 +264,56 @@ export function* markdownCuts(
 
     let text = source.text(from, end);
     if (from === 0) text = text.replace(/^\uFEFF/, "");
-    if (fwmd) text = text.replace(/^[ \t]*:::.*$/gm, (s) => s.replace(/[^\r\n]/g, " "));
-    const lines = text.split(/\r\n|\r|\n/);
-    const env: { references?: Record<string, unknown> } = {};
+    chunk = { from, lines: text.split(/\r\n|\r|\n/, end - from) };
     const tops: Top[] = [];
-    for (const t of md.parse(text, env)) {
+    for (const t of md.parse(text, {})) {
       if (t.level === 0 && t.map) tops.push({ line: from + t.map[0], type: t.type });
     }
-    for (const label of Object.keys(env.references ?? {})) references.add(label);
     yield;
     if (signal?.aborted) return undefined;
 
-    const blankLine = (abs: number): boolean => isBlank(lines[abs - from] ?? "");
-    const isCut = (t: Top): boolean =>
-      t.line === 0 || (t.line > from ? blankLine(t.line - 1) : prevBlank);
-    const cutAt = (t: Top): void => {
-      if (isCut(t)) addCut(source.offsetAt(t.line));
-    };
     const n = tops.length;
     const last = tops[n - 1];
     const scanned = last !== undefined && (last.type === "fence" || last.type === "html_block");
     const final = end >= total || (nextIsLong && !scanned);
 
     if (final || n === 0) {
-      for (const t of tops) cutAt(t);
-      // A chunk of nothing but blank lines and definitions (which make no block) goes to the block before it only
-      // until that block is a chunk long: a cut between two definitions or two blank lines changes no meaning.
-      if (
-        n === 0 &&
-        source.offsetAt(from) - (starts[starts.length - 1] as number) >= LIMITS.chunkChars
-      )
-        addCut(source.offsetAt(from));
+      for (const t of tops) cutBefore(t.line);
       line = end;
-      prevBlank = blankLine(end - 1);
       continue;
     }
     if (n >= 3) {
-      for (let i = 0; i < n - 2; i++) cutAt(tops[i] as Top);
+      for (let i = 0; i < n - 2; i++) cutBefore((tops[i] as Top).line);
       line = (tops[n - 2] as Top).line;
-      prevBlank = blankLine(line - 1);
       continue;
     }
     // One or two blocks fill the chunk.
-    if (n === 2 && isCut(tops[1] as Top)) {
-      cutAt(tops[0] as Top);
-      line = (tops[1] as Top).line;
-      prevBlank = true;
-      continue;
-    }
-    cutAt(tops[0] as Top);
+    cutBefore((tops[0] as Top).line);
     const big = last as Top;
     if (scanned) {
+      cutBefore(big.line);
       const e =
         big.type === "fence"
           ? yield* fenceEnd(source, big.line, signal)
           : yield* htmlEnd(source, big.line, signal);
       if (e === undefined) return undefined;
-      shapes.set(source.offsetAt(big.line), big.type === "fence" ? "fence" : "html");
+      const shape = big.type === "fence" ? "fence" : "html";
+      scannedBlocks.push({ start: source.offsetAt(big.line), endLine: e, shape });
       line = e;
-      prevBlank = false;
       continue;
     }
-    // A paragraph, list, quote or table: cut again at lines chosen by their own content.
-    const ok = cutLine(big.type);
-    let lastCut = starts[starts.length - 1] as number;
-    let picked = -1;
-    for (let abs = big.line + 1; abs < end; abs++) {
-      const l = lines[abs - from] ?? "";
-      if (!ok(l)) continue;
-      const at = source.offsetAt(abs);
-      const trimmed = l.trim();
-      if (pickCut(at - lastCut, lineHash(trimmed, 0, trimmed.length))) {
-        addCut(at);
-        lastCut = at;
-        picked = abs;
-      }
-    }
-    if (picked > from) {
-      line = picked;
-      prevBlank = blankLine(picked - 1);
+    if (big.line > from) {
+      cutBefore(big.line);
+      line = big.line;
       continue;
     }
-    // Nothing to cut at yet. A paragraph, heading or rule that blank lines follow is done; else look at more of the block,
-    // and if even that holds no cut point, take it whole up to the next place nothing continues across.
+    // A paragraph, heading or rule that blank lines follow is done; else look at more of the block, and if even that
+    // does not end it, go to the next line that may start one.
     if (
       (big.type === "paragraph_open" || big.type === "heading_open" || big.type === "hr") &&
-      blankLine(end - 1)
+      isBlank(lineAt(end) ?? "")
     ) {
       line = end;
-      prevBlank = true;
       continue;
     }
     if (g < LIMITS.maxChunkGrowth) {
@@ -368,17 +322,22 @@ export function* markdownCuts(
     }
     const e = yield* uncuttableEnd(source, big.line, signal);
     if (e === undefined) return undefined;
+    cutBefore(e < total ? e : from);
     line = e;
-    prevBlank = false;
   }
-  const lang = fwmd ? fwmdFrontMatter(fm.text.replace(/\r\n/g, "\n")) : undefined;
-  return {
-    starts,
-    oversize,
-    shapes,
-    references,
-    frontMatterEnd,
-    vernacular: lang?.vernacular,
-    analysis: lang?.analysis,
-  };
+  // A fence or HTML block is one only if the block that starts with it holds nothing else.
+  const shapes = new Map<number, BlockShape>();
+  let next = 0;
+  for (const { start, endLine, shape } of scannedBlocks) {
+    while (next < starts.length && (starts[next] as number) < start) next++;
+    if (starts[next] !== start) continue;
+    let end = starts[next + 1] ?? source.length;
+    const after = Math.min(source.offsetAt(endLine), end);
+    while (end > after && isBlank(lineAt(source.lineAt(end - 1) + 1) ?? "")) {
+      end = source.offsetAt(source.lineAt(end - 1));
+    }
+    if (end <= after) shapes.set(start, shape);
+    yield;
+  }
+  return { starts, oversize, shapes, frontMatterEnd, context };
 }

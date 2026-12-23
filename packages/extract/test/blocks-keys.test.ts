@@ -47,7 +47,7 @@ describe("a block's key names its text and everything its reading depends on", (
   });
 
   it("depends on the front matter's languages and the `:::` language open at the block (fwmd)", () => {
-    const body = "\n\nPara one.\n\n::: {lang=abc}\nPara two.\n:::\n\nPara three.\n";
+    const body = "\n\nPara one.\n\n::: {lang=abc}\n\nPara two.\n\n:::\n\nPara three.\n";
     const a = keys(`---\nfwmd: 1\nvernacular: tam\n---${body}`, fwmd);
     const b = keys(`---\nfwmd: 1\nvernacular: swh\n---${body}`, fwmd);
     expect(a.length).toBe(b.length);
@@ -56,7 +56,7 @@ describe("a block's key names its text and everything its reading depends on", (
     const { outline } = scanString(`---\nfwmd: 1\nvernacular: tam\n---${body}`, fwmd);
     expect(outline.vernacular).toBe("tam");
     // "Para two." is read inside a div of language abc; the paragraph after the close is not.
-    const langs = outline.blocks.map((x) => x.openDivs.join());
+    const langs = outline.blocks.map((x) => x.openDivs.map((d) => d.lang).join());
     expect(langs).toContain("abc");
     expect(langs.at(-1)).toBe("");
     // The same words outside and inside the div are named differently.

@@ -1,6 +1,6 @@
 # Third-party notices
 
-The vern extension bundles or ships the components below. Each is MIT-licensed except saxes (ISC), entities (BSD-2-Clause) and smol-toml (BSD-3-Clause). The licence texts follow the list. The WASM grammars are shipped as files in `dist/grammars/`; the JavaScript libraries are bundled into `dist/extension.cjs` when the extension imports `@vern/extract`.
+The vern extension bundles or ships the components below. Each is MIT-licensed except saxes (ISC), entities (BSD-2-Clause), smol-toml (BSD-3-Clause) and Unicode CLDR (Unicode License v3). The licence texts follow the list. The WASM grammars are shipped as files in `dist/grammars/`; the JavaScript libraries are bundled into `dist/extension.cjs` when the extension imports `@vern/extract`.
 
 - web-tree-sitter 0.27.2 (the tree-sitter runtime, web-tree-sitter.wasm)
   Source: https://github.com/tree-sitter/tree-sitter
@@ -23,12 +23,21 @@ The vern extension bundles or ships the components below. Each is MIT-licensed e
 - jsonc-parser 3.3.1
   Source: https://github.com/microsoft/node-jsonc-parser
   Copyright (c) Microsoft
-- mdast-util-from-markdown 2.1.0, mdast-util-gfm-table 2.0.1, micromark-extension-gfm-table 2.1.2, decode-named-character-reference 1.3.0
-  Source: https://github.com/syntax-tree/mdast-util-from-markdown and the other repositories under github.com/syntax-tree, github.com/micromark and github.com/wooorm
-  Copyright (c) Titus Wormer <tituswormer@gmail.com>
-- markdown-it 14.3.4 (finds where Markdown blocks start; `packages/extract/src/blocks/`), with linkify-it 5.0.4, mdurl 2.1.0, uc.micro 2.1.0, punycode.js 2.3.1 and entities 4.5.0 (BSD-2-Clause, text below)
+- markdown-it 14.3.4 (finds where Markdown blocks start, `packages/extract/src/blocks/`, and is what FieldWorks Markdown's parser reads with), with linkify-it 5.0.4, mdurl 2.1.0, uc.micro 2.1.0, punycode.js 2.3.1 and entities 4.5.0 (BSD-2-Clause, text below)
   Source: https://github.com/markdown-it/markdown-it and the other repositories under github.com/markdown-it, github.com/mathiasbynens/punycode.js, github.com/fb55/entities
   Copyright (c) 2014 Vitaly Puzrin, Alex Kocharin (markdown-it, mdurl); Copyright (c) 2015 Vitaly Puzrin (linkify-it); Copyright Mathias Bynens (uc.micro, punycode.js); Copyright (c) Felix Böhm (entities)
+- markdown-it-fwmd (FieldWorks Markdown's parser, its `runs` export, vendored in `packages/extract/vendor/markdown-it-fwmd/` at the commit in `fwmd.pin.json`)
+  Source: https://github.com/johnml1135/Fieldworks-Markdown
+  Copyright (c) 2026 John Lambert
+- markdown-it-bracketed-spans 1.0.3 (inside the file above)
+  Source: https://github.com/mb21/markdown-it-bracketed-spans
+  Copyright (c) 2018 Mauro Bieg
+- SIL langtags release 26503.1554 (the language to script table inside the file above)
+  Source: https://github.com/silnrsi/langtags
+  Copyright (c) 2019-2025 SIL International
+- Unicode CLDR 48.0 (the language-region entries of the same table; Unicode License v3, text below)
+  Source: https://cldr.unicode.org
+  Copyright © 1991-2026 Unicode, Inc.
 - USFM marker definitions: `markers-3.1.json` from paranext/usfm-tools, vendored in `packages/extract/vendor/usfm-tools/` (commit e33ce54d1d66564898369c0a250108894bcf060f); `usfm-markers.generated.ts` is generated from it
   Source: https://github.com/paranext/usfm-tools
   Copyright (c) 2025 SIL Global and United Bible Societies.
@@ -53,7 +62,7 @@ Two points it records matter for redistribution:
 
 ## MIT License
 
-Applies to every component above except saxes, entities and smol-toml, each with its own copyright line listed above.
+Applies to every component above except saxes, entities, smol-toml and Unicode CLDR, each with its own copyright line listed above.
 
 Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:
 
@@ -91,6 +100,50 @@ Redistribution and use in source and binary forms, with or without modification,
 3. Neither the name of the copyright holder nor the names of its contributors may be used to endorse or promote products derived from this software without specific prior written permission.
 
 THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+## Unicode License v3 (Unicode CLDR)
+
+```text
+UNICODE LICENSE V3
+
+COPYRIGHT AND PERMISSION NOTICE
+
+Copyright © 1991-2026 Unicode, Inc.
+
+NOTICE TO USER: Carefully read the following legal agreement. BY
+DOWNLOADING, INSTALLING, COPYING OR OTHERWISE USING DATA FILES, AND/OR
+SOFTWARE, YOU UNEQUIVOCALLY ACCEPT, AND AGREE TO BE BOUND BY, ALL OF THE
+TERMS AND CONDITIONS OF THIS AGREEMENT. IF YOU DO NOT AGREE, DO NOT
+DOWNLOAD, INSTALL, COPY, DISTRIBUTE OR USE THE DATA FILES OR SOFTWARE.
+
+Permission is hereby granted, free of charge, to any person obtaining a
+copy of data files and any associated documentation (the "Data Files") or
+software and any associated documentation (the "Software") to deal in the
+Data Files or Software without restriction, including without limitation
+the rights to use, copy, modify, merge, publish, distribute, and/or sell
+copies of the Data Files or Software, and to permit persons to whom the
+Data Files or Software are furnished to do so, provided that either (a)
+this copyright and permission notice appear with all copies of the Data
+Files or Software, or (b) this copyright and permission notice appear in
+associated Documentation.
+
+THE DATA FILES AND SOFTWARE ARE PROVIDED "AS IS", WITHOUT WARRANTY OF ANY
+KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT OF
+THIRD PARTY RIGHTS.
+
+IN NO EVENT SHALL THE COPYRIGHT HOLDER OR HOLDERS INCLUDED IN THIS NOTICE
+BE LIABLE FOR ANY CLAIM, OR ANY SPECIAL INDIRECT OR CONSEQUENTIAL DAMAGES,
+OR ANY DAMAGES WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS,
+WHETHER IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION,
+ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THE DATA
+FILES OR SOFTWARE.
+
+Except as contained in this notice, the name of a copyright holder shall
+not be used in advertising or otherwise to promote the sale, use or other
+dealings in these Data Files or Software without prior written
+authorization of the copyright holder.
+```
 
 ## Spelling dictionaries (downloaded, not shipped)
 

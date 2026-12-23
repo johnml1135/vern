@@ -1,4 +1,5 @@
-import { readMarkdownBlock, readScannedBlock } from "../markdown.ts";
+import { isGlossFenceLine } from "../../vendor/markdown-it-fwmd/runs.js";
+import { readPieceSteps } from "../markdown.ts";
 import { plainSpans } from "../plain.ts";
 import type { Diagnostic, Extraction } from "../types.ts";
 import { blockPieces, type TextSource } from "./source.ts";
@@ -50,18 +51,23 @@ function joined(
   return parts.join("");
 }
 
+/** Whether a fence or HTML block is one that holds text to check: in fwmd, a gloss. `first` is its first line. */
+export function holdsGloss(first: string): boolean {
+  return isGlossFenceLine(first.replace(/^\uFEFF/, "").replace(/[\r\n]+$/, ""));
+}
+
 /**
- * Reads block `index` of `outline`: its prose as spans, with offsets in the file, as `readMarkdown` and `readPlain` give
- * them for that stretch of it. Pure in the block's text and what its key names, so a block whose key is unchanged reads
- * as it did. A block over a limit is not read unless `checkAnyway`; it comes back with `skipped` and an info diagnostic.
+ * Reads block `index` of `outline` a step at a time: its prose as spans, with offsets in the file, as the whole file
+ * reads that stretch. Pure in the block's text and what its key names, so a block whose key is unchanged reads as it
+ * did. A block over a limit is not read unless `checkAnyway`; it comes back with `skipped` and an info diagnostic.
  * Returns `undefined` when `options.signal` aborted before the read finished.
  */
-export function readBlock(
+export function* blockSteps(
   source: TextSource,
   outline: BlockOutline,
   index: number,
   options: ReadOptions = {},
-): BlockReading | undefined {
+): Generator<void, BlockReading | undefined> {
   const { signal } = options;
   const block = outline.blocks[index] as Block | undefined;
   if (block === undefined || signal?.aborted) return undefined;
@@ -91,31 +97,18 @@ export function readBlock(
     }
     case "markdown":
     case "fwmd": {
-      const fwmd = format.kind === "fwmd";
+      // A fence or HTML block has no prose, and may be as long as the file: unless it is a gloss, it is not read.
       if (block.shape !== undefined) {
-        // A fence or HTML block has no prose, and may be as long as the file: look at its first line only.
-        const bom = block.start === 0 ? 1 : 0;
-        const head = source.text(source.lineAt(block.start), source.lineAt(block.start) + 1);
-        result = readScannedBlock(
-          bom === 1 ? head.replace(/^\uFEFF/, "") : head,
-          () => joined(source, block.start, block.end, signal),
-          block.start,
-          fwmd,
-          outline.vernacular,
-        );
-        break;
+        const line = source.lineAt(block.start);
+        if (format.kind !== "fwmd" || !holdsGloss(source.text(line, line + 1)))
+          return { spans: [], diagnostics: [] };
       }
       const text = joined(source, block.start, block.end, signal);
-      if (text === undefined) break;
-      result = readMarkdownBlock({
-        text,
-        start: block.start,
-        fileLength: outline.length,
-        fwmd,
-        frontMatterEnd: outline.frontMatterEnd,
-        vernacular: outline.vernacular,
-        analysis: outline.analysis,
-        openDivs: block.openDivs,
+      if (text === undefined || outline.context === undefined) break;
+      result = yield* readPieceSteps(text, {
+        context: outline.context,
+        offset: block.start,
+        divs: block.openDivs,
         definitions: block.definitions,
       });
       break;
@@ -124,6 +117,19 @@ export function readBlock(
   // An answer for a text that has changed since is not wanted.
   if (result === undefined || signal?.aborted) return undefined;
   return result;
+}
+
+/** `blockSteps` run to its end at once, for a caller with no host to keep free. */
+export function readBlock(
+  source: TextSource,
+  outline: BlockOutline,
+  index: number,
+  options: ReadOptions = {},
+): BlockReading | undefined {
+  const steps = blockSteps(source, outline, index, options);
+  let step = steps.next();
+  while (!step.done) step = steps.next();
+  return step.value;
 }
 
 /**
@@ -139,7 +145,7 @@ export function* readBlocks(
   const spans: Extraction["spans"] = [];
   const diagnostics: Extraction["diagnostics"] = [];
   for (let i = 0; i < outline.blocks.length; i++) {
-    const r = readBlock(source, outline, i, options);
+    const r = yield* blockSteps(source, outline, i, options);
     if (r === undefined) return undefined;
     for (const s of r.spans) spans.push(s);
     for (const d of r.diagnostics) diagnostics.push(d);

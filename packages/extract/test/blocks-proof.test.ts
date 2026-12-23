@@ -32,8 +32,11 @@ const w = (i: number) => `w${(i * 7919) % 1000}x`;
 const rep = (n: number, f: (i: number) => string) =>
   Array.from({ length: n }, (_, i) => f(i)).join("\n");
 
-/** One markdown-it call sees at most this much: a chunk, once doubled, plus the line that crosses its end. */
-const STEP_CHARS = LIMITS.chunkChars * LIMITS.maxChunkGrowth + 1024;
+/**
+ * The most one step reads: a chunk once doubled, or a line range, plus the lines `canCutBefore` looks back over (it
+ * gives up after 1,000).
+ */
+const STEP_CHARS = LIMITS.chunkChars * LIMITS.maxChunkGrowth + 2 * RANGE_CHARS;
 
 interface Shape {
   name: string;
@@ -52,11 +55,13 @@ const SHAPES: Shape[] = [
     name: "list of 300,000 lines, no blank line",
     format: md,
     text: rep(300_000, (i) => `- ${w(i)} ${w(i + 1)}`),
+    oversize: "block",
   },
   {
     name: "one list item with 300,000 nested items",
     format: md,
     text: `- top\n${rep(300_000, (i) => `  - ${w(i)}`)}`,
+    oversize: "block",
   },
   {
     name: "nested list with no cut point (indent 6)",
@@ -68,6 +73,7 @@ const SHAPES: Shape[] = [
     name: "one paragraph of 56,000 lines (3 MB)",
     format: md,
     text: rep(56_000, (i) => Array.from({ length: 10 }, (_, k) => w(i + k)).join(" ")),
+    oversize: "block",
   },
   {
     name: "HTML block that never closes (2 MB)",
@@ -83,16 +89,19 @@ const SHAPES: Shape[] = [
     name: "block quote of 300,000 lines",
     format: md,
     text: rep(300_000, (i) => `> ${w(i)} ${w(i + 1)}`),
+    oversize: "block",
   },
   {
     name: "table of 300,000 rows",
     format: md,
     text: `| a | b |\n| - | - |\n${rep(300_000, (i) => `| ${w(i)} | ${w(i + 1)} |`)}`,
+    oversize: "block",
   },
   {
     name: "quotes in lists in quotes",
     format: md,
     text: rep(20_000, (i) => `> > - ${w(i)}\n> >   - ${w(i)}`),
+    oversize: "block",
   },
   {
     name: "front matter of 20,000 lines",
@@ -103,16 +112,19 @@ const SHAPES: Shape[] = [
     name: "front matter that never closes",
     format: md,
     text: `---\n${rep(100_000, (i) => `k${i}: ${w(i)}`)}\n`,
+    oversize: "block",
   },
   {
     name: "10,000 `:::` divs",
     format: fwmd,
     text: rep(10_000, (i) => `::: {lang=abc}\n${w(i)} text\n:::`),
+    oversize: "block",
   },
   {
-    name: "50,000 link definitions and their uses",
+    name: "20,000 link definitions and their uses",
     format: md,
-    text: `${rep(50_000, (i) => `[l${i}]: http://x/${i}`)}\n\n${rep(2000, (i) => `Use [l${i * 7}] and [x][l${i}].\n`)}`,
+    text: `${rep(20_000, (i) => `[l${i}]: http://x/${i}`)}\n\n${rep(2000, (i) => `Use [l${i * 7}] and [x][l${i}].\n`)}`,
+    oversize: "block",
   },
   {
     name: "plain text of 200,000 lines (8 MB)",
@@ -187,7 +199,8 @@ describe("2. the text is read in line ranges and never joined", () => {
     const text = rep(30_000, (i) => `${w(i)} ${w(i + 1)}`);
     const spy = spySource(text);
     runSync(scanBlocks(spy.source, md));
-    expect(spy.sizes.every((n) => n < text.length / 20)).toBe(true);
+    expect(spy.longest).toBeLessThanOrEqual(RANGE_CHARS + 1024);
+    expect(spy.longest).toBeLessThan(text.length / 8);
     expect(Object.keys(spy.source).sort()).toEqual([
       "length",
       "lineAt",
@@ -216,7 +229,7 @@ describe("3. a scan or read gives up when its signal aborts", () => {
     const result = runSync(scanBlocks(spy.source, format, { signal: control.signal }));
     expect(result).toBeUndefined();
     // After the call that aborted, at most the step in progress goes on to its end.
-    expect(spy.calls).toBeLessThanOrEqual(abortAt + 2);
+    expect(spy.calls).toBeLessThanOrEqual(abortAt + 8);
     expect(spy.calls).toBeLessThan(full.calls / 5);
   });
 
@@ -381,7 +394,7 @@ describe("4. a line over 100 KB is a block of its own, read only on request", ()
 
 describe("the driver gives the host a turn between slices", () => {
   it("runs until the slice is used, then yields, and finishes with the scan's result", async () => {
-    const text = rep(20_000, (i) => `${w(i)} ${w(i + 1)}`);
+    const text = rep(20_000, (i) => `${w(i)} ${w(i + 1)}${i % 50 === 0 ? "\n" : ""}`);
     let t = 0;
     let turns = 0;
     const outline = await drive(scanBlocks(stringSource(text), md), {

@@ -6,6 +6,7 @@ import {
   fwmdExtractor,
   markdownExtractor,
   plainTextExtractor,
+  readBlock,
   usfmExtractor,
 } from "../src/index.ts";
 import {
@@ -156,7 +157,7 @@ describe("reading by blocks equals reading the whole file", () => {
   });
 });
 
-describe("a block over 16 KB is read in pieces", () => {
+describe("a long block", () => {
   const word = (i: number) => `w${(i * 7919) % 1000}x`;
 
   it("plain: a 400 KB paragraph is cut at spaces; the words and their offsets are the whole file's", () => {
@@ -174,41 +175,28 @@ describe("a block over 16 KB is read in pieces", () => {
   });
 
   it(
-    "markdown: a 56,000-line paragraph, a list and a quote read the same letters at the same offsets",
+    "markdown: a paragraph, list, quote or table with nowhere to cut is one block, and reads as the whole file",
     () => {
       for (const make of [
         (i: number) =>
           `${word(i)} ${word(i + 1)} *${word(i + 2)}* and [${word(i + 3)}](u) ${word(i + 4)}`,
         (i: number) => `- ${word(i)} ${word(i + 1)} *${word(i + 2)}*`,
         (i: number) => `> ${word(i)} ${word(i + 1)} *${word(i + 2)}*`,
+        (i: number) => `| ${word(i)} | ${word(i + 1)} |`,
       ]) {
-        const text = `${Array.from({ length: 6000 }, (_, i) => make(i)).join("\n")}\n\nAfter.\n`;
-        const { outline } = scanString(text, { kind: "markdown" });
-        expect(outline.blocks.length).toBeGreaterThan(5);
-        expect(perChar(readByBlocks(text, { kind: "markdown" }))).toEqual(
-          perChar(markdownExtractor.extract(text)),
+        const lines = Array.from({ length: 6000 }, (_, i) => make(i)).join("\n");
+        const text = `${lines.startsWith("|") ? "| a | b |\n| - | - |\n" : ""}${lines}\n\nAfter.\n`;
+        const { source, outline } = scanString(text, { kind: "markdown" });
+        expect(outline.blocks[0]?.oversize).toBe("block");
+        const read = readBlock(source, outline, 0, { checkAnyway: true });
+        const rest = outline.blocks.slice(1).flatMap((_, i) => {
+          return readBlock(source, outline, i + 1)?.spans ?? [];
+        });
+        expect(exact({ spans: [...(read?.spans ?? []), ...rest], diagnostics: [] })).toEqual(
+          exact(markdownExtractor.extract(text)),
         );
       }
     },
     SLOW,
   );
-
-  it("markdown: a table over 16 KB has the same words but not the same `|` (the pieces have no header row)", () => {
-    const rows = Array.from({ length: 1500 }, (_, i) => `| ${word(i)} | ${word(i + 1)} |`);
-    const text = `| head one | head two |\n| --- | --- |\n${rows.join("\n")}\n`;
-    const { outline } = scanString(text, { kind: "markdown" });
-    expect(outline.blocks.length).toBeGreaterThan(1);
-    const wordsOf = (e: ReturnType<typeof readByBlocks>) =>
-      e.spans.flatMap((s) => s.text.split(/[\s|]+/)).filter((w) => /\w/.test(w));
-    const whole = markdownExtractor.extract(text);
-    const blocks = readByBlocks(text, { kind: "markdown" });
-    expect(wordsOf(blocks)).toEqual(wordsOf(whole));
-    const bars = (e: ReturnType<typeof readByBlocks>) =>
-      e.spans
-        .map((s) => s.text)
-        .join("\n")
-        .split("|").length;
-    // The documented difference: after a cut the rows are paragraphs, so their pipes are text. Nothing else differs.
-    expect(bars(blocks)).not.toBe(bars(whole));
-  });
 });

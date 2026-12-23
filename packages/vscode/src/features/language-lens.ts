@@ -8,7 +8,13 @@ import {
   sourceLabel,
   type VernacularAppearance,
 } from "@vern/engine";
-import { type BlockOutline, drive, readBlock, scanBlocks, type TextSource } from "@vern/extract";
+import {
+  type BlockOutline,
+  drive,
+  readBlockSteps,
+  scanBlocks,
+  type TextSource,
+} from "@vern/extract";
 import * as vscode from "vscode";
 import { loadCodeExtractors } from "../code-extractors.ts";
 import type { LanguageHost } from "../language-host.ts";
@@ -259,21 +265,24 @@ export function register(
 
   /**
    * Returns file-offset `LensSpan`s for block `idx`, reading from the block-relative cache on `Block.key` hit or
-   * parsing the block with `readBlock(..., { checkAnyway: false })` on miss. Returns `undefined` when aborted.
+   * parsing the block with `readBlockSteps(..., { checkAnyway: false })` in time slices on miss. Returns `undefined` when aborted.
    */
-  const readBlockSpans = (
+  const readBlockSpans = async (
     cache: Map<string, readonly LensSpan[]>,
     source: TextSource,
     outline: BlockOutline,
     idx: number,
     sources: LanguageSources,
     signal: AbortSignal,
-  ): LensSpan[] | undefined => {
+  ): Promise<LensSpan[] | undefined> => {
     const block = outline.blocks[idx];
     if (!block) return [];
     let rel = cache.get(block.key);
     if (rel === undefined) {
-      const reading = readBlock(source, outline, idx, { signal, checkAnyway: false });
+      const reading = await drive(
+        readBlockSteps(source, outline, idx, { signal, checkAnyway: false }),
+        { signal },
+      );
       if (!reading || signal.aborted) return undefined;
       const raw = reading.skipped ? [] : lensSpans(reading, sources);
       // Block.key excludes block.start, so cache block-relative offsets and shift by +block.start on read.
@@ -384,7 +393,7 @@ export function register(
       const out: LensSpan[] = [];
       for (const idx of indices) {
         if (signal.aborted) return undefined;
-        const spans = readBlockSpans(
+        const spans = await readBlockSpans(
           prepared.cache,
           prepared.source,
           prepared.outline,
@@ -611,7 +620,7 @@ export function register(
           const offset = doc.offsetAt(pos);
           const idx = prepared.outline.indexAt(offset);
           if (idx < 0) return undefined;
-          const spans = readBlockSpans(
+          const spans = await readBlockSpans(
             prepared.cache,
             prepared.source,
             prepared.outline,

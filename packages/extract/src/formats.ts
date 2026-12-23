@@ -1,7 +1,7 @@
 import type { CodeLanguage } from "./code.ts";
 import { FWMD_EXTENSIONS, isFwmdFile } from "./fwmd-file.ts";
 import { jsonExtractor } from "./json.ts";
-import { fwmdExtractor, markdownExtractor } from "./markdown.ts";
+import { fwmdExtractor, markdownExtractor } from "./markdown-extractors.ts";
 import { plainTextExtractor } from "./plain.ts";
 import type { Extractor } from "./types.ts";
 import { usfmExtractor } from "./usfm.ts";

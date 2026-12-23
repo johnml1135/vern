@@ -48,9 +48,9 @@ vi.mock("@vern/extract", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@vern/extract")>();
   return {
     ...actual,
-    readBlock: vi.fn((source, outline, index, options) => {
+    readBlockSteps: vi.fn((source, outline, index, options) => {
       h.readBlockCalls.push({ index, checkAnyway: options?.checkAnyway });
-      return actual.readBlock(source, outline, index, options);
+      return actual.readBlockSteps(source, outline, index, options);
     }),
   };
 });
@@ -482,7 +482,7 @@ describe("features/language-lens (Step 3)", () => {
     expect(h.readBlockCalls.map((c) => c.index)).toEqual([0, 2, 3]);
     expect(uniqueDecoratedLines(editor)).toEqual([141]);
 
-    // Scroll back to block 0 and then back to block 3: zero additional readBlock calls (both cached!).
+    // Scroll back to block 0 and then back to block 3: zero additional block reads (both cached!).
     h.readBlockCalls.length = 0;
     editor.visibleRanges = [new vscode.Range(new vscode.Position(0, 0), new vscode.Position(2, 0))];
     h.visibleRanges.fire({ textEditor: editor, visibleRanges: editor.visibleRanges });
@@ -530,12 +530,12 @@ describe("features/language-lens (Step 3)", () => {
     await vi.advanceTimersByTimeAsync(10);
     expect(h.readBlockCalls).toHaveLength(0);
 
-    // openDocs.invalidate() clears cache and triggers fresh readBlock.
+    // openDocs.invalidate() clears cache and triggers fresh read.
     t.openDocs.invalidate();
     await vi.advanceTimersByTimeAsync(10);
     expect(h.readBlockCalls).toHaveLength(1);
 
-    // deps.onChange also clears cache and triggers fresh readBlock.
+    // deps.onChange also clears cache and triggers fresh read.
     h.readBlockCalls.length = 0;
     t.onChange.fire();
     await vi.advanceTimersByTimeAsync(10);

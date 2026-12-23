@@ -9,7 +9,7 @@ import {
   type WordAnalysis,
   type WordRouting,
 } from "@vern/engine";
-import { drive, readBlock, scanBlocks } from "@vern/extract";
+import { drive, readBlockSteps, scanBlocks } from "@vern/extract";
 import type { ProjectIndex } from "@vern/fieldworks";
 import {
   type Api,
@@ -183,10 +183,13 @@ export function register(context: vscode.ExtensionContext, deps: AnalysisDeps): 
     const offset = doc.offsetAt(pos);
     const idx = outline.indexAt(offset);
     if (idx < 0) return undefined;
-    const reading = readBlock(source, outline, idx, {
-      ...(how.signal ? { signal: how.signal } : {}),
-      checkAnyway: false,
-    });
+    const reading = await drive(
+      readBlockSteps(source, outline, idx, {
+        ...(how.signal ? { signal: how.signal } : {}),
+        checkAnyway: false,
+      }),
+      { signal: how.signal },
+    );
     if (!reading || reading.skipped || how.signal?.aborted || doc.version !== startVersion)
       return undefined;
     const headText = headTextFor(source, outline, head);

@@ -362,11 +362,12 @@ describe("FWMD language routing: unmarked text has no language (#316)", () => {
     expect(await read(raw, { config })).toEqual({ words: ["மரம்", "செல்"], unrouted: 3 });
   });
 
+  // No language changes between the words, so they are one span.
   it(".v with no vernacular in the front matter is not given the project's", async () => {
     const config = { languages: [], languageMap: { docs: ["swh"] } };
     expect(await read(`${FM("")}A [மரம்]{.v} b\n`, { config })).toEqual({
       words: [],
-      unrouted: 3,
+      unrouted: 1,
     });
   });
 });

@@ -29,8 +29,8 @@ export const READERS = [
     tests: ["scripts/readme-images.test.ts"],
   },
   {
-    when: /^fwmd\.pin\.json$|^scripts\/fetch-fwmd\.mjs$/,
-    tests: ["scripts/fetch-fwmd.test.ts"],
+    when: /^fwmd\.pin\.json$|^scripts\/(fetch-fwmd|vendor-fwmd-runs)\.mjs$/,
+    tests: ["scripts/fetch-fwmd.test.ts", "packages/extract/test/fwmd-vendor.test.ts"],
   },
   {
     // Starts processes that load the helper.

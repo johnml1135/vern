@@ -1,9 +1,24 @@
-import { divStackAfter, isGlossOpen } from "../markdown.ts";
+import {
+  advanceDivs,
+  type DivStack,
+  type DocContext,
+  type FenceState,
+  normalizeLabel,
+  readDefinitions,
+} from "../../vendor/markdown-it-fwmd/runs.js";
 import { Hasher } from "./hash.ts";
-import { type MarkdownCuts, markdownCuts, normalizeLabel } from "./scan-markdown.ts";
+import { holdsGloss } from "./read.ts";
+import { type MarkdownCuts, markdownCuts } from "./scan-markdown.ts";
 import { eachLine, hashSteps, isBlank, lineHash, pickCut } from "./scan-util.ts";
 import { blockPieces, lineRanges, type TextSource } from "./source.ts";
-import { type Block, type BlockFormat, type BlockOutline, LIMITS, type Oversize } from "./types.ts";
+import {
+  type Block,
+  type BlockFormat,
+  type BlockOutline,
+  type BlockShape,
+  LIMITS,
+  type Oversize,
+} from "./types.ts";
 
 export interface ScanOptions {
   /** Aborts the scan at its next step (an edit, a close): the scan then returns `undefined`. */
@@ -16,9 +31,8 @@ export interface ScanOptions {
 }
 
 /** What the first pass leaves for the second, which names the blocks. */
-type Cuts = MarkdownCuts;
+type Cuts = Omit<MarkdownCuts, "context"> & { readonly context?: DocContext | undefined };
 
-const NO_REFERENCES: ReadonlySet<string> = new Set();
 const NO_MAP: ReadonlyMap<number, never> = new Map<number, never>();
 
 /**
@@ -109,14 +123,29 @@ function* plainCuts(
     });
     yield;
   }
-  return { starts, oversize, shapes: NO_MAP, references: NO_REFERENCES, frontMatterEnd: 0 };
+  return { starts, oversize, shapes: NO_MAP, frontMatterEnd: 0 };
 }
 
 const LABEL = /\[((?:[^[\]\\]|\\[\s\S])*)\]/g;
 
+/** What one block holds, before its key is made: the definitions the whole file has are known only at the end. */
+interface Found {
+  start: number;
+  end: number;
+  digest: string;
+  /** Labels in the block's square brackets, as written: those that are definitions are part of its key. */
+  labels: Set<string>;
+  openDivs: DivStack;
+  shape: BlockShape | undefined;
+}
+
+const sameDivs = (a: DivStack, b: DivStack): boolean =>
+  a.length === b.length && a.every((d, i) => d.fence === b[i]?.fence && d.lang === b[i]?.lang);
+
 /**
  * The second pass: reads every block once more, in pieces, to name it (a hash of its text and of everything its
- * reading depends on), find the link definitions it uses and the `:::` divs open at its start.
+ * reading depends on), find the link and footnote definitions of the file and the `:::` divs open at each block.
+ * The parser says which divs and which code fence are open; a block never ends inside a fence.
  */
 function* identify(
   source: TextSource,
@@ -125,59 +154,93 @@ function* identify(
   context: string,
   signal: AbortSignal | undefined,
 ): Generator<void, Block[] | undefined> {
-  const markdownLike = format.kind === "markdown" || format.kind === "fwmd";
-  const fwmd = format.kind === "fwmd";
-  const lang = { vernacular: cuts.vernacular, analysis: cuts.analysis };
-  const meta = fwmd ? `${cuts.vernacular ?? ""}\u0001${cuts.analysis ?? ""}` : "";
-  const blocks: Block[] = [];
-  let divs: readonly (string | undefined)[] = [];
+  const doc = cuts.context;
+  const meta = doc
+    ? [doc.fwmd, doc.version, doc.vernacular, doc.analysis].map((v) => v ?? "").join("\u0001")
+    : "";
+  const definitions = new Set<string>();
+  const found: Found[] = [];
+  let divs: DivStack = [];
   const { starts } = cuts;
-  for (let i = 0; i < starts.length; i++) {
+  let i = 0;
+  while (i < starts.length) {
     if (signal?.aborted) return undefined;
     const start = starts[i] as number;
-    const end = starts[i + 1] ?? source.length;
+    let end = starts[i + 1] ?? source.length;
+    i++;
     const text = new Hasher();
-    const used = new Set<string>();
+    const labels = new Set<string>();
     const openDivs = divs;
-    const shape =
+    let shape =
       cuts.shapes.get(start) ??
       (start === 0 && cuts.frontMatterEnd > 0 && end === cuts.frontMatterEnd
         ? "front-matter"
         : undefined);
-    for (const piece of blockPieces(source, start, end)) {
-      yield* hashSteps(text, piece);
-      if (signal?.aborted) return undefined;
-      if (fwmd && piece.includes(":::")) {
-        const after = divStackAfter(piece, lang, divs);
-        if (after.length !== divs.length || after.some((l, k) => l !== divs[k])) divs = after;
+    let fence: FenceState | undefined;
+    let from = start;
+    for (;;) {
+      // A long fence is passed over line range by line range; any other block is given to the parser whole.
+      const whole: string[] = [];
+      let marks = false;
+      let defines = false;
+      for (const piece of blockPieces(source, from, end)) {
+        yield* hashSteps(text, piece);
+        if (signal?.aborted) return undefined;
+        if (doc === undefined || shape === "html" || shape === "front-matter") continue;
+        if (piece.includes("[")) for (const m of piece.matchAll(LABEL)) labels.add(m[1] as string);
+        defines ||= piece.includes("]:");
+        marks ||= /```|~~~/.test(piece) || (doc.fwmd && piece.includes(":::"));
+        if (shape === "fence") {
+          if (!marks && !fence) continue;
+          const after = advanceDivs(piece, { context: doc, offset: from, divs, fence });
+          fence = after.fence;
+          if (!sameDivs(divs, after.divs)) divs = after.divs;
+        } else whole.push(piece);
       }
-      if (markdownLike && shape === undefined && cuts.references.size > 0 && piece.includes("[")) {
-        for (const m of piece.matchAll(LABEL)) {
-          const label = normalizeLabel(m[1] as string);
-          if (cuts.references.has(label)) used.add(label);
+      if (doc !== undefined && shape !== "fence" && (marks || defines || fence)) {
+        const block = whole.join("");
+        const at = { context: doc, offset: from, divs, fence };
+        if (defines) for (const label of readDefinitions(block, at)) definitions.add(label);
+        if (marks || fence) {
+          const after = advanceDivs(block, at);
+          fence = after.fence;
+          if (!sameDivs(divs, after.divs)) divs = after.divs;
         }
       }
+      // The parser is still inside a code fence: what follows belongs to this block.
+      if (!fence || i >= starts.length) break;
+      from = end;
+      end = starts[i + 1] ?? source.length;
+      i++;
+      shape = undefined;
     }
-    const definitions = [...used].sort();
+    found.push({ start, end, digest: text.digest(), labels, openDivs, shape });
+    yield;
+  }
+  const blocks: Block[] = [];
+  for (const { start, end, digest, labels, openDivs, shape } of found) {
+    const used =
+      definitions.size === 0
+        ? []
+        : [...new Set([...labels].map(normalizeLabel).filter((l) => definitions.has(l)))].sort();
     // Everything the reading depends on and the text does not say: the format (for a whole-file format, which extractor
     // and its limit), the block's shape (front matter reads as nothing where the same text elsewhere is a heading), the
-    // languages, the definitions the block uses, and the caller's own context.
+    // front matter, the open divs, the definitions the block uses, and the caller's own context.
     const formatId =
       format.kind === "whole" ? `whole:${format.extractor.id}:${format.limit}` : format.kind;
     const key = new Hasher()
       .update(
-        `${formatId}\u0000${shape ?? ""}\u0000${context}\u0000${meta}\u0000${definitions.join("\u0001")}\u0000`,
+        `${formatId}\u0000${shape ?? ""}\u0000${context}\u0000${meta}\u0000${used.join("\u0001")}\u0000`,
       )
-      .update(`${openDivs.map((l) => l ?? "").join("\u0001")}\u0000${text.digest()}`)
+      .update(`${openDivs.map((d) => `${d.fence}:${d.lang ?? ""}`).join("\u0001")}\u0000${digest}`)
       .digest();
     let oversize = cuts.oversize.get(start);
     if (oversize === undefined && format.kind !== "whole" && end - start > LIMITS.blockMaxChars) {
       // A fence or HTML block is scanned by line and never read, however long, but a gloss fence is read whole: it
       // is held to the same limit as any block, or a fence left open near the top of a file would join the file.
+      const line = source.lineAt(start);
       const gloss =
-        fwmd &&
-        shape === "fence" &&
-        isGlossOpen(source.text(source.lineAt(start), source.lineAt(start) + 1));
+        doc?.fwmd === true && shape === "fence" && holdsGloss(source.text(line, line + 1));
       if (shape === undefined || gloss) oversize = "block";
     }
     blocks.push({
@@ -186,7 +249,7 @@ function* identify(
       key,
       ...(oversize === undefined ? {} : { oversize }),
       ...(shape === undefined ? {} : { shape }),
-      definitions,
+      definitions: used,
       openDivs,
     });
     yield;
@@ -219,7 +282,6 @@ export function* scanBlocks(
         starts: [0],
         oversize: new Map<number, Oversize>(source.length > format.limit ? [[0, "file"]] : []),
         shapes: NO_MAP,
-        references: NO_REFERENCES,
         frontMatterEnd: 0,
       };
       break;
@@ -233,8 +295,9 @@ export function* scanBlocks(
     length: source.length,
     blocks,
     frontMatterEnd: cuts.frontMatterEnd,
-    vernacular: cuts.vernacular,
-    analysis: cuts.analysis,
+    context: cuts.context,
+    vernacular: cuts.context?.vernacular,
+    analysis: cuts.context?.analysis,
     indexAt(offset) {
       // -1 for a text with no block (an empty one): there is no block to hold any offset.
       if (blocks.length === 0) return -1;

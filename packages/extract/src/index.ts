@@ -14,6 +14,7 @@ export {
   type ReadOptions,
   rangeText,
   readBlock,
+  readBlockSteps,
   readBlocks,
   type ScanOptions,
   scanBlocks,
@@ -40,7 +41,7 @@ export {
 } from "./formats.ts";
 export { FWMD_EXTENSIONS, fwmdFrontMatter, isFwmdFile } from "./fwmd-file.ts";
 export { jsonExtractor } from "./json.ts";
-export { fwmdExtractor, markdownExtractor } from "./markdown.ts";
+export { fwmdExtractor, markdownExtractor } from "./markdown-extractors.ts";
 export {
   AnnotatedTextBuilder,
   identityMap,

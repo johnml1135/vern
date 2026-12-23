@@ -1,3 +1,4 @@
+import type { DivStack, DocContext } from "../../vendor/markdown-it-fwmd/runs.js";
 import type { Extractor } from "../types.ts";
 
 /** How a text is cut into blocks and read. `whole` formats (XML, JSON, code, USFM) are one block. */
@@ -37,8 +38,8 @@ export interface Block {
   readonly shape?: BlockShape;
   /** Normalised labels of the link reference definitions the block uses (put before its text when it is read). */
   readonly definitions: readonly string[];
-  /** Languages of the `:::` divs open where the block starts, outermost first (fwmd). */
-  readonly openDivs: readonly (string | undefined)[];
+  /** The `:::` divs open where the block starts, outermost first (fwmd). */
+  readonly openDivs: DivStack;
 }
 
 /** What one scan of a text found. Immutable; a new scan makes a new one. */
@@ -48,6 +49,8 @@ export interface BlockOutline {
   readonly blocks: readonly Block[];
   /** File offset where the front matter ends, 0 when there is none (Markdown, fwmd). */
   readonly frontMatterEnd: number;
+  /** The front matter as the parser reads it (Markdown, fwmd). */
+  readonly context?: DocContext | undefined;
   /** The front matter's `vernacular` and `analysis` tags (fwmd). */
   readonly vernacular?: string | undefined;
   readonly analysis?: string | undefined;
