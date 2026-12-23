@@ -273,6 +273,8 @@ interface DocMemo {
 
 interface DocSnapshot<D extends SpellDoc> {
   doc: D;
+  /** The document version `outline` was made of. */
+  readonly version: number;
   readonly outline: BlockOutline;
   readonly visibleOnly: boolean;
   readonly blocks: (BlockResult | undefined)[];
@@ -846,6 +848,7 @@ export class SpellController<D extends SpellDoc> {
     const memo = this.#docMemo(doc.key, headText, routingKey, outline);
     const snapshot: DocSnapshot<D> = {
       doc,
+      version,
       outline,
       visibleOnly,
       // Filled, not sparse: `every` skips holes, and called a document complete after its first block.
@@ -1504,6 +1507,12 @@ export class SpellController<D extends SpellDoc> {
       );
       return false;
     });
+  }
+
+  /** The outline of the last run, if the document has not changed since. */
+  outlineOf(doc: D): BlockOutline | undefined {
+    const snapshot = this.#snapshots.get(doc.key);
+    return snapshot?.version === doc.version ? snapshot.outline : undefined;
   }
 
   /** The finding that fills `[start, end)` exactly, whatever the text there reads (#472). */

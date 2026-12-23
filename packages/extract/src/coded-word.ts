@@ -3,29 +3,39 @@
  * (`&#2960;`, #685). Where the letters are is the reader's offset map, and every write is read back by the reader, so
  * nothing is decoded here and no markup is touched.
  */
-
 import { blockFormatOf } from "./blocks/format.ts";
 import { scanBlocks } from "./blocks/scan.ts";
-import { stringSource } from "./blocks/source.ts";
+import { rangeText, stringSource, type TextSource } from "./blocks/source.ts";
+import type { BlockOutline } from "./blocks/types.ts";
 import { formatFor } from "./formats.ts";
 import { readPieceSteps } from "./markdown.ts";
-import { fwmdExtractor, markdownExtractor } from "./markdown-extractors.ts";
 import type { Extraction, Span } from "./types.ts";
 
+const REFERENCE = "&(?:#\\d{1,7}|#[xX][0-9a-fA-F]{1,6}|[A-Za-z][A-Za-z0-9]{1,31});";
+const ONE_REFERENCE = new RegExp(`^${REFERENCE}$`);
+const ANY_REFERENCE = new RegExp(REFERENCE);
+
 /** Whether `text` is one character reference, decimal, hex or named. */
-export const isCharacterReference = (text: string): boolean =>
-  /^&(?:#\d{1,7}|#[xX][0-9a-fA-F]{1,6}|[A-Za-z][A-Za-z0-9]{1,31});$/.test(text);
+export const isCharacterReference = (text: string): boolean => ONE_REFERENCE.test(text);
+
+/** Whether `text` has a character reference in it: the only file text a `WordWriter` is for. */
+export const holdsReference = (text: string): boolean => ANY_REFERENCE.test(text);
 
 /**
- * What to write over `[start, end)` of the file so that it reads as `replacement`. Undefined unless the text there is
- * exactly `word`, in letters and references with no markup among them, and a text that reads back right is found.
- * Calls must go forwards through the file: each is read back with the ones before it already written.
+ * A block longer than this is not written: a menu reads it once and once more per suggestion, synchronously, and above
+ * this size that takes over 100 ms.
  */
-export type Rewrite = (
-  range: readonly [number, number],
-  word: string,
-  replacement: string,
-) => string | undefined;
+export const MAX_WRITABLE_CHARS = 8 * 1024;
+
+export interface WordWriter {
+  /** Whether the file at `[start, end)` is exactly `word`, in letters and references with no markup among them. */
+  holds(range: readonly [number, number], word: string): boolean;
+  /**
+   * What to write over it so that it reads as `replacement` with the markup around it unchanged; undefined when it is
+   * not held or no such text is known.
+   */
+  write(range: readonly [number, number], word: string, replacement: string): string | undefined;
+}
 
 function run<T>(steps: Generator<void, T>): T {
   let step = steps.next();
@@ -45,58 +55,76 @@ function firstIndex(span: Span, at: (i: number) => boolean): number {
   return lo;
 }
 
+interface Place {
+  index: number;
+  from: number;
+  to: number;
+}
+
 /** The span and decoded range that are `word` and lie in the file at `[start, end)` with nothing but their letters. */
 function locate(
   reading: Extraction,
   textAt: (from: number, to: number) => string,
   [start, end]: readonly [number, number],
   word: string,
-): { index: number; from: number; to: number } | undefined {
+): Place | undefined {
   for (const [index, span] of reading.spans.entries()) {
     if (start < span.raw[0] || end > span.raw[1]) continue;
     const from = firstIndex(span, (i) => span.map.toRaw(i) >= start);
     let at = start;
     let last: [number, number] | undefined;
     let to = from;
-    for (; to < span.text.length && at < end; to++) {
+    for (; to < span.text.length; to++) {
       const r = span.map.rangeToRaw([to, to + 1]);
       // Two units of one reference (a letter outside the BMP) share a range.
       if (last && r[0] === last[0] && r[1] === last[1]) continue;
+      if (at >= end) break;
       const written = textAt(r[0], r[1]);
       if (r[0] !== at || (written !== span.text[to] && !isCharacterReference(written))) return;
       last = r;
       at = r[1];
     }
-    // The second unit of a reference that ends the word.
-    while (to < span.text.length && last && span.map.rangeToRaw([to, to + 1])[0] === last[0]) to++;
     const same = span.text.slice(from, to).normalize("NFC") === word.normalize("NFC");
     return at === end && same ? { index, from, to } : undefined;
   }
   return undefined;
 }
 
-/** `replacement` in plain letters, then with references at its ends (beside bold or italic), then all in references. */
-function candidates(replacement: string): string[] {
+/** Punctuation, a symbol or space: what Markdown's emphasis rules tell apart from a letter beside `*`, `_` and `~`. */
+const isEdge = (c: string): boolean => /[\s\p{P}\p{S}]/u.test(c);
+
+/**
+ * `replacement` as file text over `old`, which stands between `before` and `after`. Whether bold, italic and
+ * strikethrough open and close depends on the kind of character on each side of their markers, so beside a marker the
+ * word's end stays the kind it was: a reference (`&`, `;`) where it had one.
+ */
+function written(
+  old: string,
+  before: string,
+  after: string,
+  replacement: string,
+): string | undefined {
+  // These would be markup of their own.
+  if (replacement.trim() !== replacement || /[*_~`[\]\\<>&|]/.test(replacement)) return undefined;
   const letters = Array.from(replacement);
-  const last = letters.length - 1;
-  const coded = (which: (i: number) => boolean) =>
-    letters.map((c, i) => (which(i) ? `&#${c.codePointAt(0)};` : c)).join("");
-  return [
-    replacement,
-    coded((i) => i === 0),
-    coded((i) => i === last),
-    coded((i) => i === 0 || i === last),
-    coded(() => true),
-  ];
+  const ends = [
+    [0, old.charAt(0), before],
+    [letters.length - 1, old.charAt(old.length - 1), after],
+  ] as const;
+  for (const [i, was, beside] of ends) {
+    const letter = letters[i];
+    if (letter === undefined) return undefined;
+    // A letter already written as a reference (a word of one letter) starts and ends as punctuation.
+    const now = letter.length > 2 ? "&" : letter;
+    if (!/^[*_~]$/.test(beside) || isEdge(now) === isEdge(was)) continue;
+    if (!isEdge(was)) return undefined;
+    letters[i] = `&#${letter.codePointAt(0)};`;
+  }
+  return letters.join("");
 }
 
 /** Whether `next` reads as `old` with only that stretch of one span changed to `replacement`. */
-function readsAs(
-  old: Extraction,
-  next: Extraction,
-  place: { index: number; from: number; to: number },
-  replacement: string,
-): boolean {
+function readsAs(old: Extraction, next: Extraction, place: Place, replacement: string): boolean {
   if (old.spans.length !== next.spans.length) return false;
   return old.spans.every((span, i) => {
     const got = next.spans[i] as Span;
@@ -108,67 +136,67 @@ function readsAs(
   });
 }
 
-/**
- * For a Markdown or fwmd file, makes a new `Rewrite` (one per set of edits applied together); undefined for every
- * other format, whose escapes vern does not write.
- */
-export function rewriterOf(file: {
-  path: string;
-  text: string;
-  languageId?: string | undefined;
-}): (() => Rewrite) | undefined {
-  const reader = formatFor(file.path, file.languageId, file.text);
+/** The outline of a Markdown or fwmd file, for a caller that holds none; undefined for every other format. */
+export function writableOutline(
+  path: string,
+  languageId: string | undefined,
+  text: string,
+): BlockOutline | undefined {
+  const reader = formatFor(path, languageId, text);
   if (!reader || !("extractor" in reader)) return undefined;
-  const { extractor } = reader;
-  if (extractor !== markdownExtractor && extractor !== fwmdExtractor) return undefined;
-  const outline = run(scanBlocks(stringSource(file.text), blockFormatOf(extractor)));
-  const context = outline?.context;
-  if (!outline || !context) return undefined;
+  const format = blockFormatOf(reader.extractor);
+  if (format.kind !== "markdown" && format.kind !== "fwmd") return undefined;
+  return run(scanBlocks(stringSource(text), format));
+}
 
-  const read = (index: number, text: string): Extraction => {
-    const block = outline.blocks[index] as (typeof outline.blocks)[number];
-    return run(
-      readPieceSteps(text, {
-        context,
-        offset: block.start,
-        divs: block.openDivs,
-        definitions: block.definitions,
-        ...(block.inside ? { inside: block.inside } : {}),
-      }),
-    );
+/**
+ * For the Markdown or fwmd text `outline` was made of; undefined for every other format, whose escapes vern does not
+ * write. Each block is read once and kept, and each write is read back by itself: a write changes neither the markup
+ * nor what stands beside it, so several can be applied together.
+ */
+export function wordWriter(source: TextSource, outline: BlockOutline): WordWriter | undefined {
+  const { context, format } = outline;
+  if (!context || (format.kind !== "markdown" && format.kind !== "fwmd")) return undefined;
+  const blocks = new Map<number, { text: string; reading: Extraction }>();
+
+  const at = ([start, end]: readonly [number, number], word: string) => {
+    const index = outline.indexAt(start);
+    const block = outline.blocks[index];
+    // A fence or HTML block is not read here: a gloss line in one does not take references.
+    if (!block || block.shape !== undefined || end > block.end) return undefined;
+    if (block.end - block.start > MAX_WRITABLE_CHARS) return undefined;
+    const read = (text: string): Extraction =>
+      run(
+        readPieceSteps(text, {
+          context,
+          offset: block.start,
+          divs: block.openDivs,
+          definitions: block.definitions,
+          ...(block.inside ? { inside: block.inside } : {}),
+        }),
+      );
+    let kept = blocks.get(index);
+    if (!kept) {
+      const text = rangeText(source, block.start, block.end);
+      kept = { text, reading: read(text) };
+      blocks.set(index, kept);
+    }
+    const { text, reading } = kept;
+    const textAt = (from: number, to: number) => text.slice(from - block.start, to - block.start);
+    const place = locate(reading, textAt, [start, end], word);
+    return place && { place, reading, read, text, a: start - block.start, b: end - block.start };
   };
 
-  return () => {
-    const blocks = new Map<number, { text: string; reading: Extraction; delta: number }>();
-    return ([start, end], word, replacement) => {
-      const index = outline.indexAt(start);
-      const block = outline.blocks[index];
-      // A fence or HTML block is not read here: a gloss line in one does not take references.
-      if (!block || block.shape !== undefined || end > block.end) return undefined;
-      let state = blocks.get(index);
-      if (!state) {
-        const text = file.text.slice(block.start, block.end);
-        state = { text, reading: read(index, text), delta: 0 };
-        blocks.set(index, state);
-      }
-      const { text, reading, delta } = state;
-      const range = [start + delta, end + delta] as const;
-      const textAt = (from: number, to: number) => text.slice(from - block.start, to - block.start);
-      const place = locate(reading, textAt, range, word);
-      if (!place) return undefined;
-      for (const written of candidates(replacement)) {
-        const next =
-          text.slice(0, range[0] - block.start) + written + text.slice(range[1] - block.start);
-        const got = read(index, next);
-        if (!readsAs(reading, got, place, replacement)) continue;
-        blocks.set(index, {
-          text: next,
-          reading: got,
-          delta: delta + written.length - (end - start),
-        });
-        return written;
-      }
-      return undefined;
-    };
+  return {
+    holds: (range, word) => at(range, word) !== undefined,
+    write(range, word, replacement) {
+      const found = at(range, word);
+      if (!found) return undefined;
+      const { place, reading, read, text, a, b } = found;
+      const to = written(text.slice(a, b), text.charAt(a - 1), text.charAt(b), replacement);
+      if (to === undefined) return undefined;
+      const next = read(text.slice(0, a) + to + text.slice(b));
+      return readsAs(reading, next, place, replacement) ? to : undefined;
+    },
   };
 }

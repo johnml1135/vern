@@ -1,4 +1,10 @@
-import { type Rewrite, rewriterOf } from "@vern/extract";
+import {
+  holdsReference,
+  stringSource,
+  type WordWriter,
+  wordWriter,
+  writableOutline,
+} from "@vern/extract";
 import * as vscode from "vscode";
 import { plural } from "../format.ts";
 import { type FixPlan, isFieldWorksData, stillTheWord } from "../words-fix.ts";
@@ -8,16 +14,30 @@ interface SiteItem extends vscode.QuickPickItem {
   uri: vscode.Uri;
   range: vscode.Range;
   doc: vscode.TextDocument;
-  /** A letter there is saved as a code (#685): what to write is worked out in the file. */
-  coded: boolean;
 }
 
-/** A new `Rewrite` of `doc` as it is now; undefined where the format takes none. */
-const rewriteOf = (doc: vscode.TextDocument): Rewrite | undefined =>
-  rewriterOf({ path: doc.uri.fsPath, text: doc.getText(), languageId: doc.languageId })?.();
+/** Writes over coded words (#685) in `doc` as it is now; undefined where the format takes none. */
+function writerOf(doc: vscode.TextDocument): WordWriter | undefined {
+  const text = doc.getText();
+  const outline = writableOutline(doc.uri.fsPath, doc.languageId, text);
+  return outline && wordWriter(stringSource(text), outline);
+}
 
-const rangeOf = (doc: vscode.TextDocument, r: vscode.Range) =>
-  [doc.offsetAt(r.start), doc.offsetAt(r.end)] as const;
+/**
+ * What to write at each place of one preview: the word as planned, or for a coded word what its file takes. A file is
+ * scanned once, and only if a place in it is coded.
+ */
+function planner(plan: FixPlan) {
+  const writers = new Map<vscode.TextDocument, WordWriter | undefined>();
+  return (doc: vscode.TextDocument, range: vscode.Range): string | undefined => {
+    const shown = doc.getText(range);
+    if (stillTheWord(shown, plan.word)) return plan.replacement;
+    if (!holdsReference(shown)) return undefined;
+    if (!writers.has(doc)) writers.set(doc, writerOf(doc));
+    const at = [doc.offsetAt(range.start), doc.offsetAt(range.end)] as const;
+    return writers.get(doc)?.write(at, plan.word, plan.replacement);
+  };
+}
 
 export interface FixOutcome {
   /** Places changed, and the files they are in. */
@@ -49,6 +69,7 @@ export async function applyScriptFix(
     vscode.window.showQuickPick(items, options),
 ): Promise<FixOutcome> {
   const offered: SiteItem[] = [];
+  const textFor = planner(plan);
   let skipped = 0;
   for (const s of plan.sites) {
     const uri = uriOf(s.path);
@@ -58,12 +79,7 @@ export async function applyScriptFix(
     }
     const doc = await vscode.workspace.openTextDocument(uri);
     const range = new vscode.Range(s.line, s.column, s.line, s.column + (s.end - s.start));
-    if (doc.isDirty || s.line >= doc.lineCount) {
-      skipped++;
-      continue;
-    }
-    const coded = !stillTheWord(doc.getText(range), plan.word);
-    if (coded && rewriteOf(doc)?.(rangeOf(doc, range), plan.word, plan.replacement) === undefined) {
+    if (doc.isDirty || s.line >= doc.lineCount || textFor(doc, range) === undefined) {
       skipped++;
       continue;
     }
@@ -75,7 +91,6 @@ export async function applyScriptFix(
       uri,
       range,
       doc,
-      coded,
     });
   }
   if (offered.length === 0) return { changed: 0, files: 0, skipped, cancelled: false };
@@ -92,25 +107,13 @@ export async function applyScriptFix(
   });
   if (!chosen || chosen.length === 0) return { changed: 0, files: 0, skipped, cancelled: true };
   // Typing or a change on disk while the preview was open: only a place still clean and still the word is changed.
-  // The places of one file are written in file order, each read back with those before it.
-  const rewrites = new Map<vscode.TextDocument, Rewrite | undefined>();
-  const live: { uri: vscode.Uri; range: vscode.Range; doc: vscode.TextDocument; to: string }[] = [];
-  for (const c of chosen) {
-    let to: string | undefined;
-    if (!c.doc.isDirty && c.range.end.line < c.doc.lineCount) {
-      if (!rewrites.has(c.doc))
-        rewrites.set(
-          c.doc,
-          chosen.some((o) => o.doc === c.doc && o.coded) ? rewriteOf(c.doc) : undefined,
-        );
-      const write = rewrites.get(c.doc);
-      to =
-        write?.(rangeOf(c.doc, c.range), plan.word, plan.replacement) ??
-        (stillTheWord(c.doc.getText(c.range), plan.word) ? plan.replacement : undefined);
-    }
-    if (to === undefined) skipped++;
-    else live.push({ uri: c.uri, range: c.range, doc: c.doc, to });
-  }
+  const nowFor = planner(plan);
+  const live = chosen.flatMap((c) => {
+    const to =
+      !c.doc.isDirty && c.range.end.line < c.doc.lineCount ? nowFor(c.doc, c.range) : undefined;
+    return to === undefined ? [] : [{ ...c, to }];
+  });
+  skipped += chosen.length - live.length;
   if (live.length === 0) return { changed: 0, files: 0, skipped, cancelled: false };
   const edit = new vscode.WorkspaceEdit();
   for (const c of live)

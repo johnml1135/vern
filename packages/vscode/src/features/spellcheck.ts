@@ -19,12 +19,13 @@ import {
 import {
   type BlockOutline,
   drive,
+  holdsReference,
   isCharacterReference,
-  type Rewrite,
   readBlockSteps,
-  rewriterOf,
   scanBlocks,
   type TextSource,
+  type WordWriter,
+  wordWriter,
 } from "@vern/extract";
 import * as vscode from "vscode";
 import {
@@ -916,8 +917,11 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
     return [why, fine, show];
   }
 
-  const rewriterFor = (doc: vscode.TextDocument) =>
-    rewriterOf({ path: doc.uri.fsPath, text: doc.getText(), languageId: doc.languageId });
+  /** Writes over coded words (#685), from the outline the last check kept: no scan of the file for a menu. */
+  const writerFor = (doc: vscode.TextDocument): WordWriter | undefined => {
+    const outline = controller.outlineOf(asDoc(doc));
+    return outline && wordWriter(textSourceOf(doc), outline);
+  };
 
   const provider: vscode.CodeActionProvider = {
     async provideCodeActions(doc, _range, ctx, token) {
@@ -944,10 +948,10 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
           const found = controller.findingAt(asDoc(doc), range[0], range[1]);
           // A word with a letter saved as a code reads as the finding's word; one with markup inside does not.
           let word = shown;
-          let rewriter: (() => Rewrite) | undefined;
-          if (found && shown !== found.word) {
-            rewriter = rewriterFor(doc);
-            if (rewriter?.()(range, found.word, found.word) !== undefined) word = found.word;
+          let writer: WordWriter | undefined;
+          if (found && shown !== found.word && holdsReference(shown)) {
+            writer = writerFor(doc);
+            if (writer?.holds(range, found.word)) word = found.word;
           }
           const r = await controller.fixesFor(asDoc(doc), range[0], word, abort.signal);
           if (!r) {
@@ -955,7 +959,8 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
             continue;
           }
           for (const fix of r.fixes) {
-            const to = rewriter ? rewriter()(range, word, fix.replacement) : fix.replacement;
+            const to =
+              word === shown ? fix.replacement : writer?.write(range, word, fix.replacement);
             if (to === undefined) continue;
             const a = new vscode.CodeAction(fix.title, vscode.CodeActionKind.QuickFix);
             a.diagnostics = [d];
@@ -1044,14 +1049,16 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
         a.edit = new vscode.WorkspaceEdit();
         const at = (f: { start: number; end: number }) =>
           new vscode.Range(doc.positionAt(f.start), doc.positionAt(f.end));
-        const write = all.some((f) => doc.getText(at(f)) !== f.word)
-          ? rewriterFor(doc)?.()
-          : undefined;
+        let writer: WordWriter | undefined;
         for (const f of all) {
           const range = at(f);
-          const to =
-            write?.([f.start, f.end], f.word, f.replacement) ??
-            (doc.getText(range) === f.word ? f.replacement : undefined);
+          const shown = doc.getText(range);
+          let to: string | undefined;
+          if (shown === f.word) to = f.replacement;
+          else if (holdsReference(shown)) {
+            writer ??= writerFor(doc);
+            to = writer?.write([f.start, f.end], f.word, f.replacement);
+          }
           if (to !== undefined) a.edit.replace(doc.uri, range, to);
         }
         actions.push(a);

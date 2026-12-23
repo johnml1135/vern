@@ -31,7 +31,14 @@ export {
   RUNTIME_FILE,
   type WasmLoader,
 } from "./code.ts";
-export { isCharacterReference, type Rewrite, rewriterOf } from "./coded-word.ts";
+export {
+  holdsReference,
+  isCharacterReference,
+  MAX_WRITABLE_CHARS,
+  type WordWriter,
+  wordWriter,
+  writableOutline,
+} from "./coded-word.ts";
 export {
   type DocumentFilterSpec,
   formatFor,
