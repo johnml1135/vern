@@ -14,6 +14,7 @@ Releases are also listed, with generated notes, on the [GitHub releases page](ht
 
 ### Other changes
 
+- In a `*.fw.md`, `.fwmd` or `fwmd: 1` file, text such as `a \{.v}{.v}` or `a \{lang=ta}{lang=ta}` no longer makes Vern run out of memory when it reads the file, and in text such as `[w]{.a}x.b}` the `x.b}` is no longer skipped. FieldWorks Markdown 0.5.0, which Vern installs, still has the fault in its own preview ([#690](https://github.com/johnml1135/vern/issues/690)).
 - Word lists and added roots in a `.pangloss` folder that arrives (a first `git pull`), is replaced or is removed now reach the running PanGloss, with no reload. VS Code often reported nothing for the word lists, and a roots file changed on disk was not sent at all until PanGloss next started ([#689](https://github.com/johnml1135/vern/issues/689)). Adding a word also keeps what a pull has just put in the list file.
 - Two words added at the same moment both stay in the list file; one used to be lost. A word that cannot be written is now named in a warning (a few of them, and how many more, for a long list), and Root finder **Ignore** then says so and keeps the rows. This holds within one VS Code window; two windows on one folder can still write over each other ([#696](https://github.com/johnml1135/vern/issues/696)).
 - A notice that PanGloss refused the roots goes away once the file is put back to what PanGloss holds, and roots that arrive and go again while a grammar is still loading no longer stay in force.
