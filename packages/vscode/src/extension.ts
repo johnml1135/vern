@@ -74,7 +74,7 @@ import {
   openSetChanges,
 } from "./grammar-catalog.ts";
 import { GrammarChangeSet, reloadChanged, reloadProblems } from "./grammar-change.ts";
-import { reloadGrammar } from "./grammar-reload.ts";
+import { releaseGrammar, reloadGrammar } from "./grammar-reload.ts";
 import { createLanguageHost, type LanguageHost, nodeFs } from "./language-host.ts";
 import { LexiconNotices } from "./lexicon-notices.ts";
 import { type ProblemSink, reportLoadProblems } from "./load-problems.ts";
@@ -518,7 +518,7 @@ export function activate(context: vscode.ExtensionContext): VernApi {
     },
     reindex: (cached) => ProjectIndex.build(cached, indexOptions),
     onReplaced: clearAnswersOf,
-    onRemoved: (cached) => void engineSession.release(cached),
+    onRemoved: (cached) => void releaseGrammar({ engine: engineSession, lexiconNotices }, cached),
     onError: (source, e) => {
       void vscode.window.showErrorMessage(
         `Vern: cannot open grammar project "${source}": ${String(e)}`,

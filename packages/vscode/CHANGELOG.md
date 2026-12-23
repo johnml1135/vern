@@ -4,6 +4,8 @@ Releases are also listed, with generated notes, on the [GitHub releases page](ht
 
 ## Unreleased
 
+Removing an added project now also takes its refused roots file off the status bar ([#615](https://github.com/johnml1135/vern/issues/615)).
+
 The Root finder, like the Words view, now reads again when a project is added or removed while it is open ([#614](https://github.com/johnml1135/vern/issues/614)).
 
 The Words view no longer stays on "Checking words..." when you change a PanGloss setting while it is checking; it goes on with the new PanGloss ([#627](https://github.com/johnml1135/vern/issues/627)).

@@ -16,9 +16,18 @@ export interface ReloadTargets {
   announce(): void;
 }
 
+/** What letting go of an added project (Remove, or the setting) must forget. */
+export async function releaseGrammar(
+  t: Pick<ReloadTargets, "engine" | "lexiconNotices">,
+  cachedPath: string,
+): Promise<void> {
+  await t.engine.release(cachedPath);
+  // After the release: a serve still starting can report a refusal until then.
+  t.lexiconNotices.forget(cachedPath);
+}
+
 export async function reloadGrammar(t: ReloadTargets, previousCachedPath: string): Promise<void> {
-  await t.engine.release(previousCachedPath);
-  t.lexiconNotices.forget(previousCachedPath);
+  await releaseGrammar(t, previousCachedPath);
   t.listRefusals.forget(previousCachedPath);
   t.spell.clearCaches();
   t.search.reset();
