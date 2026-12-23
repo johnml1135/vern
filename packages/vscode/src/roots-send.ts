@@ -1,9 +1,11 @@
-import { basename, dirname } from "node:path";
+import { readdirSync } from "node:fs";
+import { basename, dirname, join } from "node:path";
 import {
   emptyDocument,
   inactiveNotice,
   type LexiconDocument,
   lexiconContent,
+  PANGLOSS_DIR,
   type PanGlossEngine,
   readRoots,
   refusalNotice,
@@ -54,11 +56,15 @@ export async function sendRoots(
 }
 
 /**
- * Says that a roots file cannot be read (a merge conflict, a typo), once until it reads again or goes (#695).
+ * Says that a roots file cannot be read (a merge conflict, a typo), once until it reads again or goes (#695): of the
+ * files already in `folder` at once, then of each path handed to the result.
  */
-export function unreadableRoots(warn: (message: string) => void): (path: string) => void {
+export function unreadableRoots(
+  warn: (message: string) => void,
+  folder?: string,
+): (path: string) => void {
   const told = new Set<string>();
-  return (path) => {
+  const tell = (path: string): void => {
     const lang = /^roots\.(.+)\.json$/.exec(basename(path))?.[1];
     const folder = dirname(dirname(path));
     if (!lang || !rootsPath(folder, lang).ok) return;
@@ -71,4 +77,15 @@ export function unreadableRoots(warn: (message: string) => void): (path: string)
       );
     }
   };
+  if (folder) {
+    const dir = join(folder, PANGLOSS_DIR);
+    let names: string[] = [];
+    try {
+      names = readdirSync(dir);
+    } catch {
+      // No `.pangloss` folder yet: nothing to read.
+    }
+    for (const name of names) tell(join(dir, name));
+  }
+  return tell;
 }

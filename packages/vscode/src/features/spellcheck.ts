@@ -1181,8 +1181,11 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
       const message = (e as Error).message;
       deps.log(`Vern spell: could not write the word list: ${message}`);
       const fix = e instanceof WordListsError ? ". Fix that file, then try again." : "";
+      const named = words.slice(0, 3).map((w) => `"${w}"`);
+      const more = words.length > named.length ? ` and ${words.length - named.length} more` : "";
+      const verb = kind === "ignored" ? "ignore" : "add";
       void vscode.window.showWarningMessage(
-        `Vern: could not add ${words.map((w) => `"${w}"`).join(", ")} to .pangloss/word-lists.${tag ?? "default"}.toml: ${message}${fix}`,
+        `Vern: could not ${verb} ${named.join(", ")}${more}${verb === "add" ? " to" : " in"} .pangloss/word-lists.${tag ?? "default"}.toml: ${message}${fix}`,
       );
       return false;
     }

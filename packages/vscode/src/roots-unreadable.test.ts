@@ -32,4 +32,16 @@ describe("unreadableRoots", () => {
     write("{");
     expect(said).toHaveLength(3);
   });
+
+  it("says it at once of a file that already cannot be read when the window opens", () => {
+    mkdirSync(join(root, ".pangloss"), { recursive: true });
+    writeFileSync(join(root, ".pangloss", "roots.ta.json"), "{");
+    writeFileSync(join(root, ".pangloss", "notes.json"), "{");
+    const said: string[] = [];
+    const tell = unreadableRoots((m) => said.push(m), root);
+    expect(said).toHaveLength(1);
+    tell(join(root, ".pangloss", "roots.ta.json"));
+    expect(said).toHaveLength(1);
+    expect(said[0]).toContain("roots.ta.json");
+  });
 });

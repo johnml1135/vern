@@ -728,7 +728,10 @@ export function activate(context: vscode.ExtensionContext): VernApi {
     return read.ok ? read.value : undefined;
   }
 
-  const tellUnreadable = unreadableRoots((m) => void vscode.window.showWarningMessage(m));
+  const tellUnreadable = unreadableRoots(
+    (m) => void vscode.window.showWarningMessage(m),
+    vscode.workspace.workspaceFolders?.[0]?.uri.fsPath,
+  );
   /** A roots file changed on disk: each running PanGloss whose roots it holds is sent what is there now. */
   const rootsOnDisk = (uri: vscode.Uri) => {
     tellUnreadable(uri.fsPath);

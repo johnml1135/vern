@@ -1675,6 +1675,17 @@ describe("features/spellcheck severity, ignore, hold-back, degradation, and fix-
       );
     });
 
+    it("names a few of a long list it could not ignore, and how many more", async () => {
+      const t = await setup();
+      h.state.root = "/ws";
+      memLists.failWrite = "EACCES: permission denied";
+      const words = ["a", "b", "c", "d", "e"];
+      expect(await t.feature.ignoreWords("/ws", "en", words)).toBe(false);
+      expect(h.state.warnings.at(-1)?.message).toBe(
+        'Vern: could not ignore "a", "b", "c" and 2 more in .pangloss/word-lists.en.toml: EACCES: permission denied',
+      );
+    });
+
     it("keeps the ignored list of a project-less span at the default file and sends it nowhere", async () => {
       const t = await setup();
       h.state.root = "/ws";
