@@ -2586,6 +2586,50 @@ suite("vern integration on the tam sample", () => {
     }
   });
 
+  test("a file beside a long active file is not held up, and a file that is not on screen waits for it (#583)", async () => {
+    // Outside the workspace, so the Words view of the later tests never reads these.
+    const dir = mkdtempSync(join(tmpdir(), "vern-583-"));
+    // Twenty thousand different strings, so that the check of the long file lasts while the others open.
+    const letters = [..."கசடதபறமநணல"];
+    const word = (i: number) => [...String(i).padStart(5, "0")].map((d) => letters[+d]).join("");
+    const long = join(dir, "long.md");
+    writeFileSync(
+      long,
+      Array.from({ length: 1000 }, (_, p) =>
+        Array.from({ length: 20 }, (_, w) => word(p * 20 + w)).join(" "),
+      ).join("\n\n"),
+    );
+    const note = (name: string) => {
+      writeFileSync(join(dir, name), `${m.wordList.misspelling}\n`);
+      return vscode.workspace.openTextDocument(join(dir, name));
+    };
+    try {
+      await vscode.commands.executeCommand("workbench.action.closeAllEditors");
+      const active = await vscode.workspace.openTextDocument(long);
+      await vscode.window.showTextDocument(active, vscode.ViewColumn.One);
+      const found = () => api.spellFindings(active.uri).length;
+      await until(() => found() > 0, "the long file's check to be under way", 300_000);
+
+      // Not shown first: it is scheduled ahead of the one beside, and still comes after the long file.
+      const hidden = await note("hidden.md");
+      const beside = await note("beside.md");
+      await vscode.window.showTextDocument(beside, {
+        viewColumn: vscode.ViewColumn.Two,
+        preserveFocus: true,
+      });
+      await until(() => api.spellFindings(beside.uri).length > 0, "the file beside", 300_000);
+      const whenBeside = found();
+      await until(() => api.spellFindings(hidden.uri).length > 0, "the hidden file", 300_000);
+      const whenHidden = found();
+      await sleep(5000);
+      assert.ok(whenBeside < found(), `the file beside waited for all ${found()} findings`);
+      assert.strictEqual(whenHidden, found(), "the hidden file did not wait for the active one");
+    } finally {
+      await vscode.commands.executeCommand("workbench.action.closeAllEditors");
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   test("a number has no squiggle and is not an unknown word, until no_letter = false in the text policy (#524, PanGloss#1528)", async () => {
     const policyFile = join(m.workspace, ".pangloss", "text-policy.ta.toml");
     const note = join(m.workspace, "numbers-524.md");

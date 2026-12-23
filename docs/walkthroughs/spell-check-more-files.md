@@ -76,6 +76,10 @@ In the dark theme:
 - The status bar says **Spell: off** and "Vern does not check <kind> documents": the file kind is not in `vern.analysis.documentSelector` (you changed it, or it is a kind Vern does not read). Click the status item to open the setting.
 - A Markdown file with no language mark and no grammar for it: the status says how many words were skipped and why.
 
+## Several files at once
+
+The file in your active editor never waits for another file, and its check starts with the part your cursor is in. A file you can see in another split is checked alongside it, so both get underlines as they go. Files you have open but cannot see, such as the tabs behind, wait until the active file is finished. Click one and it stops waiting. While you keep typing in the active file, the hidden ones go on waiting between your pauses. There is no picture, because the only difference is when underlines appear.
+
 ## A large Markdown file
 
 A Markdown file of 56,000 lines used to hold up the editor for a second or more while Vern read it, and used to need about a gigabyte of memory. Vern now reads such a file in pieces cut at blank lines, hands the editor a turn between pieces, and keeps far less in memory.
@@ -95,16 +99,16 @@ A long list, a table, or indented or `{.note}` paragraphs are read in pieces too
 
 ### Writer
 
-Mwajuma-style: a draft in Markdown, 500 to 5,000 words. Her `.md` file is checked like her text files, and her headings, links and code are left alone; footnotes are checked where she wrote them. A draft that is one long list or indented text is checked as she types, a piece at a time. Works. A draft of more than 128 KB that is one unbroken run of lines or one quote is not checked until she says "Check anyway", once; she can go on writing in it with the underlines kept. Gap: she cannot take the choice back without closing the file for good or reloading the window.
+Mwajuma-style: a draft in Markdown, 500 to 5,000 words. Her `.md` file is checked like her text files, and her headings, links and code are left alone; footnotes are checked where she wrote them. A draft that is one long list or indented text is checked as she types, a piece at a time. Works. A draft of more than 128 KB that is one unbroken run of lines or one quote is not checked until she says "Check anyway", once; she can go on writing in it with the underlines kept. Gap: she cannot take the choice back without closing the file for good or reloading the window. With several chapters open, the one she is writing in is checked first and the one she has beside it is not held up.
 
 ### Translator
 
-A book as USFM, 27 to 66 files: each file is checked as she opens it; the Words view lists every unrecognized word of the whole folder ([Every unrecognized word of a folder](folder-unknown-words.md)). Works.
+A book as USFM, 27 to 66 files: each file is checked as she opens it; the Words view lists every unrecognized word of the whole folder ([Every unrecognized word of a folder](folder-unknown-words.md)). With many books open, the source text beside her draft is checked alongside it, and the tabs behind follow. Works.
 
 ### Linguist
 
-Markdown notes: checked in the language the file declares, or the project's default for unmarked text; in `.fw.md` a nested span, a footnote and a language block in a quote each get their own language. XML, JSON and code are not checked unless she adds them to the setting. Works. A word list written as one table or list is checked as she types, a piece at a time, up to 512 KB (128 KB if it has more than 20,000 lines); over that it is not checked without "Check anyway". With it on, a list of 512 KB or more is checked whole at each keystroke, which is slow ([#616](https://github.com/johnml1135/vern/issues/616)).
+Markdown notes: checked in the language the file declares, or the project's default for unmarked text; in `.fw.md` a nested span, a footnote and a language block in a quote each get their own language. XML, JSON and code are not checked unless she adds them to the setting. Works. A word list written as one table or list is checked as she types, a piece at a time, up to 512 KB (128 KB if it has more than 20,000 lines); over that it is not checked without "Check anyway". With it on, a list of 512 KB or more is checked whole at each keystroke, which is slow ([#616](https://github.com/johnml1135/vern/issues/616)). Notes beside a long word list are checked without waiting for the list.
 
 ### Academic
 
-A long paper in Markdown (50,000 words): the editor stays free while Vern reads it, and a long list or table in an appendix is read in pieces. Works. A quotation or one unbroken paragraph over 128 KB says it is too long instead of being checked.
+A long paper in Markdown (50,000 words): the editor stays free while Vern reads it, and a long list or table in an appendix is read in pieces. Works. A quotation or one unbroken paragraph over 128 KB says it is too long instead of being checked. A tab behind the paper gets its underlines only when the paper is finished, which for a very long one is a wait; clicking the tab ends it.

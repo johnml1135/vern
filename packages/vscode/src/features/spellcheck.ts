@@ -676,8 +676,7 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
     });
 
     const editors = deps.shown.views(doc);
-    const current = deps.shown.editors.active();
-    const activeEditor = current?.document === doc ? current : undefined;
+    const activeEditor = activeViewOf(doc);
     const caretBlocks = activeEditor
       ? (activeEditor.selections ?? [])
           .map((s) => outline.indexAt(doc.offsetAt(s.active)))
@@ -755,6 +754,12 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
     };
   }
 
+  /** The active editor when it shows `doc`: by uri, for `doc` is `asDoc`'s wrapper and never the editor's own object. */
+  const activeViewOf = (doc: SpellDoc): EditorView | undefined => {
+    const view = deps.shown.editors.active();
+    return view?.document.uri.toString() === doc.key ? view : undefined;
+  };
+
   const controller = new SpellController<vscode.TextDocument & SpellDoc>({
     settings,
     ...(addedStems ? { addedStems } : {}),
@@ -794,7 +799,8 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
       (doc.uri.scheme === "file" || doc.uri.scheme === "untitled") &&
       deps.analysis()?.isVernDocument(doc) === true,
     prepare: prepareDocument,
-    isActive: (doc) => deps.shown.editors.active()?.document === doc,
+    activeKey: () => deps.shown.editors.active()?.document.uri.toString(),
+    isVisible: (doc) => deps.shown.views(doc).length > 0,
     spellOf: spellEngine,
     publish: (doc, findings, oversize = []) => {
       published.add(doc.key);

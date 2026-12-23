@@ -202,8 +202,10 @@ export interface SpellControllerDeps<D extends SpellDoc> {
   addedStems?: AddedStemsPort;
   /** Milliseconds a typed stem waits before its preview is asked (default 200). */
   previewDebounceMs?: number;
-  /** Whether the document is in the active editor: its batches go before those of the documents in the background. */
-  isActive?(doc: D): boolean;
+  /** The key of the document in the active editor: the files not on screen wait for its check. */
+  activeKey?(): string | undefined;
+  /** Whether an editor shows the document: what is on screen never waits. */
+  isVisible?(doc: D): boolean;
   /** Show the filtered findings (and any oversize info diagnostics) of the latest finished batch/run for the document. */
   publish(
     doc: D,
@@ -355,7 +357,8 @@ export class SpellController<D extends SpellDoc> {
   readonly #progresses = new Map<string, { done: number; total: number }>();
   readonly #outcomes = new Map<string, SpellOutcome>();
   readonly #inRun = new Set<string>();
-  readonly #activeRuns = new Set<string>();
+  /** The documents with a check scheduled or running. */
+  readonly #pending = new Set<string>();
 
   constructor(deps: SpellControllerDeps<D>) {
     this.#deps = deps;
@@ -528,7 +531,7 @@ export class SpellController<D extends SpellDoc> {
     if (isEdit) this.#cancelSuggests(doc.key);
     const r = this.#runners.get(doc.key) ?? new LatestOnly(this.#deps.settings().debounceMs);
     this.#runners.set(doc.key, r);
-    if (this.#deps.isActive?.(doc) === true) this.#activeRuns.add(doc.key);
+    this.#pending.add(doc.key);
     r.run((signal) => this.#check(doc, signal), delayMs);
   }
 
@@ -641,7 +644,7 @@ export class SpellController<D extends SpellDoc> {
     this.#runners.get(key)?.cancel();
     this.#runners.delete(key);
     this.#docs.delete(key);
-    this.#activeRuns.delete(key);
+    this.#pending.delete(key);
     this.#inRun.delete(key);
     this.#found.delete(key);
     this.#memos.delete(key);
@@ -659,6 +662,8 @@ export class SpellController<D extends SpellDoc> {
   resetRunners(): void {
     for (const r of this.#runners.values()) r.cancel();
     this.#runners.clear();
+    // A run cancelled here never takes itself off, and the files not on screen would wait for it for good.
+    this.#pending.clear();
   }
 
   dispose(): void {
@@ -686,13 +691,19 @@ export class SpellController<D extends SpellDoc> {
   }
 
   async #waitForActive(doc: D, signal: AbortSignal): Promise<void> {
-    while (
-      this.#activeRuns.size > 0 &&
-      !this.#activeRuns.has(doc.key) &&
-      !signal.aborted &&
-      this.#runners.has(doc.key)
-    )
+    while (!signal.aborted && this.#runners.has(doc.key) && this.#behindActive(doc))
       await new Promise((resolve) => setTimeout(resolve, BACKGROUND_WAIT_MS));
+  }
+
+  /** Asked at every turn, so that a switch of editors counts at once. */
+  #behindActive(doc: D): boolean {
+    const active = this.#deps.activeKey?.();
+    return (
+      active !== undefined &&
+      active !== doc.key &&
+      this.#pending.has(active) &&
+      this.#deps.isVisible?.(doc) !== true
+    );
   }
 
   #docMemo(docKey: string, headText: string, routingKey: string, outline: BlockOutline): DocMemo {
@@ -779,7 +790,7 @@ export class SpellController<D extends SpellDoc> {
       // An aborted run is followed by the run that aborted it, which asks again.
       if (!signal.aborted) {
         this.#inRun.delete(doc.key);
-        this.#activeRuns.delete(doc.key);
+        this.#pending.delete(doc.key);
         this.#deps.settled?.(doc);
       }
     }
@@ -808,8 +819,6 @@ export class SpellController<D extends SpellDoc> {
       hasEditors,
       isActive,
     } = prepared;
-    if (isActive) this.#activeRuns.add(doc.key);
-
     if (outline.blocks.length === 0) {
       this.#memos.delete(doc.key);
       this.#snapshots.delete(doc.key);

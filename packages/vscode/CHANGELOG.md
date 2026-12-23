@@ -4,6 +4,7 @@ Releases are also listed, with generated notes, on the [GitHub releases page](ht
 
 ## Unreleased
 
+- The file in your active editor is now checked first, starting at your cursor, as it was meant to be. A file visible beside it is checked alongside it; files you have open but cannot see now wait until the active file is finished, until you click one ([#583](https://github.com/johnml1135/vern/issues/583), [#675](https://github.com/johnml1135/vern/issues/675)).
 - **Check anyway** now lasts while you edit that part of the file, also if you split it in two, until VS Code closes the document. It used to be forgotten at your next edit inside the part. In a very large part each keystroke then checks all of it again, and Vern can be slow to answer while it does ([#629](https://github.com/johnml1135/vern/issues/629)).
 - Far down a long list, a code block opened on a list item's line or left open in an item no longer gets a Markdown file refused as too long, and an HTML tag left open in an item no longer gets commented-out text checked.
 

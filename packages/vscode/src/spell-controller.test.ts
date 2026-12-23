@@ -78,6 +78,7 @@ function setup(
     prepare?: (doc: Doc, signal: AbortSignal) => Promise<PreparedSpellDoc | undefined>;
     /** Holds `prepare` until released, so a test can act mid-run. */
     gate?: Promise<void>;
+    activeKey?: () => string | undefined;
     /**
      * What PanGloss's word lists answer, per language ("" = the session language): a listed word is `ignored` or
      * `accepted` (both `source: "wordlist"`), written or lower case, before any `verdict`.
@@ -282,6 +283,7 @@ function setup(
       ...opts.settings,
     }),
     eligible: () => state.eligible,
+    ...(opts.activeKey ? { activeKey: opts.activeKey } : {}),
     prepare: async (d, signal) => {
       calls.words++;
       signals.push(signal);
@@ -623,6 +625,22 @@ describe("SpellController lifecycle", () => {
     await t.c.redraw([doc]);
     expect(t.published).toHaveLength(shown + 1);
     expect(t.calls.check).toBe(1);
+  });
+
+  it("a run cancelled by a new debounce does not hold back the other documents for good (#583)", async () => {
+    let release = () => {};
+    const gate = new Promise<void>((r) => {
+      release = r;
+    });
+    const t = setup({ gate, activeKey: () => doc.key });
+    t.c.schedule(doc, 0);
+    await vi.advanceTimersByTimeAsync(10);
+    t.c.resetRunners();
+    release();
+    const other: Doc = { key: "file:///b.txt", version: 1 };
+    t.c.schedule(other, 0);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(t.c.findings(other.key)).toHaveLength(1);
   });
 
   it("a project change refreshes each document once, through the same runner", async () => {

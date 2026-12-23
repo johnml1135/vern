@@ -438,6 +438,8 @@ async function setup(
     others?: (string | undefined)[];
     /** One more engine that is still loading; this answers its `wordLists`. */
     loading?: (request: { document: string }) => Promise<unknown>;
+    /** A check of these words is not answered before this resolves: a run that lasts. */
+    hold?: { word: string; until: Promise<void> };
   } = {},
 ) {
   const engineChanged: (() => void)[] = [];
@@ -490,6 +492,7 @@ async function setup(
     },
     checkStamped: async (w: string[]) => {
       asks.check++;
+      if (opts.hold && w.includes(opts.hold.word)) await opts.hold.until;
       const s = opts.stamp?.();
       return {
         ok: true as const,
@@ -651,6 +654,78 @@ describe("features/spellcheck lifecycle", () => {
     expect(d.getTextCalls.every((r) => r instanceof vscode.Range)).toBe(true);
     fire("close", d);
     expect(h.state.diagnostics.has("file:///a.txt")).toBe(false);
+  });
+
+  it("checks the file in the active editor before a file in the background (#583)", async () => {
+    const asked: string[] = [];
+    await setup((w) => {
+      asked.push(w);
+      return { status: "misspelled" };
+    });
+    const behind = mkDoc("behind.txt", 1, "behind");
+    const front = mkDoc("front.txt", 1, "front");
+    h.state.active = { document: front, visibleRanges: [], selections: [] };
+    for (const d of [behind, front]) fire("open", d);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(asked).toEqual(["front", "behind"]);
+  });
+
+  /** A file in the active editor whose check does not end, and a second file. */
+  async function longActiveRun() {
+    await setup(undefined, undefined, {
+      hold: { word: "front", until: new Promise<void>(() => {}) },
+    });
+    const editorOf = (document: MockTextDocument) => ({
+      document,
+      visibleRanges: [],
+      selections: [],
+      setDecorations: () => {},
+    });
+    const front = editorOf(mkDoc("front.txt", 1, "front"));
+    const second = editorOf(mkDoc("second.txt", 1, "second"));
+    h.state.active = front;
+    const marked = () => h.state.diagnostics.get("file:///second.txt")?.length ?? 0;
+    return { front, second, marked };
+  }
+
+  it("does not make a file visible in another split wait for the active file (#583)", async () => {
+    const { front, second, marked } = await longActiveRun();
+    h.state.editors = [front, second];
+    for (const e of [front, second]) fire("open", e.document);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(marked()).toBe(1);
+  });
+
+  it("lets a waiting file go as soon as it is the one in the active editor (#675)", async () => {
+    const { front, second, marked } = await longActiveRun();
+    h.state.editors = [front];
+    for (const e of [front, second]) fire("open", e.document);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(marked()).toBe(0);
+    // No event of the document's own: only which editor is active changes.
+    h.state.active = second;
+    await vi.advanceTimersByTimeAsync(100);
+    expect(marked()).toBe(1);
+  });
+
+  it("checks the part with the caret first in the active editor (#583)", async () => {
+    const asked: string[] = [];
+    await setup((w) => {
+      asked.push(w);
+      return { status: "misspelled" };
+    });
+    const d = mkDoc("long.txt", 1, "one\n\ntwo");
+    const editor = {
+      document: d,
+      visibleRanges: [],
+      selections: [new vscode.Selection(new vscode.Position(2, 0), new vscode.Position(2, 0))],
+      setDecorations: () => {},
+    };
+    h.state.active = editor;
+    h.state.editors = [editor];
+    fire("open", d);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(asked).toEqual(["two", "one"]);
   });
 
   it("removes diagnostics of a deleted file, a renamed-away file and a deleted folder, and drops a late result", async () => {
