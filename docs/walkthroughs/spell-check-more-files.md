@@ -55,6 +55,8 @@ A sentence with a footnote.[^1]
 
 **Check anyway** lasts while you edit that part, also if you split it in two. The notice stays away and the words that are not of your language are underlined, which is how you see the part is being checked. The choice is for that place in that file only, and it is not saved. There is no command to take it back: it ends when VS Code closes the document, which can be some minutes after you close its tab, or when you reload the window. In a very large part (a line over 100,000 characters, or a list over 512 KB) every keystroke checks all of it again, and hovers, suggestions and other extensions can wait a second or so.
 
+![A quote of over 128 KB after Check anyway: a misspelling typed in the middle of it is underlined and the status bar says Spell: on](img/spell-check-anyway.png)
+
 In the dark theme:
 
 ![The three marks, dark](img/fwmd-reading.dark.png)
