@@ -351,6 +351,21 @@ describe("FieldWorks Markdown pickers", () => {
     expect(grammarFor({ kind: "morpheme", lang: "en" }, [tam, english])).toBe(english);
   });
 
+  it("reads the project of the example's language, not of the gloss's", () => {
+    const both = [tam, swh];
+    expect(grammarFor({ kind: "gloss", lang: "en", exampleLang: "swh" }, both)).toBe(swh);
+    expect(grammarFor({ kind: "morpheme", lang: "ta", exampleLang: "swh" }, both)).toBe(swh);
+    // No open project has the example's language, though one glosses in the line's.
+    expect(grammarFor({ kind: "gloss", lang: "en", exampleLang: "fr" }, both)).toBeUndefined();
+  });
+
+  it("names the example's language when no open project has it", async () => {
+    const engine = await fake({});
+    const { qp } = setup(ok(engine), {}, { lang: "en", exampleLang: "fr" });
+    await settle();
+    expect(qp.labels()).toEqual(['No open project has the language "fr"']);
+  });
+
   it("registers the gloss and morpheme pickers, and takes them back", () => {
     const registered: string[] = [];
     const reg = registerPickers(

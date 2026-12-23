@@ -47,18 +47,24 @@ const message = (label: string): PickerItem => ({ label, alwaysShow: true });
 const reason = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 
 /**
- * The project whose writing systems hold `language`, the chosen one when several do or none is named. A gloss's
- * language is an analysis language and a morpheme's a vernacular one, so that kind is tried first.
+ * The project the example's dictionary is in: the one whose vernacular writing systems hold the example's language
+ * (`exampleLang`), whatever language the picked cell is in. Without one, the line's language decides: a gloss's is an
+ * analysis language and a morpheme's a vernacular one, so that kind is tried first. The chosen project wins among
+ * several, and when no language is named.
  */
 export function grammarFor(
-  request: Pick<PickerRequest, "kind" | "lang">,
+  request: Pick<PickerRequest, "kind" | "lang" | "exampleLang">,
   grammars: readonly PickerGrammar[],
 ): PickerGrammar | undefined {
-  const kinds =
-    request.kind === "gloss" ? (["analysis", "vern"] as const) : (["vern", "analysis"] as const);
+  const lang = request.exampleLang ?? request.lang;
+  const kinds = request.exampleLang
+    ? (["vern"] as const)
+    : request.kind === "gloss"
+      ? (["analysis", "vern"] as const)
+      : (["vern", "analysis"] as const);
   for (const kind of kinds) {
     const choice = chooseGrammar(
-      request.lang ? [request.lang] : [],
+      lang ? [lang] : [],
       grammars.map((g) => ({
         project: g.project,
         vernacular: g.ws.filter((w) => w.kind === kind).map((w) => w.id),
@@ -149,7 +155,7 @@ export function pickFromLexicon(
     if (!grammar) {
       qp.items = [
         {
-          ...message(`No open project has the language "${request.lang}"`),
+          ...message(`No open project has the language "${request.exampleLang ?? request.lang}"`),
           detail: "Press Enter to add another FieldWorks project that has it",
           addProject: true,
         },
