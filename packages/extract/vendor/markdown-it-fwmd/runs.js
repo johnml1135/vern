@@ -1,4 +1,4 @@
-// markdown-it-fwmd/runs of johnml1135/Fieldworks-Markdown at 7a74c898eabea4116054fc0236ce7bed4b1e7409. MIT; see LICENSE.
+// markdown-it-fwmd/runs of johnml1135/Fieldworks-Markdown at c8eeaea82641637c528921b179a96dec134345c9. MIT; see LICENSE.
 // Built by scripts/vendor-fwmd-runs.mjs. Do not edit.
 var __create = Object.create;
 var __defProp = Object.defineProperty;
@@ -575,8 +575,56 @@ function scriptOf(tag) {
   if (!script) script = likelyScript(parts[0], parts[1]);
   return { script, ipa };
 }
-function resolveWs(entries, tag) {
-  const fm = entries[tag.toLowerCase()] || {};
+function tagParts(tag) {
+  const p = tag.toLowerCase().split("-");
+  if (p[0] === "x") return void 0;
+  let i = 1;
+  const written = /^[a-z]{4}$/.test(p[i] ?? "") ? p[i++] : void 0;
+  const region = /^([a-z]{2}|\d{3})$/.test(p[i] ?? "") ? p[i++] : "";
+  const script = written ?? likelyScript(p[0], region)?.toLowerCase() ?? "";
+  const x = /^(q[a-t][a-z]|mis|mul|und)$/.test(p[0]) ? p.indexOf("x", i) : -1;
+  const lang = x < 0 ? p[0] : `${p[0]}-x-${p[x + 1]}`;
+  return { lang, script, region, rest: p.slice(i).join("-") };
+}
+function matchWritingSystem(tag, ids) {
+  const list = [...ids];
+  const lower = tag.toLowerCase();
+  const exact = list.find((id) => id.toLowerCase() === lower);
+  if (exact !== void 0) return { id: exact, reason: "exact", nearMisses: [] };
+  const t = tagParts(tag);
+  if (!t) return { nearMisses: [] };
+  const same2 = list.flatMap((id) => {
+    const p = tagParts(id);
+    return p && p.lang === t.lang ? [{ id, ...p }] : [];
+  });
+  const fits = same2.filter((c) => c.script === t.script && c.rest === t.rest);
+  const implied = fits.find((c) => c.region === t.region);
+  if (implied) return { id: implied.id, reason: "implied-script", nearMisses: [] };
+  const plain = fits.length > 1 ? fits.filter((c) => !c.region) : fits;
+  if (plain.length === 1) return { id: plain[0].id, reason: "region-ignored", nearMisses: [] };
+  return { nearMisses: same2.map((c) => c.id).sort() };
+}
+function entryFor(tag, sources) {
+  const own = [];
+  const borrowed = [];
+  for (const entries of sources) {
+    const m = matchWritingSystem(tag, Object.keys(entries));
+    if (m.id === void 0) continue;
+    const e = entries[m.id];
+    if (m.reason !== "region-ignored") own.push(e);
+    else borrowed.push({ font: e.font, direction: e.direction, keyboard: e.keyboard });
+  }
+  const out = {};
+  for (const e of [...own, ...borrowed]) {
+    out.name ??= e.name;
+    out.font ??= e.font;
+    out.direction ??= e.direction;
+    out.keyboard ??= e.keyboard;
+  }
+  return out;
+}
+function resolveWs(entries, tag, hostEntries = {}) {
+  const fm = entryFor(tag, [entries, hostEntries]);
   const { script, ipa } = scriptOf(tag);
   let direction = fm.direction === "ltr" || fm.direction === "rtl" ? fm.direction : void 0;
   if (!direction) direction = script ? RTL_SCRIPTS.has(script) ? "rtl" : "ltr" : ipa ? "ltr" : void 0;
@@ -995,7 +1043,14 @@ function attach(state, out, pairs, raw) {
   let i = out.length - 1;
   while (i >= 0 && out[i].type === "text" && !out[i].content) i--;
   const last = out[i];
-  if (!last || last.nesting === 1) return true;
+  if (!last || last.nesting === 1) {
+    const dropped = new state.Token("fwmd_dropped", "", 0);
+    dropped.hidden = true;
+    dropped.level = last ? last.level + 1 : 0;
+    dropped.meta = { raw };
+    out.push(dropped);
+    return true;
+  }
   if (last.type === "html_inline") return false;
   if (last.type === "image" || last.type === "code_inline") {
     addAttrs(last, pairs);
@@ -1326,7 +1381,7 @@ function noteSyntax(md) {
 
 // src/plugin.ts
 function resolveDirFont(ctx, tag) {
-  const r = resolveWs(ctx.ws, tag);
+  const r = resolveWs(ctx.ws, tag, ctx.hostWs);
   return { dir: r.direction, font: r.font };
 }
 function str(v) {
@@ -1358,9 +1413,6 @@ function tierTag(ctx, t) {
 }
 var OPEN = /^(:{3,})\s*(?:\{(.*)\}|([^\s{}:][^\s{}]*))\s*$/;
 var CLOSE = /^:{3,}\s*$/;
-function lineText2(state, line) {
-  return state.src.slice(state.bMarks[line] + state.tShift[line], state.eMarks[line]);
-}
 var CODE_FENCE = /^(?:(`{3,})(?![^`]*`)|(~{3,}))/;
 var LIST_MARKER = /^(?:[-+*]|\d{1,9}[.)])(?: {1,4}(?! )| |$)/;
 var BLOCK_START = /^(?:[-+*>#]|\d{1,9}[.)]|:::|```|~~~)/;
@@ -1402,7 +1454,7 @@ function scanDivs(state, startLine, endLine, len, ends) {
     ends.set(d.line, { end: at, closed, indent: state.blkIndent + d.col, limit: endLine });
   };
   for (; line < endLine && open.length; line++) {
-    const text = lineText2(state, line);
+    const text = lineText(state, line);
     if (text === "") {
       blank = true;
       paragraph = false;
@@ -1491,18 +1543,18 @@ function divEnd(state, startLine, endLine, len) {
 }
 function divRule(state, startLine, endLine, silent) {
   if (state.sCount[startLine] - state.blkIndent >= 4) return false;
-  const m = OPEN.exec(lineText2(state, startLine));
+  const m = OPEN.exec(lineText(state, startLine));
   if (!m) return false;
   if (state.level >= state.md.options.maxNesting * 0.8) return false;
   if (silent) return true;
   const { end, closed } = divEnd(state, startLine, endLine, m[1].length);
   const open = state.push("div_open", "div", 1);
   open.block = true;
-  const text = lineText2(state, startLine);
+  const text = lineText(state, startLine);
   const attrsList = m[2] !== void 0 ? attrBlocks(text, text.indexOf("{"))?.pairs || [] : [["class", m[3]]];
   for (const [k, v] of attrsList) {
     if (k === "class") open.attrJoin(k, v);
-    else open.attrSet(k, v);
+    else if (k !== "id" || open.attrGet("id") === null) open.attrSet(k, v);
   }
   open.meta = { fence: m[1].length, closed };
   const oldParent = state.parentType;
@@ -1523,12 +1575,12 @@ function divRule(state, startLine, endLine, silent) {
 var htmlSeen = /* @__PURE__ */ new WeakMap();
 function hiddenOpenersRule(state, startLine, endLine, silent) {
   if (state.md.options.html || state.sCount[startLine] - state.blkIndent >= 4) return false;
-  const h = htmlBlock(lineText2(state, startLine), silent);
+  const h = htmlBlock(lineText(state, startLine), silent);
   if (h < 0) return false;
   let seen = htmlSeen.get(state);
   if (!seen) {
     const openers = [];
-    for (let i = 0; i < state.lineMax; i++) if (OPEN.test(lineText2(state, i))) openers.push(i);
+    for (let i = 0; i < state.lineMax; i++) if (OPEN.test(lineText(state, i))) openers.push(i);
     htmlSeen.set(state, seen = { openers, none: [] });
   }
   const lastOpener = seen.openers[seen.openers.length - 1];
@@ -1536,9 +1588,9 @@ function hiddenOpenersRule(state, startLine, endLine, silent) {
   const end = HTML_BLOCKS[h][1];
   let next = startLine + 1;
   let opener = false;
-  if (!end.test(lineText2(state, startLine))) {
+  if (!end.test(lineText(state, startLine))) {
     for (; next < endLine; next++) {
-      const text = lineText2(state, next);
+      const text = lineText(state, next);
       if (state.sCount[next] < state.blkIndent && (end === BLANK_END || text !== "")) break;
       if (end.test(text)) {
         if (text !== "") next++;
@@ -1594,6 +1646,17 @@ function resolveToken(ctx, tok) {
 }
 var RESOLVED = /* @__PURE__ */ new Set(["paragraph_open", "bullet_list_open", "ordered_list_open", "blockquote_open", "hr"]);
 var resolvable = (t) => t.type === "div_open" || RESOLVED.has(t.type) && !!t.meta?.fwmdLines;
+var hasClass = (t, c) => (t.attrGet("class") || "").split(/\s+/).includes(c);
+var isGloss = (t) => t.type === "fence" && hasClass(t, "gloss");
+function letter(i) {
+  let s = "";
+  while (i > 0) {
+    const r = (i - 1) % 26;
+    s = String.fromCharCode(97 + r) + s;
+    i = (i - r - 1) / 26;
+  }
+  return s;
+}
 function frontMatterRule(state) {
   const src = stripBom(state.src);
   state.src = src;
@@ -1766,7 +1829,7 @@ function codeSpans(text) {
   }
   return out;
 }
-var isGloss = (t) => (t.attrGet("class") || "").split(/\s+/).includes("gloss");
+var isGloss2 = (t) => (t.attrGet("class") || "").split(/\s+/).includes("gloss");
 function badValues(tokens, offset, srcLines) {
   const found = /* @__PURE__ */ new Map();
   const report = (line, why, col, end) => {
@@ -1884,7 +1947,7 @@ function badValues(tokens, offset, srcLines) {
     for (const [from, to] of [...own, ...meta?.fwmdLines || []]) {
       for (let n = offset + from + 1; n <= offset + to; n++) lineValues(n, (srcLines[n - 1] || "").indexOf("{"));
     }
-    const gloss = isGloss(t);
+    const gloss = isGloss2(t);
     if (t.type === "div_open") lineValues(line, /:{3,}\s*(?=\{)/.exec(srcLines[line - 1] || "") ? srcLines[line - 1].indexOf("{") : -1);
     else if (t.type === "fence" && t.attrs) lineValues(line, (srcLines[line - 1] || "").indexOf("{"), gloss);
     for (const raw of t.type === "heading_open" ? meta?.fwmdRaw || [] : []) {
@@ -1895,7 +1958,7 @@ function badValues(tokens, offset, srcLines) {
     const l = linesOf(line - 1, t.map ? offset + t.map[1] : block[1], t.meta?.copy);
     for (const c of t.children) {
       for (const raw of c.meta?.fwmdRaw || []) {
-        if (/["`]/.test(raw)) inText(l, raw, line, isGloss(c));
+        if (/["`]/.test(raw)) inText(l, raw, line, isGloss2(c));
       }
     }
     literal(t.children, l, line);
@@ -1904,18 +1967,7 @@ function badValues(tokens, offset, srcLines) {
 }
 
 // src/check-rules.ts
-var hasClass = (t, c) => (t.attrGet("class") || "").split(/\s+/).includes(c);
-var isGloss2 = (t) => t.type === "fence" && hasClass(t, "gloss");
 var GUID2 = /^[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$/;
-function letter(i) {
-  let s = "";
-  while (i > 0) {
-    const r = (i - 1) % 26;
-    s = String.fromCharCode(97 + r) + s;
-    i = (i - r - 1) / 26;
-  }
-  return s;
-}
 function sortByLine(diagnostics) {
   return diagnostics.sort((a, b) => a.line - b.line);
 }
@@ -1959,11 +2011,25 @@ function checkTokens(tokens, ctx, srcLines, whole) {
   };
   const lineOf = (t) => ctx.offset + (t.map ? t.map[0] : 0) + 1;
   const endOf = (t) => ctx.offset + (t.map ? t.map[1] : 1);
-  const eq = (a, b) => a !== void 0 && b !== void 0 && a.toLowerCase() === b.toLowerCase();
-  const wsDeclared = Object.keys(ctx.ws).length > 0;
+  const same2 = (tag, id) => {
+    const { reason } = matchWritingSystem(tag, id === void 0 ? [] : [id]);
+    return reason !== void 0 && reason !== "region-ignored";
+  };
+  const wsIds = Object.keys(ctx.ws);
   const declared = (tag, line, at) => {
-    if (wsDeclared && !ctx.ws[tag.toLowerCase()] && !eq(tag, ctx.vernacular) && !eq(tag, ctx.analysis)) {
-      report("warning", "fwmd.ws.undeclared", line, `writing system ${tag} is not in writing-systems`, void 0, at);
+    const m = matchWritingSystem(tag, wsIds);
+    if (m.reason === "region-ignored") {
+      report(
+        "info",
+        "fwmd.ws.region-ignored",
+        line,
+        `writing system ${tag} uses the font, direction and keyboard of ${m.id}`,
+        void 0,
+        at
+      );
+    } else if (m.id === void 0 && wsIds.length > 0 && !same2(tag, ctx.vernacular) && !same2(tag, ctx.analysis)) {
+      const near = m.nearMisses.length ? ` (not used for it: ${m.nearMisses.join(", ")})` : "";
+      report("warning", "fwmd.ws.undeclared", line, `writing system ${tag} is not in writing-systems${near}`, void 0, at);
     }
   };
   const diag = {
@@ -2006,7 +2072,7 @@ function checkTokens(tokens, ctx, srcLines, whole) {
     if (t.type === "div_open" && hasClass(t, "example")) {
       let j = i + 1;
       while (j < tokens.length && !(tokens[j].type === "div_close" && tokens[j].level === t.level)) j++;
-      const members = tokens.slice(i + 1, j).filter((x) => isGloss2(x) && x.level === t.level + 1);
+      const members = tokens.slice(i + 1, j).filter((x) => isGloss(x) && x.level === t.level + 1);
       if (members.length === 0) {
         if (whole) report("error", "fwmd.example.empty", lineOf(t), "an .example group has no gloss block", endOf(t));
         continue;
@@ -2019,7 +2085,7 @@ function checkTokens(tokens, ctx, srcLines, whole) {
         registered.add(m);
         register(m.attrGet("id"), g ? num + letter(++k) : void 0, lineOf(m));
       }
-    } else if (isGloss2(t) && !registered.has(t)) {
+    } else if (isGloss(t) && !registered.has(t)) {
       const g = parse(t);
       register(t.attrGet("id"), g ? String(++n) : void 0, lineOf(t));
     }
@@ -2156,7 +2222,7 @@ function checkTokens(tokens, ctx, srcLines, whole) {
       blockMap = [ctx.offset + t.map[0], ctx.offset + t.map[1]];
     }
     if (resolvable(t)) resolve2(t, lineOf(t), marked(t, lineOf(t), t.type === "div_open" ? divLoc(t) : {}));
-    else if (isGloss2(t)) resolve2(t, lineOf(t), marked(t, lineOf(t), fenceLoc(t)));
+    else if (isGloss(t)) resolve2(t, lineOf(t), marked(t, lineOf(t), fenceLoc(t)));
     if (t.type !== "inline" || !t.children) continue;
     const ch = t.children;
     let line = t.map ? lineOf(t) : blockStart;
@@ -2383,10 +2449,8 @@ function normalizeLabel(label) {
   const key = md.utils.normalizeReference(label);
   return key.length > 1 && key.startsWith("^") ? noteKey(md, label) : key;
 }
-var hasClass2 = (t, c) => (t.attrGet("class") || "").split(/\s+/).includes(c);
-var isGloss3 = (t) => t.type === "fence" && hasClass2(t, "gloss");
 function isGlossFenceLine(line) {
-  return parserFor(true).md.parse(line.trimStart(), {}).some(isGloss3);
+  return parserFor(true).md.parse(line.trimStart(), {}).some(isGloss);
 }
 function splitLines(text, offset) {
   const out = [];
@@ -2890,7 +2954,7 @@ function* readBlockSteps(block, at) {
         continue;
       }
     }
-    if (context.fwmd && (resolvable(t) || isGloss3(t))) resolveToken(ctx, t);
+    if (context.fwmd && (resolvable(t) || isGloss(t))) resolveToken(ctx, t);
     if (t.map && t.type !== "inline") blockLine = t.map[0];
     if (t.type === "heading_open") atx = t.markup[0] === "#";
     else if (t.type === "heading_close") atx = false;
@@ -2900,7 +2964,7 @@ function* readBlockSteps(block, at) {
     } else if (t.nesting === 1) langs.push(t.type === "fwmd_note_open" ? void 0 : ownLang(t, langs[langs.length - 1]));
     else if (t.nesting === -1) {
       if (langs.length > 1) langs.pop();
-    } else if (isGloss3(t) && t.map) {
+    } else if (isGloss(t) && t.map) {
       emitGloss(p, t, lines, ctx, ownLang(t, langs[langs.length - 1]));
       yield;
     } else if (t.type === "inline") {

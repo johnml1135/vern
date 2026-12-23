@@ -21,16 +21,33 @@ export interface ResolvedWs {
 }
 /** Parses a keyboard value: `keyman:<id>` (id is [a-z0-9_]+) or `system:<layout>` (opaque, non-empty). */
 export declare function parseKeyboard(value: string): KeyboardRef | undefined;
+export type WsMatchReason = 'exact' | 'implied-script' | 'region-ignored';
+export interface WsMatch {
+    /** The matched id, as given; absent when nothing matches. */
+    id?: string;
+    reason?: WsMatchReason;
+    /** When nothing matches, the ids of the same language, sorted. */
+    nearMisses: string[];
+}
+/**
+ * Which of `ids` (writing-system tags) a BCP 47 tag uses (spec R-L1-29 to R-L1-31): the same tag ignoring case
+ * ('exact'); else one that differs only by the implied script ('implied-script'); else one of the same language,
+ * script and remaining subtags with another region, the one without a region when several fit ('region-ignored':
+ * borrow its font, direction and keyboard, not its name). The text keeps its own tag in every case.
+ */
+export declare function matchWritingSystem(tag: string, ids: Iterable<string>): WsMatch;
 export declare function resolveWs(entries: {
     [lowerTag: string]: WsProps;
-}, tag: string): ResolvedWs;
+}, tag: string, hostEntries?: {
+    [lowerTag: string]: WsProps;
+}): ResolvedWs;
 export declare function wsEntries(frontMatter: unknown): {
     [lowerTag: string]: WsProps;
 };
 /**
  * The writing system an editor should use for a BCP 47 tag: name, font, direction and keyboard.
  * frontMatter is the parsed YAML front matter object (or null). Tags match case-insensitively.
- * Per property the front matter entry wins, then the built-in script defaults; a property with
+ * Per property the matching front matter entry wins (see matchWritingSystem), then the built-in script defaults; a property with
  * neither is left out (spec L1, "Writing-system resolution", steps 1, 3 and 4).
  */
 export declare function resolveWritingSystem(tag: string, frontMatter?: unknown): ResolvedWs;
