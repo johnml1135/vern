@@ -39,6 +39,7 @@ import { loadCodeExtractors } from "../code-extractors.ts";
 import type { LanguageHost } from "../language-host.ts";
 import type { OpenDocuments } from "../open-documents.ts";
 import { documentBlockFormat, headTextFor, textSourceOf } from "../open-documents-adapter.ts";
+import { watchPangloss } from "../pangloss-folder.ts";
 import {
   DEFAULT_SEVERITY,
   messageOf,
@@ -1459,13 +1460,9 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
   };
 
   const watchLists = (): vscode.Disposable => {
-    const watcher = vscode.workspace.createFileSystemWatcher("**/.pangloss/word-lists.*.toml");
     const deleteWatcher = vscode.workspace.createFileSystemWatcher("**/*", true, true, false);
     const parts = [
-      watcher,
-      watcher.onDidChange((u) => void listChanged(u)),
-      watcher.onDidCreate((u) => void listChanged(u)),
-      watcher.onDidDelete((u) => void listChanged(u)),
+      watchPangloss(listsRoot, "word-lists.*.toml", (u) => void listChanged(u)),
       vscode.workspace.onWillSaveTextDocument((e) => {
         const path = e.document.uri.fsPath;
         // Only the files the watcher above reports, which is what takes them out again.

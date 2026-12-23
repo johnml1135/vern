@@ -462,6 +462,10 @@ class PooledEngine implements PanGlossEngine {
     );
   }
 
+  sentLexicon(): string | undefined {
+    return this.#pool.resident(this.#project)?.sentLexicon?.();
+  }
+
   acceptedWordList(language: string): string | undefined {
     return this.#pool.resident(this.#project)?.acceptedWordList?.(language);
   }

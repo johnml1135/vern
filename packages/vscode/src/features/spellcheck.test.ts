@@ -190,12 +190,16 @@ vi.mock("vscode", () => {
         return h.state.root ? [{ uri: { fsPath: h.state.root } }] : undefined;
       },
       asRelativePath: (p: string) => p,
-      createFileSystemWatcher: () => ({
-        onDidChange: h.on("watchChange"),
-        onDidCreate: h.on("watchCreate"),
-        onDidDelete: h.on("watchDelete"),
-        dispose: () => {},
-      }),
+      createFileSystemWatcher: (glob: string) => {
+        // The list files; the `.pangloss` folder itself; and every delete, which forgets documents.
+        const kind = glob === "**/*" ? "any" : glob.endsWith("/.pangloss") ? "folder" : "watch";
+        return {
+          onDidChange: h.on(`${kind}Change`),
+          onDidCreate: h.on(`${kind}Create`),
+          onDidDelete: h.on(`${kind}Delete`),
+          dispose: () => {},
+        };
+      },
       get textDocuments() {
         return h.state.docs;
       },
@@ -738,7 +742,7 @@ describe("features/spellcheck lifecycle", () => {
     expect(h.state.diagnostics.size).toBe(3);
     fire("deleteFiles", { files: [a.uri] });
     fire("renameFiles", { files: [{ oldUri: c.uri }] });
-    fire("watchDelete", { toString: () => "file:///dir" });
+    fire("anyDelete", { toString: () => "file:///dir" });
     expect(h.state.diagnostics.size).toBe(0);
     a.text = "xbad ok";
     a.version = 2;
@@ -746,7 +750,7 @@ describe("features/spellcheck lifecycle", () => {
       document: a,
       contentChanges: [{ rangeOffset: 0, rangeLength: 0, text: "x" }],
     });
-    fire("watchDelete", a.uri);
+    fire("anyDelete", a.uri);
     await vi.advanceTimersByTimeAsync(1000);
     expect(h.state.diagnostics.size).toBe(0);
     expect(t.feature.findings(a.uri as never)).toEqual([]);

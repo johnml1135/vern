@@ -6,7 +6,7 @@ import { fail } from "./internal/util.ts";
 import { mapInventory } from "./inventory.ts";
 import { mapKeyboardCostTable } from "./keyboard/map.ts";
 import { mapLexiconSearch } from "./lexicon-search.ts";
-import { toWire } from "./roots/document.ts";
+import { lexiconContent, toWire } from "./roots/document.ts";
 import { inactiveNotice, mapLexicon, refusalNotice } from "./roots/report.ts";
 import type { ClassSignature, LexiconDocument } from "./roots/types.ts";
 import { joinScreens, mapScreen, QUERY_NAME, screenBatches } from "./screen.ts";
@@ -222,6 +222,8 @@ export class ServeEngine implements PanGlossEngine {
   readonly #wordLists = new Map<string, WordListsRequest>();
   /** The document each language (lowercase) was last taken with, by the serve `client` alone. */
   #held: { client: ServeClient; byLanguage: Map<string, string> } | undefined;
+  /** `lexiconContent` of the document `client` was last sent; cleared when it did not take it. */
+  #lexiconSent: { client: ServeClient; content: string } | undefined;
   /** The project `#wordLists` were sent to. */
   #wordListsOf: string | undefined;
 
@@ -356,6 +358,7 @@ export class ServeEngine implements PanGlossEngine {
       let inputsStamp = info.inputsStamp;
       if (doc) {
         try {
+          this.#lexiconSent = { client, content: lexiconContent(doc) };
           const answer = mapLexicon(await client.request("lexicon", { document: toWire(doc) }));
           if (!answer.ok) throw new ServeError(answer.error.code, answer.error.message);
           const report = answer.value;
@@ -369,6 +372,7 @@ export class ServeEngine implements PanGlossEngine {
           this.#opts.onLexiconResent?.(notice);
         } catch (e) {
           // Not fatal: the roots stay in their file and the next Accept sends them again.
+          this.#lexiconSent = undefined;
           const error = asError(e);
           this.#opts.onLog?.(`lexicon not resent after start: ${error.message}`);
           this.#opts.onLexiconResent?.(refusalNotice(error));
@@ -938,6 +942,8 @@ export class ServeEngine implements PanGlossEngine {
         "this PanGloss does not list lexicon in its ready capabilities",
       );
     const client = ready.value;
+    const before = this.#lexiconSent;
+    this.#lexiconSent = { client, content: lexiconContent(doc) };
     try {
       const reply = await client.request(
         "lexicon",
@@ -945,6 +951,7 @@ export class ServeEngine implements PanGlossEngine {
         requestOptions(opts),
       );
       const mapped = mapLexicon(reply);
+      if (!mapped.ok) this.#lexiconSent = before;
       if (
         mapped.ok &&
         this.#client === client &&
@@ -956,8 +963,14 @@ export class ServeEngine implements PanGlossEngine {
       }
       return mapped;
     } catch (e) {
+      this.#lexiconSent = before;
       return this.#failed(client, e);
     }
+  }
+
+  sentLexicon(): string | undefined {
+    const sent = this.#lexiconSent;
+    return sent && sent.client === this.#client && sent.client.alive ? sent.content : undefined;
   }
 
   acceptedWordList(language: string): string | undefined {

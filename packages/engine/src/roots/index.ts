@@ -19,6 +19,7 @@ export {
   encodeSignature,
   guidFromEntryId,
   isClassSignature,
+  lexiconContent,
   type NewRoot,
   newEntryId,
   normalizeDocument,

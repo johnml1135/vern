@@ -67,6 +67,17 @@ describe("word list files", () => {
 });
 
 describe("WordListStore", () => {
+  it("adds to the file as it is now, not as it was read before a pull changed it (#689)", async () => {
+    const root = tmp();
+    const store = new WordListStore();
+    await store.load(root, "sw");
+    put(root, "sw", toml("sw", ["pulled"], []));
+    await store.add(root, "sw", "accepted", "mine");
+    expect(readFileSync(wordListsFilePath(root, "sw"), "utf8")).toBe(
+      toml("sw", ["mine", "pulled"], []),
+    );
+  });
+
   it("reads a missing file as empty lists and a hand-edited one with comments", async () => {
     const root = tmp();
     const store = new WordListStore();

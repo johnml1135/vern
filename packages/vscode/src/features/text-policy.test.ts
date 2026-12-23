@@ -314,8 +314,14 @@ describe("Text Policy feature", () => {
 
   it("sends the files when the first folder's .pangloss folder comes or goes (#682)", async () => {
     const { sent } = await setup();
+    mkdirSync(join(root, ".pangloss"));
+    writeFileSync(
+      textPolicyPath(root, "swh"),
+      'format = "pangloss-text-policy/v1"\nlanguage = "swh"\n',
+    );
     h.folder.create?.({ fsPath: join(root, ".pangloss") });
     await until(() => sent.length === 1, 2_000);
+    rmSync(join(root, ".pangloss"), { recursive: true });
     h.folder.delete?.({ fsPath: join(root, ".pangloss") });
     await until(() => sent.length === 2, 2_000);
     // A `.pangloss` deeper down is not what PanGloss holds.

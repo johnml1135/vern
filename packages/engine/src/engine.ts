@@ -166,6 +166,11 @@ export interface PanGlossEngine {
    */
   acceptedWordList?(language: string): string | undefined;
   /**
+   * `lexiconContent` of the document the serve running now was last sent, at its start or since; undefined when none is
+   * running or it was sent none. Never starts one.
+   */
+  sentLexicon?(): string | undefined;
+  /**
    * PanGloss serve op `textPolicy` (v0.48.0, #1460): reads (`get`), replaces (`set`, a `pangloss-text-policy/v1` document or
    * path) or removes (`clear`) the workspace layer of the session's text policy, and answers the merged policy with the
    * origin of each key. It holds one policy for the session: a document naming another `language` than the session's is

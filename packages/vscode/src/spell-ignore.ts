@@ -93,6 +93,15 @@ export class WordListStore {
     }
   }
 
+  /**
+   * The lists as the file says them now, for a write: a pull can have changed it with its event still to come, and a
+   * write on top of what was read before would lose its words (#689).
+   */
+  #fresh(root: string, lang: string | undefined): Promise<WordLists> {
+    this.invalidate(wordListPath(root, lang));
+    return this.load(root, lang);
+  }
+
   /** Every word of both lists of `lang` (NFC); empty when there is no file. */
   async listed(root: string, lang: string | undefined): Promise<ReadonlySet<string>> {
     return listedWords(await this.load(root, lang));
@@ -109,7 +118,7 @@ export class WordListStore {
     words: readonly string[],
   ): Promise<{ path: string; added: number; text: string | undefined }> {
     const path = wordListPath(root, lang);
-    const lists = await this.load(root, lang);
+    const lists = await this.#fresh(root, lang);
     const here = new Set(lists[kind]);
     const added = new Set(words.map((w) => w.normalize("NFD")).filter((w) => !here.has(w))).size;
     if (added === 0) return { path, added: 0, text: undefined };
@@ -143,7 +152,7 @@ export class WordListStore {
     text: string | undefined;
   }> {
     const path = wordListPath(root, lang);
-    const lists = await this.load(root, lang);
+    const lists = await this.#fresh(root, lang);
     const ignored = new Set(lists.ignored);
     const accepted = new Set(lists.accepted);
     const nfd = [...new Set(words.map((w) => w.normalize("NFD")))];

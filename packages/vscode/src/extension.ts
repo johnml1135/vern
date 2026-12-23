@@ -83,6 +83,7 @@ import { LexiconNotices } from "./lexicon-notices.ts";
 import { type ProblemSink, reportLoadProblems } from "./load-problems.ts";
 import { OpenDocuments } from "./open-documents.ts";
 import { connectOpenDocuments, textSourceOf } from "./open-documents-adapter.ts";
+import { watchPangloss } from "./pangloss-folder.ts";
 import { type PanGlossInfo, PanGlossLocator } from "./pangloss-locator.ts";
 import {
   type ChoiceInput,
@@ -96,6 +97,7 @@ import { toldApart } from "./project-names.ts";
 import { POLL_MS, ProjectSession, SETTLE_MS, watchProjectFolder } from "./project-session.ts";
 import { defaultProjectsFolder, type ProjectEntry } from "./projects.ts";
 import type { RootFinderController } from "./root-finder-controller.ts";
+import { sendRoots } from "./roots-send.ts";
 import { installedSampleProjects, SAMPLE_ROOTS_KEY } from "./sample-grammar.ts";
 import { entryChoices } from "./search-controller.ts";
 import type { SpellFinding } from "./spell-checker.ts";
@@ -724,6 +726,33 @@ export function activate(context: vscode.ExtensionContext): VernApi {
     const read = readRoots(folder, lang);
     return read.ok ? read.value : undefined;
   }
+
+  /** A roots file changed on disk: each running PanGloss whose roots it holds is sent what is there now. */
+  const rootsOnDisk = () => {
+    const folder = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
+    if (!folder) return;
+    void sendRoots(
+      engineSession.startedEngines(catalogOf(openGrammar(), extraProjects)),
+      (cached) => {
+        const lang = defaultTagOf(cached);
+        const read = lang ? readRoots(folder, lang) : undefined;
+        return read?.ok ? (read.value ?? "none") : undefined;
+      },
+      (p, notice) => lexiconNotices.set(p, notice),
+    )
+      // As after Add Root. The Words view may have classified again before PanGloss had them.
+      .then((taken) => (taken ? rootsTaken() : undefined))
+      .catch((e) =>
+        output.appendLine(`Vern: could not send changed roots: ${(e as Error).message}`),
+      );
+  };
+  context.subscriptions.push(
+    watchPangloss(
+      () => vscode.workspace.workspaceFolders?.[0]?.uri.fsPath,
+      "roots.*.json",
+      rootsOnDisk,
+    ),
+  );
 
   /**
    * The `.pangloss/word-lists.<language>.toml` files of the workspace's first folder (where Vern keeps them) for each
@@ -1522,17 +1551,20 @@ export function activate(context: vscode.ExtensionContext): VernApi {
       )?.value,
   };
 
+  /** PanGloss holds other roots: what was remembered about words is stale, and the views read it again. */
+  async function rootsTaken(): Promise<void> {
+    spell.clearCaches();
+    void spell.refreshAll();
+    await words.recheck();
+  }
+
   const roots = registerRoots(context, {
     index: () => session.index,
     projectPath: project,
     cachedPath,
     stems: stemStore,
     lexiconTaken: (p) => lexiconNotices.set(p, undefined),
-    accepted: async () => {
-      spell.clearCaches();
-      void spell.refreshAll();
-      await words.recheck();
-    },
+    accepted: () => rootsTaken(),
   });
 
   const words = registerWords(context, {

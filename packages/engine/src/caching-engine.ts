@@ -146,6 +146,10 @@ export class CachingEngine implements PanGlossEngine {
       : Promise.resolve(fail("unsupported_op", "this engine has no keyboardCostTable"));
   }
 
+  sentLexicon(): string | undefined {
+    return this.#inner.sentLexicon?.();
+  }
+
   acceptedWordList(language: string): string | undefined {
     return this.#inner.acceptedWordList?.(language);
   }

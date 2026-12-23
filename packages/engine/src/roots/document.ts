@@ -168,6 +168,12 @@ export function emptyDocument(
   };
 }
 
+/** What PanGloss parses with of a lexicon: two documents with the same answer here change nothing for a serve. */
+export const lexiconContent = (d: LexiconDocument): string => {
+  const { signatures, entries } = normalizeDocument(d);
+  return JSON.stringify([signatures, entries]);
+};
+
 const byId = <T extends { id: string }>(a: T, b: T) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
 
 /** Sort everything that has a defined order, so equal content is equal text. */
