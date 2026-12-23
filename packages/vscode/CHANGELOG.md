@@ -4,60 +4,61 @@ Releases are also listed, with generated notes, on the [GitHub releases page](ht
 
 ## 0.6.0 (Preview)
 
-**Before you update:** some Markdown files are now read differently, and text in a private-use language may no longer be checked. Read "Breaking changes" below.
+**Before you update:** some Markdown files are now read differently, very long paragraphs and quotes may no longer be checked, and neither may text in a private-use language. Read "Breaking changes" below.
 
 What a writer or a linguist can now do:
 
 - Add a second FieldWorks project beside the first, from the status bar or with **Vern: Add Another FieldWorks Project**, so that each language is checked by its own grammar.
 - Fill in an interlinear gloss or morpheme from your FieldWorks dictionary in FieldWorks Markdown's Rich Text Editor (**Pick gloss**, **Pick morpheme**).
 - Have Markdown words checked in the language the file gives them, also in nested spans, quoted blocks and footnotes.
-- Type in the middle of a long Markdown list or table and have only the part around you checked again.
-- Trust that Search, Words, the Root finder and Build a Word show the project you have open now, not the one before.
+- Trust that Search and Build a Word show the project you have open now, and that Words and the Root finder keep up when you add or remove one.
 - Open a word list that PanGloss refused from the status bar or with **Vern: Open Refused File**.
 
 FieldWorks Markdown is a separate, optional extension: Vern does not install it, and works without it.
 
 ### Breaking changes
 
-No command, view or setting is renamed or removed. Two things read differently:
+No command, view or setting is renamed or removed. Three things read differently:
 
 - **Private-use languages.** Text marked only `qaa`, `mis` or `und` is no longer checked with the grammar of a language such as `qaa-x-abc`, and two names such as `qaa-x-abc` and `qaa-x-def` are now two languages. The status bar says there is no grammar for the text, or that some text was skipped. **To do:** mark the text with the full code of the language, as FieldWorks shows it ([#646](https://github.com/johnml1135/vern/issues/646)).
-- **Markdown files.** Vern now reads `.md`, `.fw.md` and `.fwmd` with FieldWorks Markdown's own parser, whether or not that extension is installed.
-  - In a `.fw.md`, `.fwmd` or `fwmd: 1` file, a line holding only `{lang=fr}` now gives the block **below** it that language. **To do:** if you wrote such a line under a list or table, move it above.
-  - In the same files, `{lang=fr}` at the end of a paragraph or list item is hidden and marks nothing, as before it marked nothing. **To do:** write `[text]{lang=fr}`.
+- **Markdown files.** Vern now reads `.md`, `.markdown`, `.fw.md` and `.fwmd` files with FieldWorks Markdown's own parser, whether or not that extension is installed.
+  - In a `.fw.md`, `.fwmd` or `fwmd: 1` file, a line holding only `{lang=fr}` now gives the block **below** it that language. **To do:** if you wrote such a line after the text it was meant for (under a paragraph, list or table), move it above that text.
+  - In the same files, `{lang=fr}` after a space at the end of a paragraph or list item is hidden and marks nothing, as before it marked nothing; written with no space, it marks only the word or emphasis it touches. **To do:** write `[text]{lang=fr}`.
   - Text struck out with `~~` is checked without the `~~`, and footnotes are checked where they are written, so footnote labels are no longer words.
+  - In `.fw.md`, `.fwmd` and `fwmd: 1` files, a badly formed attribute such as `[x]{lang=q q}` is no longer read as a language; it is checked as text, braces included.
+- **Very long paragraphs and quotes.** A paragraph or quote, or in a `.fw.md`, `.fwmd` or `fwmd: 1` file a list with a `{...}` line, is now read as one part; 0.5.0 read it in pieces. Over 128 KB it is not checked: Vern says "This part is too long to check" and offers **Check anyway**. **To do:** break a long paragraph or quote with empty lines, or choose **Check anyway** ([#616](https://github.com/johnml1135/vern/issues/616)).
 
 ## Details of the 0.6.0 changes
 
 ### Projects
 
-- **Vern: Add Another FieldWorks Project** and **Vern: Remove a FieldWorks Project** replace editing `vern.grammarProjects` by hand; the setting still works. The list of **Vern: Pick FieldWorks Project** ends with **Add another project…** while a project is chosen, and Vern says which languages an added project brought ([#613](https://github.com/johnml1135/vern/issues/613), [#611](https://github.com/johnml1135/vern/issues/611), [#612](https://github.com/johnml1135/vern/issues/612)).
-- When "no grammar for this language" shows in the spell status, you can now add a project without losing the one you had ([#607](https://github.com/johnml1135/vern/issues/607)).
+- **Vern: Add Another FieldWorks Project** and **Vern: Remove a FieldWorks Project** replace editing `vern.grammarProjects` by hand; the setting still works. The list of **Vern: Pick FieldWorks Project** ends with **Add another project…** while a project is chosen, and Vern says which languages an added project brought ([#607](https://github.com/johnml1135/vern/issues/607), [#611](https://github.com/johnml1135/vern/issues/611), [#612](https://github.com/johnml1135/vern/issues/612)).
+- When the spell status says there is no grammar for a language, a click on it now adds a project; 0.5.0 opened the `vern.grammarProjects` setting ([#607](https://github.com/johnml1135/vern/issues/607)).
 
 ### Views
 
-- Search, Build a Word and the Root finder follow the project you pick or close. Old results and choices are cleared, Build a Word no longer says no project is open while one is, and the Root finder never carries a tick or a half-typed **Edit** from one project to another ([#644](https://github.com/johnml1135/vern/issues/644), [#639](https://github.com/johnml1135/vern/issues/639), [#654](https://github.com/johnml1135/vern/issues/654)).
-- They follow a project added or removed too: Words and the Root finder read again, the Root finder keeps its run for a language whose project stays, and Search says when its results lack an added project, with a **Search again** button ([#631](https://github.com/johnml1135/vern/issues/631), [#650](https://github.com/johnml1135/vern/issues/650)).
+- Search and Build a Word now follow the project you pick or close. Old results and choices are cleared, and Build a Word no longer says no project is open while one is ([#644](https://github.com/johnml1135/vern/issues/644), [#639](https://github.com/johnml1135/vern/issues/639)).
+- The Root finder no longer carries a tick or a half-typed **Edit** from one project to another ([#654](https://github.com/johnml1135/vern/issues/654)).
+- Adding or removing a project now reaches the views: Words reads again, the Root finder reads again when the change touches the language it shows, and Search says when its results lack an added project, with a **Search again** button ([#613](https://github.com/johnml1135/vern/issues/613), [#650](https://github.com/johnml1135/vern/issues/650)).
 - The Words view no longer stays on "Checking words..." after you change a PanGloss setting ([#627](https://github.com/johnml1135/vern/issues/627)).
 
 ### Spell check
 
 - Markdown is read by FieldWorks Markdown's parser: nested spans, spans holding brackets and a language block inside a quote get their language ([#563](https://github.com/johnml1135/vern/issues/563)).
-- A long list, table, or indented or `{.note}` paragraphs are checked in pieces. One long paragraph, a quote, a footnote or a list with a `{...}` line is still read as one part ([#616](https://github.com/johnml1135/vern/issues/616)).
 - A long document is no longer reported as completely checked after its first part.
 - A number is said to have a "character" the language does not use, not a "letter".
-- **Vern: Text Policy** no longer stays busy, or warns about the wrong file, while another grammar is still loading ([#601](https://github.com/johnml1135/vern/issues/601)).
+- The **Vern: Text Policy** picker no longer stays busy until every grammar has loaded ([#601](https://github.com/johnml1135/vern/issues/601)).
 
 ### Word lists PanGloss refuses
 
-- Vern warns once while the file stays refused. The status bar's hover has an **Open File** link for each refused file and names the grammars that refused it, and **Vern: Open Refused File** does the same from the keyboard ([#602](https://github.com/johnml1135/vern/issues/602), [#606](https://github.com/johnml1135/vern/issues/606)).
+- Vern warns once while the file stays refused, not again for each new text of it. The status bar's hover has an **Open File** link for each refused file and names the grammars that refused it, and **Vern: Open Refused File** does the same from the keyboard ([#602](https://github.com/johnml1135/vern/issues/602), [#606](https://github.com/johnml1135/vern/issues/606)).
 - The Words view keeps the words of the list PanGloss took before, and **Import FieldWorks Added Words** no longer says words were imported when PanGloss did not take them.
 
 ### FieldWorks Markdown (optional, installed by you)
 
 - **Pick gloss** fills in the gloss and word class and leaves your morpheme as you wrote it; **Pick morpheme** writes the form too. The sense is recorded in the file, and with FieldWorks Markdown 0.4.0 the list opens on it and reads the project of the example's language ([#549](https://github.com/johnml1135/vern/issues/549), [#617](https://github.com/johnml1135/vern/issues/617)). Pickers need 0.3.0 or later.
 - The preview and editor get the fonts and writing directions of every open project, not only the chosen one. When two declare a language differently, the **Vern** output log says which is used ([#567](https://github.com/johnml1135/vern/issues/567), [#608](https://github.com/johnml1135/vern/issues/608)).
-- **Use FieldWorks Markdown 0.4.0 or later**, and know its limits. In its Rich Text Editor, Backspace at the start of a quote's first paragraph can delete a link definition in the quote, and retyping a GitHub alert's whole first paragraph turns it into a plain quote ([Fieldworks-Markdown#55](https://github.com/johnml1135/Fieldworks-Markdown/issues/55)); text joined to a code block loses its language ([#79](https://github.com/johnml1135/Fieldworks-Markdown/issues/79)); after a click on a problem in the front matter, typing replaces all of it ([#153](https://github.com/johnml1135/Fieldworks-Markdown/issues/153)). One Undo restores each.
+- **Use FieldWorks Markdown 0.4.0 or later**, and know its limits. In its Rich Text Editor, Backspace at the start of a quote's first paragraph can delete a link definition in the quote, and retyping a GitHub alert's whole first paragraph turns it into a plain quote ([Fieldworks-Markdown#55](https://github.com/johnml1135/Fieldworks-Markdown/issues/55)); text joined to a code block loses its language ([#79](https://github.com/johnml1135/Fieldworks-Markdown/issues/79)); after a click on a problem in the front matter, typing replaces all of it (fixed in the next FieldWorks Markdown version, [#153](https://github.com/johnml1135/Fieldworks-Markdown/pull/153)). One Undo restores each.
 
 ## 0.5.0 (Preview)
 
