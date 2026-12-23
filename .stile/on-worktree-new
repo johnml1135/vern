@@ -1,7 +1,8 @@
 #!/bin/bash
 # Run by `stile worktree new` in the new worktree (stile runs the default branch's copy with sh, so re-exec under bash).
-# Installs dependencies so the worktree builds with no manual step: `npm ci` is ~8 s with a warm ~/.npm, so there is no
-# build seed. Any failure fails the hook (stile keeps the worktree). VERN_WORKTREE_INSTALL=0 opts out.
+# Gives the worktree its dependencies with no manual step: a reflink copy of the one in the main clone's .git (#619,
+# link-modules.mjs), and where there is none or it cannot be used, `npm ci`, whose result becomes that copy. Any install
+# failure fails the hook (stile keeps the worktree). VERN_WORKTREE_INSTALL=0 opts out.
 [ -n "${BASH_VERSION:-}" ] || exec bash "$0" "$@"
 set -euo pipefail
 
@@ -19,9 +20,22 @@ if [ "${have}" != "${want%%.*}" ]; then
     echo "npm ci FAILED: node $(node -v) but .nvmrc wants ${want}; run 'nvm use', or set VERN_WORKTREE_INSTALL=0 to skip"
     exit 1
 fi
+# This branch's script, since stile runs only a copy of the hook; a branch from before it just installs.
+linker=.stile/link-modules.mjs
+why="this branch has no ${linker}"
+if [ -f "${linker}" ]; then
+    if why=$(node "${linker}" use); then
+        echo "${why}"
+        exit 0
+    fi
+fi
 if ! out=$(nice -n 10 npm ci --prefer-offline --no-audit --no-fund 2>&1); then
     printf '%s\n' "$out" | tail -n 8
     echo "npm ci FAILED: see the output above; fix it and run 'npm ci' here, or set VERN_WORKTREE_INSTALL=0 to skip"
     exit 1
 fi
-echo "npm ci: ok (node $(node -v))"
+saved=""
+if [ -f "${linker}" ]; then
+    if note=$(node "${linker}" save); then saved="; ${note}"; else saved="; not saved: ${note}"; fi
+fi
+echo "npm ci: ok (node $(node -v)); no copy used: ${why}${saved}"

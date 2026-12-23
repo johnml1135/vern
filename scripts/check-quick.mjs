@@ -33,6 +33,10 @@ export const READERS = [
     tests: ["scripts/fetch-fwmd.test.ts"],
   },
   {
+    when: /^\.stile\//,
+    tests: ["scripts/link-modules.test.ts"],
+  },
+  {
     // Reads the workflow for its job names.
     when: /^\.github\/workflows\/ci\.yml$|^scripts\/ci-plan\.mjs$/,
     tests: ["scripts/ci-plan.test.ts"],

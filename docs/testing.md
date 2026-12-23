@@ -41,6 +41,13 @@ The first job of `ci`, `plan` (`scripts/ci-plan.mjs`, #581), decides which of th
 
 **Reading a run.** `gh pr checks <n>` lists a skipped job as `skipping`. All seven `pass`: this run is the proof. Only `check` passes and the rest are `skipping`: open the `plan` job's summary (`gh run view <run> --web`) and follow its link to the run where all seven passed. READY then names that run for each job it did not run. Anything else skipped, or a skip with no linked proof, is not READY.
 
+## A worktree's node_modules
+
+`.stile/on-worktree-new` gives a new worktree a reflink copy of one installed `node_modules` (`.stile/link-modules.mjs`, #619), so it writes a few tens of MB and not 400. The data is shared until written; the files are the worktree's own.
+
+- A copy is made from the first `npm ci` for its key: the lock file, `package.json` and each linked workspace's, Node's full version, platform and arch. It is in the main clone's `.git/vern-modules/`. The two copies used last are kept.
+- With no copy, a file system without reflinks (CI, ext4), or any other doubt, the hook runs `npm ci` and its line says why.
+
 ## Running
 
 - `npm run test:vscode` builds, then runs @vscode/test-cli. Locally only under `xvfb-run -a`. Never set `DISPLAY=:0` (on WSL it opens VS Code on the owner's desktop). With no xvfb, let CI run it. `takeScreenshot` also refuses `:0`/`:1` and `WAYLAND_DISPLAY`.
