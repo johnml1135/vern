@@ -21,6 +21,11 @@ export interface ScreenshotOptions {
   dir?: string;
   /** The longest wait before the shot for a hover, a squiggle or a panel to draw. Default 1500 ms. */
   settleMs?: number;
+  /**
+   * The shortest wait, for what can leave the window still before it is drawn (a hover being asked for).
+   * Default: `THEME_MS`, or `settleMs` if less.
+   */
+  drawMs?: number;
   /** Leave notification toasts on screen: for a picture of a warning. Default: cleared before the shot. */
   keepNotifications?: boolean;
 }
@@ -98,7 +103,9 @@ export async function takeScreenshot(
   };
   const theme = options.theme;
   if (theme === undefined)
-    return [await shoot(join(dir, `${name}.png`), Math.min(settle, THEME_MS), settle)];
+    return [
+      await shoot(join(dir, `${name}.png`), options.drawMs ?? Math.min(settle, THEME_MS), settle),
+    ];
   const before = cfg.get<string>("workbench.colorTheme");
   const themes: Theme[] = theme === "both" ? ["light", "dark"] : [theme];
   const written: string[] = [];
@@ -110,7 +117,7 @@ export async function takeScreenshot(
       written.push(
         await shoot(
           join(dir, theme === "both" ? `${name}.${t}.png` : `${name}.png`),
-          THEME_MS,
+          written.length ? THEME_MS : Math.max(THEME_MS, options.drawMs ?? 0),
           cap,
         ),
       );

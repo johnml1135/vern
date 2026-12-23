@@ -72,8 +72,9 @@ const ROOT_FORMS = ["சென்றான்", "செல்வான்", "ச
 const SUFFIX_FORMS = ["சென்றான்", "செல்வான்", "செல்கிறான்", "வருவான்", "பார்த்தான்", "நடந்தான்", "ஆடினான்"];
 
 /** Seconds a step may take on a CI runner (2 cores); several times what it takes on a developer machine. */
-// About five times what a CI runner takes (spell 9.5 s, Search 16 s and 12.6 s, Root finder about 20 s since v0.39.32 proposes for 7,468 words (53 s on a loaded runner; it was 4 s when it proposed nothing), hover 0.1 s warm and
-// 4 s on a cold engine locally): a tenfold slowdown, the kind of bug #218 is about, fails; a loaded runner does not.
+// A CI runner takes: spell up to 15 s, a search 4 to 15 s, the Root finder 4 to 7 s, the Words view about 2 s (the two
+// long lists left out of the last three), hover 0.1 s. Each budget is at least four times that, so a loaded runner passes;
+// the Root finder's and the Words view's fail at a slowdown of ten and of thirty times (#218).
 /** The longest the extension host may be held while a 56,000-line Markdown file is read (#253). */
 const HOST_BLOCK_LIMIT_MS = 900;
 
@@ -81,9 +82,9 @@ const BUDGET_S = {
   open: 20,
   hover: 15,
   search: 90,
-  rootFinder: 120,
+  rootFinder: 60,
   spell: 60,
-  words: 150,
+  words: 60,
 };
 
 /**
@@ -197,7 +198,7 @@ suite("vern integration on the tam sample", () => {
     );
     assert.match(hover, /not recognized/, "the hover says it in a Writer's words");
     assert.doesNotMatch(hover, /unparsed|stopped \(cap\)/, "no linguist code in the hover text");
-    await takeScreenshot("spell-tamil-hover", { theme: "both", settleMs: 2000 });
+    await takeScreenshot("spell-tamil-hover", { theme: "both", settleMs: 2000, drawMs: 2000 });
     // The Quick Fix list of an unknown word: plain entries first, the linguist ones below, marked (#279).
     const wordRange = doc.getWordRangeAtPosition(at) ?? new vscode.Range(at, at);
     const actions = await vscode.commands.executeCommand<vscode.CodeAction[]>(
@@ -312,9 +313,7 @@ suite("vern integration on the tam sample", () => {
     assert.ok((analysis?.analyses.length ?? 0) >= 1, "at least one analysis");
     const morphs = analysis?.analyses[0]?.morphs ?? [];
     assert.ok(morphs.length >= 3, `root, tense and person: ${JSON.stringify(morphs)}`);
-    // The picture for docs/walkthroughs: hover then the panel beside the text.
-    await vscode.commands.executeCommand("editor.action.showHover");
-    // The status bar's warning count in the picture: nothing earlier in the run may leave a warning behind (#391).
+    // Nothing earlier in the run may leave a warning behind: it would show in every later picture's status bar (#391).
     assert.deepStrictEqual(
       vscode.languages
         .getDiagnostics()
@@ -324,9 +323,8 @@ suite("vern integration on the tam sample", () => {
             .map((d) => [vscode.workspace.asRelativePath(u), d.source, String(d.code)]),
         ),
       [],
-      "no warning before the hover picture",
+      "no warning left by an earlier test",
     );
-    await takeScreenshot("hover-tamil-word", { theme: "both", settleMs: 2000 });
     await vscode.commands.executeCommand("workbench.action.closeAllEditors");
   });
 
@@ -334,7 +332,8 @@ suite("vern integration on the tam sample", () => {
     // The Words view reads the folder when the side bar first opens, and keeps what it read: it reads now, without the
     // lists, so only this search reads them.
     await vscode.commands.executeCommand("vern.words.focus");
-    await until(() => api.wordsView().status === "done", "the Words view", 300_000);
+    // Under the 3 minutes after which VS Code drops a closed document: that would restart a stuck read for us (#627).
+    await until(() => api.wordsView().status === "done", "the Words view", 150_000);
     await excluded(undefined);
     const state = await timed("search", "root செல் over 3,000 files", async () =>
       vscode.commands.executeCommand<ReturnType<VernApi["searchState"]>>("vern.searchMorphemes", {
@@ -391,11 +390,10 @@ suite("vern integration on the tam sample", () => {
       }
     }
     for (const w of ["வருவான்", "பார்த்தான்"]) assert.ok(!confirmed.has(w), `${w} does not use செல்`);
-    // Show the results: the other Vern views give the Search view the sidebar's whole height, then come back.
+    // The layout the later tests start from: the Search view shown alone, then the other views back.
     const others = ["vern.words", "vern.rootFinder"];
     for (const id of others) await vscode.commands.executeCommand(`${id}.removeView`);
     await vscode.commands.executeCommand("vern.searchView.focus");
-    await takeScreenshot("search-root-sel", { theme: "both", settleMs: 2000 });
     await vscode.commands.executeCommand("workbench.action.toggleMaximizedPanel");
     await vscode.commands.executeCommand("vscode.moveViews", {
       viewIds: ["vern.rootFinder"],
@@ -812,6 +810,8 @@ suite("vern integration on the tam sample", () => {
     }
 
     await vscode.commands.executeCommand("vern.words.focus");
+    // The view must finish by itself: the Refresh below would hide one that is stuck (#627).
+    await until(() => api.wordsView().status === "done", "the Words view by itself", 60_000);
     await timed("words", "the Words view reads and checks the folder", async () => {
       // The view has read the folder before (the root search): Refresh makes this a read of every file again.
       await vscode.commands.executeCommand("vern.words.refresh");
@@ -1585,7 +1585,7 @@ suite("vern integration on the tam sample", () => {
     await showAnalysis((g) => g.includes("go"), "the first analysis, with the gloss go");
     assert.match(await hoverGloss(), /\bgo\b/, "the hover says go before the change");
     await vscode.commands.executeCommand("workbench.action.closeAllEditors");
-    await takeScreenshot("grammar-changed-before", { theme: "both", settleMs: 2000 });
+    await takeScreenshot("grammar-changed-before.light", { theme: "light", settleMs: 2000 });
 
     // FieldWorks saves: the gloss of the root செல் changes. Only the copy is written.
     const xml = readFileSync(copy, "utf8");
@@ -1637,7 +1637,7 @@ suite("vern integration on the tam sample", () => {
     const glosses = hit.analyses.flatMap((a) => a.morphs.map((x) => x.gloss));
     assert.ok(glosses.includes("travel") && !glosses.includes("go"), `search says ${glosses}`);
     await vscode.commands.executeCommand("workbench.action.closeAllEditors");
-    await takeScreenshot("grammar-changed-reloaded", { theme: "both", settleMs: 2000 });
+    await takeScreenshot("grammar-changed-reloaded.light", { theme: "light", settleMs: 2000 });
 
     // Back to the sample project for anything that runs after.
     await vscode.commands.executeCommand("vern.pickProject", { path: m.project });
@@ -1700,7 +1700,7 @@ suite("vern integration on the tam sample", () => {
     // Manual only: the extra still answers from the copy it opened.
     await analyse(before, "go", "the extra's analysis, still from the old file");
     assert.ok(!glossesOf().includes("travel"), `nothing reloaded by itself: ${glossesOf()}`);
-    await takeScreenshot("grammar-changed-extra", { theme: "both", settleMs: 2000 });
+    await takeScreenshot("grammar-changed-extra.light", { theme: "light", settleMs: 2000 });
 
     // The click on the status item is this command: it reloads the extra, and the open project stays correct.
     await vscode.commands.executeCommand("vern.reloadProject");
@@ -1712,7 +1712,10 @@ suite("vern integration on the tam sample", () => {
     assert.ok(!glossesOf().includes("go"), `the extra still says go: ${glossesOf()}`);
     await analyse(undefined, "go", "the open project to still read go");
     assert.ok(!glossesOf().includes("travel"), `the open project says travel: ${glossesOf()}`);
-    await takeScreenshot("grammar-changed-extra-reloaded", { theme: "both", settleMs: 2000 });
+    await takeScreenshot("grammar-changed-extra-reloaded.light", {
+      theme: "light",
+      settleMs: 2000,
+    });
 
     await setSetting("grammarProjects", []);
     await vscode.commands.executeCommand("vern.pickProject", { path: m.project });
@@ -2335,7 +2338,6 @@ suite("vern integration on the tam sample", () => {
     // PanGloss took the file (it answered `changed`); packages/engine/test/live/tam-text-policy.test.ts asserts that a real
     // PanGloss then reports the joiner with source workspace.
     await until(() => sent() > before, "the running serve to take the policy", 30_000);
-    await takeScreenshot("text-policy-lists", { theme: "both", settleMs: 2000 });
     await vscode.commands.executeCommand("workbench.action.closeQuickOpen");
     await closed;
     const cleared = () =>
@@ -2827,7 +2829,7 @@ suite("vern integration on the tam sample", () => {
     editor.revealRange(last.range, vscode.TextEditorRevealType.InCenter);
     await sleep(1000);
     await vscode.commands.executeCommand("editor.action.showHover");
-    await takeScreenshot("spell-56k-last-line", { theme: "both", settleMs: 3500 });
+    await takeScreenshot("spell-56k-last-line", { theme: "both", settleMs: 3500, drawMs: 3500 });
 
     // Next misspelling steps past the window: from the top to the first finding, from the middle to the next one down,
     // and from just above the end down to the last line.
