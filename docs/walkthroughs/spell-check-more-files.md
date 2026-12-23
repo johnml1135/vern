@@ -51,7 +51,7 @@ A sentence with a footnote.[^1]
 
 - A span whose attributes are written wrong, such as `{lang=q q}`, is ordinary text and gets no language.
 - `.v` and `.a` give a language only in a file whose front matter says `fwmd: 1` and names `vernacular` or `analysis`.
-- A paragraph, a quote, a footnote, or a list with a `{...}` line in it is one part. Over 128 KB it shows "This part is too long to check". Put a blank line between two stretches of a paragraph (in a quote, end the quote), or choose to check it anyway. The choice is forgotten when you next edit that part ([#629](https://github.com/johnml1135/vern/issues/629)). A list or table over 512 KB or 20,000 lines is also one part; put a heading, with a blank line before it, in the middle of it.
+- A paragraph, a quote, a footnote, or a list with a `{...}` line in it is one part. Over 128 KB it shows "This part is too long to check". Put a blank line between two stretches of a paragraph (in a quote, end the quote), or choose to check it anyway. The choice is forgotten when you next edit that part ([#629](https://github.com/johnml1135/vern/issues/629)). A list or table over 512 KB, or over 128 KB with more than 20,000 lines, is also one part; put a heading, with a blank line before it, in the middle of it.
 
 In the dark theme:
 
@@ -99,7 +99,7 @@ A book as USFM, 27 to 66 files: each file is checked as she opens it; the Words 
 
 ### Linguist
 
-Markdown notes: checked in the language the file declares, or the project's default for unmarked text; in `.fw.md` a nested span, a footnote and a language block in a quote each get their own language. XML, JSON and code are not checked unless she adds them to the setting. Works. A word list written as one table or list is checked as she types, a piece at a time, up to 512 KB or 20,000 lines; over that it is not checked without "check anyway" ([#629](https://github.com/johnml1135/vern/issues/629)).
+Markdown notes: checked in the language the file declares, or the project's default for unmarked text; in `.fw.md` a nested span, a footnote and a language block in a quote each get their own language. XML, JSON and code are not checked unless she adds them to the setting. Works. A word list written as one table or list is checked as she types, a piece at a time, up to 512 KB (128 KB if it has more than 20,000 lines); over that it is not checked without "check anyway" ([#629](https://github.com/johnml1135/vern/issues/629)).
 
 ### Academic
 
