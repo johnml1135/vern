@@ -54,7 +54,7 @@ Put the cursor in a marked word and press **Ctrl+.**, or use **Vern: Next Misspe
 
 **What you should see**
 
-- The same fixes as in a plain-text file, except for a word the editor has saved with a code (below).
+- The same fixes as in a plain-text file, except for a word with bold or italic inside it (below).
 - Choosing a place in the **Words** view or in Search selects it in the Rich Text Editor when it is open there.
 
 **If it does not work**
@@ -63,11 +63,11 @@ Put the cursor in a marked word and press **Ctrl+.**, or use **Vern: Next Misspe
 
 ## A letter saved as a code
 
-Next to bold or italic, the Rich Text Editor can save a letter as a code such as `&#2960;` (that is `ஐ`). The text still reads and displays the same, and Vern still checks the right word. Another program that reads the file as plain text will not find the word.
+Next to bold or italic, the Rich Text Editor can save a letter as a code such as `&#2960;` (that is `ஐ`). The text still reads and displays the same, and Vern checks the right word and offers its fixes. Where the bold or italic needs it, a fix writes the new letter as a code too, for example `&#2962;`. Another program that reads the file as plain text will not find the word.
+
+A word with bold or italic that starts or ends inside it, such as `**un-**happy`, gets no suggestion and no look-alike fix, with or without a code, and the fix-all commands skip it, so that the bold is never removed ([#686](https://github.com/johnml1135/vern/issues/686)).
 
 ## What is missing here
-
-A word saved with such a code gets no spelling suggestion and no look-alike fix, and the fix-all commands skip it; nothing wrong is replaced ([#685](https://github.com/johnml1135/vern/issues/685)).
 
 The coloured language underlines and the box round a look-alike letter are drawn only in the plain-text editor ([#578](https://github.com/johnml1135/vern/issues/578)).
 

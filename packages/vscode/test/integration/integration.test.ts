@@ -720,6 +720,38 @@ suite("vern integration on the tam sample", () => {
       "the Tamil typo in each place, and no English word",
     );
     await takeScreenshot("fwmd-reading", { theme: "both", settleMs: 2000 });
+
+    // A first letter saved as a code beside bold (#685): the quick fix is offered and keeps the code the bold needs.
+    const known = first.split(" ")[0] as string;
+    const code = `&#${typo.codePointAt(0)};`;
+    const coded = `[**${known}.**${code}${typo.slice(1)}]{lang=ta}`;
+    const saved = join(dir, "coded.fw.md");
+    writeFileSync(saved, `---\nfwmd: 1\n---\n\n${coded}\n`);
+    const codedDoc = await vscode.workspace.openTextDocument(vscode.Uri.file(saved));
+    await vscode.window.showTextDocument(codedDoc);
+    const onCoded = () => api.spellFindings(codedDoc.uri).find((f) => f.word === typo);
+    await until(() => onCoded() !== undefined, "the finding on the coded word", 120_000);
+    const finding = onCoded();
+    assert.ok(finding);
+    assert.strictEqual(codedDoc.getText().slice(finding.start, finding.start + code.length), code);
+    const actions = await vscode.commands.executeCommand<vscode.CodeAction[]>(
+      "vscode.executeCodeActionProvider",
+      codedDoc.uri,
+      new vscode.Range(codedDoc.positionAt(finding.start), codedDoc.positionAt(finding.end)),
+      vscode.CodeActionKind.QuickFix.value,
+    );
+    const change = actions.find((a) => a.edit && a.title.startsWith("Change to"));
+    assert.ok(change?.edit, `a suggestion for the coded word: ${actions.map((a) => a.title)}`);
+    await vscode.workspace.applyEdit(change.edit);
+    const line = codedDoc.lineAt(4).text;
+    assert.ok(line.startsWith(`[**${known}.**&#`), `the bold keeps its code: ${line}`);
+    assert.match(line, /\]\{lang=ta\}$/);
+    await until(
+      () => api.spellFindings(codedDoc.uri).length === 0,
+      "the changed word to read as the suggestion",
+      60_000,
+    );
+    await vscode.commands.executeCommand("workbench.action.files.revert");
     await vscode.commands.executeCommand("workbench.action.closeAllEditors");
     rmSync(dir, { recursive: true, force: true });
   });
