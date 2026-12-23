@@ -10,6 +10,7 @@ import {
   BROWSE_LABEL,
   type ChoiceUi,
   chooseProject,
+  chosenRows,
   folderToRemember,
   pickerRows,
 } from "./project-choice.ts";
@@ -235,6 +236,14 @@ describe("choosing a project (#226)", () => {
         ["Open a FieldWorks backup…", undefined],
       ]);
       expect(rows.slice(-2).map((r) => r.value)).toEqual([BROWSE, BACKUP]);
+    });
+
+    it("Pick ends with Close and Add while a project is chosen, and neither with none (#611)", () => {
+      expect(chosenRows(true)).toEqual([
+        { label: "Close the FieldWorks project", command: "vern.closeProject" },
+        { label: "Add another project…", command: "vern.addProject" },
+      ]);
+      expect(chosenRows(false)).toEqual([]);
     });
 
     it("Browse takes a project folder with one project and remembers it", async () => {

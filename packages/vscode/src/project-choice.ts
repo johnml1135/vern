@@ -68,6 +68,15 @@ export function pickerRows(
   ];
 }
 
+/** The rows Pick adds after those while a project is chosen: each runs a command and picks nothing. */
+export const chosenRows = (chosen: boolean): { label: string; command: string }[] =>
+  chosen
+    ? [
+        { label: "Close the FieldWorks project", command: "vern.closeProject" },
+        { label: "Add another project…", command: "vern.addProject" },
+      ]
+    : [];
+
 export interface ChoiceInput {
   /** `vern.projectsFolder`, empty when unset. */
   configured: string;

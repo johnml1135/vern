@@ -85,6 +85,7 @@ import {
   type ChoiceInput,
   type ChoiceUi,
   chooseProject,
+  chosenRows,
   openBackupFile,
   pickerRows,
 } from "./project-choice.ts";
@@ -110,7 +111,6 @@ import { type PlaceRow, placesOf, type WordsView } from "./words-controller.ts";
 import { rowFlags, whyLines } from "./words-why.ts";
 
 const PROJECT_KEY = "vern.project";
-const CLOSE_LABEL = "Close the FieldWorks project";
 /** Set by "Close project" (#494): this workspace has no project until one is chosen again, whatever `vern.grammarProjects` lists. */
 const CLOSED_KEY = "vern.projectClosed";
 /** The folder a person last browsed to when the projects folder had nothing (global state, never a setting). */
@@ -1387,20 +1387,19 @@ export function activate(context: vscode.ExtensionContext): VernApi {
   const quickPickUi: ChoiceUi = {
     warn: async (message, ...buttons) => vscode.window.showWarningMessage(message, ...buttons),
     pick: async (projects, cur) => {
-      // The one place a person chooses a project also lets them close it (#494); the row shows only while one is chosen.
-      const close = { label: CLOSE_LABEL, value: undefined as undefined, close: true };
+      // The one place a person chooses a project also lets them close it (#494) or add one beside it (#611).
       const rows: {
         label: string;
         description?: string;
         detail?: string;
         value?: unknown;
-        close?: boolean;
-      }[] = [...pickerRows(projects, cur).map((r) => ({ ...r })), ...(isChosen() ? [close] : [])];
+        command?: string;
+      }[] = [...pickerRows(projects, cur), ...chosenRows(isChosen())];
       const item = await vscode.window.showQuickPick(rows, {
         placeHolder: "Pick a FieldWorks project (read only)",
       });
-      if (item?.close) {
-        void vscode.commands.executeCommand("vern.closeProject");
+      if (item?.command) {
+        void vscode.commands.executeCommand(item.command);
         return undefined;
       }
       return item?.value as Awaited<ReturnType<ChoiceUi["pick"]>>;
