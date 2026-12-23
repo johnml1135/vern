@@ -165,8 +165,8 @@ export interface SpellFeature {
   spellEngine(project: string): Promise<SpellEngine | undefined>;
   /** The words on the word lists of a workspace folder and language, accepted and ignored alike (empty when none or unreadable). */
   ignoredWords(root: string, lang: string | undefined): Promise<ReadonlySet<string>>;
-  /** Adds words to the ignored list of a workspace folder and language (the Root finder's Ignore words). */
-  ignoreWords(root: string, lang: string | undefined, words: readonly string[]): Promise<void>;
+  /** Adds words to the ignored list of a workspace folder and language (the Root finder's Ignore words); false when not written. */
+  ignoreWords(root: string, lang: string | undefined, words: readonly string[]): Promise<boolean>;
   /** A word was added to a word list. */
   onIgnoreChanged: vscode.Event<string>;
   /** The accepted words of each finished check (O30), `undefined` counts when a document has none. */
@@ -1186,15 +1186,15 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
       );
       return false;
     }
-    if ((await pushLists(root, tag, true, words)) === "refused") return false;
+    // Written: a list PanGloss then refuses is said by `pushLists`, and the word is still in the file.
+    if ((await pushLists(root, tag, true, words)) === "refused") return true;
     for (const word of words) ignoreChanged.fire(word);
     return true;
   }
 
   /** Adds words to the ignored list of a folder and language: not flagged, and not offered or counted as known. */
-  const ignoreWords = async (root: string, lang: string | undefined, words: readonly string[]) => {
-    await addToList(root, lang, "ignored", words);
-  };
+  const ignoreWords = (root: string, lang: string | undefined, words: readonly string[]) =>
+    addToList(root, lang, "ignored", words);
 
   const ignoreWord = async (_uri: vscode.Uri, lang: string | undefined, word: string) => {
     const root = listsRoot();

@@ -71,7 +71,10 @@ async function setup(data: Partial<FakeEngineData> = {}, over: Partial<RootFinde
     },
     engine: async () => ({ ok: true, value: engine }),
     store: () => ({ ok: true, value: target }),
-    ignore: async (_p, words) => void log.ignored.push(...words),
+    ignore: async (_p, words) => {
+      log.ignored.push(...words);
+      return true;
+    },
     accepted: () => void log.accepted++,
     lexiconRefusal: () => undefined,
     lexiconTaken: () => {},
@@ -532,6 +535,26 @@ describe("RootFinderController and rows of a project it no longer shows (#654)",
   });
 
   it.each([
+    [
+      "shown",
+      undefined,
+      "Nothing was ignored: 1 word could not be written to the list, so it is still shown.",
+    ],
+    ["moved on", "/q", "Could not ignore 1 word in Swahili, the project shown before."],
+  ])("keeps the rows of an ignore that was not written (%s)", async (_how, then, note) => {
+    const t = await setup({}, { projects: two, ignore: async () => false });
+    await t.c.run();
+    const key = t.c.state().rows.find((r) => r.stem === "kit")?.key ?? "";
+    const ignoring = t.c.ignore("/p", [key]);
+    if (then) await t.c.setFilter({ pattern: "" }, then);
+    await ignoring;
+    expect(t.c.state().notes).toEqual([note]);
+    if (then) await t.c.setFilter({ pattern: "" }, "/p");
+    await t.c.run();
+    expect(t.c.state().rows.map((r) => r.key)).toContain(key);
+  });
+
+  it.each([
     ["written", undefined, "Ignored 1 word in Swahili, the project shown before."],
     [
       "not written",
@@ -550,6 +573,7 @@ describe("RootFinderController and rows of a project it no longer shows (#654)",
           ignore: async () => {
             await gate;
             if (error) throw new Error(error);
+            return true;
           },
         },
       );

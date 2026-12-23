@@ -108,7 +108,7 @@ export function register(
         .indexOf(project)
         ?.ws()
         .find((w) => w.kind === "vern" && w.isDefault)?.id;
-      if (folder) await deps.spell.ignoreWords(folder, lang, words);
+      return folder ? deps.spell.ignoreWords(folder, lang, words) : false;
     },
     accepted: () => {
       // The grammar accepts different words now: what was remembered about it is stale.

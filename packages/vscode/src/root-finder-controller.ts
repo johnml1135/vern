@@ -42,8 +42,8 @@ export interface RootFinderDeps {
   engine(project: string): Promise<Result<PanGlossEngine>>;
   /** Where an accepted root is written, or why it cannot be. */
   store(project: string): Result<AcceptTarget>;
-  /** Puts words on the project's ignore list. */
-  ignore(project: string, words: string[]): Promise<void>;
+  /** Puts words on the project's ignore list. False when they could not be written; the person has been told. */
+  ignore(project: string, words: string[]): Promise<boolean>;
   /** Roots changed what the grammar accepts: drop what was remembered about it and refresh the squiggles. */
   accepted(project: string): void;
   /** PanGloss's refusal of the roots file it was handed when its serve started, if any (shown in the view). */
@@ -421,8 +421,9 @@ export class RootFinderController {
     if (words.size === 0) return;
     const label = this.#labelOf(project);
     const count = `${words.size} word${words.size === 1 ? "" : "s"}`;
+    let written: boolean;
     try {
-      await this.#deps.ignore(project, [...words]);
+      written = await this.#deps.ignore(project, [...words]);
     } catch (e) {
       if (project === this.#project) throw e;
       return this.#tellElsewhere(
@@ -430,6 +431,16 @@ export class RootFinderController {
       );
     }
     // The view moved on while the list was written: the rows it shows now are not these.
+    if (!written) {
+      if (project !== this.#project)
+        return this.#tellElsewhere(
+          `Could not ignore ${count} in ${label}, the project shown before.`,
+        );
+      this.#notes.push(
+        `Nothing was ignored: ${count} could not be written to the list, so ${words.size === 1 ? "it is" : "they are"} still shown.`,
+      );
+      return this.#deps.changed();
+    }
     if (project !== this.#project)
       return this.#tellElsewhere(`Ignored ${count} in ${label}, the project shown before.`);
     for (const w of words) this.#settled.add(w);

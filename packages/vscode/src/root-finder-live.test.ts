@@ -63,7 +63,7 @@ async function rootFinder(fwdata: string, workspace: string) {
       ok: true,
       value: { workspaceDir: workspace, lang: "ta", grammarName: "tam", glossLanguage: "en" },
     }),
-    ignore: async () => {},
+    ignore: async () => true,
     accepted: () => {},
     lexiconRefusal: () => undefined,
     lexiconTaken: () => {},
