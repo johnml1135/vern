@@ -39,7 +39,7 @@ The suffix search's result rows (light theme):
 ![Suffix search rows, light: the matching words with their morph lines](img/search-suffix-rows.light.png)
 ![Suffix search rows, dark](img/search-suffix-rows.dark.png)
 
-Search works on the project that is open. When you pick another project or close it, the results and the entries you chose go, and the text you typed stays; press **Search** to run it in the new project. Reloading a grammar also drops the results. Picking the project that is already open changes nothing.
+Search works on the project that is open. When you pick another project or close it, the results and the entries you chose go, and the text you typed stays; press **Search** to run it in the new project. Reloading a grammar also drops the results. Picking the project that is already open changes nothing while its files are unchanged.
 
 ## 2. Read the headline
 

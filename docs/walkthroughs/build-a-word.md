@@ -6,7 +6,7 @@ For a Linguist checking a paradigm cell or an Academic demonstrating a derivatio
 
 - A FieldWorks project is open (**Vern: Pick FieldWorks Project** or **Vern: Download sample grammar**).
 - Open the **Build a Word** view in the Vern sidebar (or run **Vern: Build a Word** from the Command Palette).
-- The view works on the project that is open. When you pick another project, close it or reload it, the view starts again with no root or affix chosen. Picking the project that is already open, or reloading a project you added, leaves your word as it is.
+- The view works on the project that is open. When you pick another project, close it or reload it, the view starts again with no root or affix chosen. Picking the project that is already open while its files are unchanged, or reloading a project you added, leaves your word as it is.
 
 ## 1. Pick a root
 

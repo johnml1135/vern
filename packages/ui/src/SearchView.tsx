@@ -592,6 +592,8 @@ export function SearchView({
             </div>
           ) : null}
           <MorphemePicker
+            // Its Category and Slot filters are of one project; the typed text is held here and stays.
+            key={state.projectEpoch ?? 0}
             label="Query"
             value={text}
             placeholder="Morpheme or entry; or gloss, root.class:Verb  (separate with |)"

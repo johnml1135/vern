@@ -32,7 +32,14 @@ import {
   type WorkspaceOutcome,
 } from "@vern/engine";
 import type { CodeExtractors, Diagnostic } from "@vern/extract";
-import type { Api, Handlers, HostPush, MorphemeSearchReply, SearchState } from "@vern/ui/host";
+import {
+  type Api,
+  type Handlers,
+  type HostPush,
+  type MorphemeSearchReply,
+  type SearchState,
+  splitQuery,
+} from "@vern/ui/host";
 import * as vscode from "vscode";
 import { loadCodeExtractors } from "../code-extractors.ts";
 import { EXTRACT_SOURCE, extractProblems } from "../extract-problems.ts";
@@ -171,6 +178,8 @@ function walkFs(root: vscode.Uri): WalkFs {
 /** More than this in one file is noise; the first ones say what is wrong. */
 const MAX_PROBLEMS_PER_FILE = 50;
 const LAST_QUERY = "vern.search.lastQuery";
+/** The project the last query was run in (its source file). */
+const LAST_QUERY_PROJECT = "vern.search.lastQueryProject";
 
 /** Morpheme search (#11): a command with a query input, and a results page with cancel in the Vern sidebar. */
 export function register(context: vscode.ExtensionContext, deps: SearchDeps): SearchFeature {
@@ -851,6 +860,7 @@ export function register(context: vscode.ExtensionContext, deps: SearchDeps): Se
   /** The notification's Cancel and the page's Cancel stop the same run. */
   function runWithProgress(query: string): Thenable<void> {
     void context.workspaceState.update(LAST_QUERY, query);
+    void context.workspaceState.update(LAST_QUERY_PROJECT, deps.session.project?.sourcePath);
     syncProject();
     return vscode.window.withProgress(
       {
@@ -890,6 +900,14 @@ export function register(context: vscode.ExtensionContext, deps: SearchDeps): Se
     void view?.webview.postMessage({ type: "vern.changed" } satisfies HostPush);
   }
 
+  /** The last query to offer again, without the entries of a project that is no longer the open one (#644). */
+  function lastQuery(): string {
+    const query = context.workspaceState.get<string>(LAST_QUERY, "");
+    const same =
+      context.workspaceState.get<string>(LAST_QUERY_PROJECT) === deps.session.project?.sourcePath;
+    return same ? query : splitQuery(query).free;
+  }
+
   context.subscriptions.push(
     problems,
     deps.onProjectChanged(syncProject),
@@ -924,7 +942,7 @@ export function register(context: vscode.ExtensionContext, deps: SearchDeps): Se
           title: "Vern: Search Morphemes",
           prompt:
             "Items: a gloss (AV), root.class:Category, entry:ID or msa:ID. Separate several with | (any of them). Or paste a JSON query.",
-          value: context.workspaceState.get<string>(LAST_QUERY, ""),
+          value: lastQuery(),
           ignoreFocusOut: true,
         }));
       if (query === undefined || query.trim() === "") return undefined;

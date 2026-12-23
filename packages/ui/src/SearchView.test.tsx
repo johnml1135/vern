@@ -1002,4 +1002,35 @@ describe("SearchView when another project is picked (#644)", () => {
     expect(screen.queryByText(/padi/)).toBeNull();
     expect(screen.getByRole<HTMLInputElement>("combobox", { name: "Query" }).value).toBe("typed");
   });
+
+  it("drops the morpheme list's category and slot filters", async () => {
+    const onMorphemes = vi.fn(async (): Promise<MorphemeSearchReply> => ({ kind: "no-project" }));
+    const at = (state: SearchState) => (
+      <SearchView
+        state={state}
+        onRun={() => {}}
+        onCancel={() => {}}
+        onScope={() => {}}
+        onOpen={() => {}}
+        onExport={() => {}}
+        onTrace={() => {}}
+        onEntries={async () => null}
+        onMorphemes={onMorphemes}
+      />
+    );
+    const state: SearchState = { query: "", status: "idle", projectEpoch: 0 };
+    const { rerender } = render(
+      at({ ...state, picker: { query: "pa", category: "v", slot: "s1" } }),
+    );
+    await waitFor(() => expect(onMorphemes).toHaveBeenCalled());
+    rerender(at({ ...state, projectEpoch: 1 }));
+    onMorphemes.mockClear();
+
+    fireEvent.change(screen.getByRole("combobox", { name: "Query" }), {
+      target: { value: "pad" },
+    });
+
+    await waitFor(() => expect(onMorphemes).toHaveBeenCalled());
+    expect(onMorphemes).toHaveBeenLastCalledWith({ query: "pad", limit: 50 });
+  });
 });

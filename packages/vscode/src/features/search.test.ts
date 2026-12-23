@@ -8,6 +8,8 @@ const h = vi.hoisted(() => ({
   handlers: undefined as undefined | Record<string, (p?: unknown) => unknown>,
   provider: undefined as undefined | { resolveWebviewView(v: unknown): void },
   runs: [] as ((r: Result<unknown>) => void)[],
+  commands: {} as Record<string, () => Promise<unknown>>,
+  prefill: undefined as string | undefined,
 }));
 
 vi.mock("vscode", () => {
@@ -21,11 +23,20 @@ vi.mock("vscode", () => {
       withProgress: (_o: unknown, task: (p: unknown, t: unknown) => unknown) =>
         task({ report() {} }, { onCancellationRequested: off }),
       tabGroups: { onDidChangeTabs: off },
+      showInputBox: async (o: { value: string }) => {
+        h.prefill = o.value;
+        return undefined;
+      },
     },
     languages: {
       createDiagnosticCollection: () => ({ clear() {}, delete() {}, set() {}, dispose() {} }),
     },
-    commands: { registerCommand: off },
+    commands: {
+      registerCommand: (id: string, run: () => Promise<unknown>) => {
+        h.commands[id] = run;
+        return off();
+      },
+    },
     workspace: {
       onDidChangeConfiguration: off,
       onDidChangeTextDocument: off,
@@ -68,11 +79,15 @@ function setup() {
   const open: { project: typeof tam | undefined } = { project: tam };
   let projectChanged = () => {};
   const posted: unknown[] = [];
+  const memento = new Map<string, unknown>();
   const feature = register(
     {
       subscriptions: [],
       extensionPath: "",
-      workspaceState: { get: () => "", update: async () => {} },
+      workspaceState: {
+        get: (key: string, or?: unknown) => memento.get(key) ?? or,
+        update: async (key: string, value: unknown) => void memento.set(key, value),
+      },
     } as never,
     {
       editors: {} as never,
@@ -187,6 +202,21 @@ describe("Search follows the open project (#644)", () => {
 
     expect(w.current()).toMatchObject({ status: "idle", project: "swh" });
     expect(w.current().outcome).toBeUndefined();
+  });
+
+  it("offers Search Morphemes the last query without the old project's entries", async () => {
+    const w = setup();
+    const end = await w.search("AV | entry:e1 | msa:m1");
+    await end();
+    const prefill = async () => {
+      await h.commands["vern.searchMorphemes"]?.();
+      return h.prefill;
+    };
+    expect(await prefill()).toBe("AV | entry:e1 | msa:m1");
+
+    w.pick(swh);
+
+    expect(await prefill()).toBe("AV");
   });
 
   it("drops the old project's late answer after a switch there and back with a new search", async () => {
