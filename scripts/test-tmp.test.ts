@@ -3,16 +3,17 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  realpathSync,
   rmSync,
   symlinkSync,
   utimesSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 // @ts-expect-error plain .mjs script without types
-import { RUN_PREFIX, startRunTmp, sweepStale } from "./test-tmp.mjs";
+import { RUN_PREFIX, startRunTmp, sweepStale, tmpBase } from "./test-tmp.mjs";
 
 // The run folder that keeps the tests' temporary folders from piling up (#484).
 describe("test-tmp", () => {
@@ -37,6 +38,24 @@ describe("test-tmp", () => {
     expect(process.env.TMPDIR).toBe(run.dir);
     expect(process.env.TEMP).toBe(run.dir);
     writeFileSync(join(run.dir, "leftover.txt"), "x");
+    run.finish();
+    expect(existsSync(run.dir)).toBe(false);
+  });
+
+  it("puts run folders in the RAM folder when it has room, else the normal one", () => {
+    const ram = join(base, "shm");
+    const normal = join(base, "tmp");
+    mkdirSync(ram);
+    expect(tmpBase({ ram, normal, minFree: 1 })).toBe(ram);
+    expect(tmpBase({ ram, normal, minFree: Number.MAX_SAFE_INTEGER })).toBe(normal);
+    expect(tmpBase({ ram: join(base, "none"), normal, minFree: 1 })).toBe(normal);
+    writeFileSync(join(base, "file"), "x");
+    expect(tmpBase({ ram: join(base, "file"), normal, minFree: 0 })).toBe(normal);
+  });
+
+  it("starts a run where the rule says, and removes it at the end", () => {
+    const run = startRunTmp();
+    expect(dirname(run.dir)).toBe(realpathSync(tmpBase()));
     run.finish();
     expect(existsSync(run.dir)).toBe(false);
   });

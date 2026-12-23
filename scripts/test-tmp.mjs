@@ -4,25 +4,48 @@
 // that are more than a day old and whose run has ended (a marker file names the run's pid: a folder's mtime only
 // moves when a top-level entry is added, so age alone would sweep a long or quiet live run). Cleanup never fails a run: a folder that cannot be removed (an open file on Windows)
 // prints one line.
+// The folder is in RAM (#622): /dev/shm when it is there, writable and has room, else the normal temp folder. The same
+// rule on every system.
 import { spawnSync } from "node:child_process";
 import {
+  accessSync,
+  constants,
   lstatSync,
   mkdtempSync,
   readdirSync,
   readFileSync,
   realpathSync,
   rmSync,
+  statfsSync,
+  statSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 export const RUN_PREFIX = "vern-test-run-";
+const RAM_DIR = "/dev/shm";
+/** Room a run needs before it goes to RAM: well over what a full run keeps there, and more than a container's 64 MB. */
+const MIN_FREE_BYTES = 2 ** 30;
 const DAY_MS = 24 * 60 * 60 * 1000;
 // A nested runner (integration.mjs starting vscode-test) reuses its parent's folder and leaves the removal to it.
 const OWNER_ENV = "VERN_TEST_RUN_TMP";
 // The run's own marker: the pid of the process that made the folder. Only a live run keeps it fresh.
 const OWNER_FILE = ".run-owner";
+
+/** Where run folders go: `ram` when it is a writable folder with room, else `normal`. */
+export function tmpBase({ ram = RAM_DIR, normal = tmpdir(), minFree = MIN_FREE_BYTES } = {}) {
+  try {
+    if (statSync(ram).isDirectory()) {
+      accessSync(ram, constants.W_OK | constants.X_OK);
+      const { bavail, bsize } = statfsSync(ram);
+      if (bavail * bsize >= minFree) return ram;
+    }
+  } catch {
+    // Not there, or not ours to write to.
+  }
+  return normal;
+}
 
 /** True when the folder's marker names a process that is still running (EPERM: it is, under another user). */
 function runIsAlive(dir) {
@@ -86,10 +109,11 @@ export function sweepStale(base = tmpdir(), maxAgeMs = DAY_MS, now = Date.now())
  * process, its workers and every child process inherit it. Returns { dir, finish }; finish() removes the folder
  * (a no-op when a parent runner owns it).
  */
-export function startRunTmp(base = tmpdir()) {
+export function startRunTmp(base) {
   if (process.env[OWNER_ENV]) return { dir: process.env[OWNER_ENV], finish() {} };
-  const realBase = realpathSync(base);
-  sweepStale(realBase);
+  const realBase = realpathSync(base ?? tmpBase());
+  // Without a base of the caller's, an earlier run may have left its folder in either place.
+  for (const place of new Set([realBase, ...(base ? [] : [tmpdir(), RAM_DIR])])) sweepStale(place);
   const dir = mkdtempSync(join(realBase, RUN_PREFIX));
   writeFileSync(join(dir, OWNER_FILE), String(process.pid));
   process.env[OWNER_ENV] = dir;
