@@ -2902,6 +2902,39 @@ suite("vern integration on the tam sample", () => {
     await takeScreenshot("spell-long-list", { theme: "both", settleMs: 2000 });
     await vscode.commands.executeCommand("workbench.action.files.revert");
     await vscode.commands.executeCommand("workbench.action.closeAllEditors");
+
+    // A quote cannot be read in pieces: over 128 KB it is checked only when asked, and stays so while edited (#629).
+    const quoted = `> ${first}\n`;
+    const quotes = Math.ceil((140 * 1024) / quoted.length);
+    const quotePath = join(dir, "quote.md");
+    writeFileSync(quotePath, `${quoted.repeat(quotes)}> ${typo}\n`);
+    const quote = await vscode.workspace.openTextDocument(vscode.Uri.file(quotePath));
+    const quoteEditor = await vscode.window.showTextDocument(quote);
+    const tooLong = () =>
+      vscode.languages.getDiagnostics(quote.uri).filter((d) => d.message.includes("too long"));
+    await until(() => tooLong().length === 1, "the quote said to be too long", 60_000);
+    const [notice] = tooLong() as [vscode.Diagnostic];
+    const actions = await vscode.commands.executeCommand<vscode.CodeAction[]>(
+      "vscode.executeCodeActionProvider",
+      quote.uri,
+      notice.range,
+    );
+    const anyway = actions.find((a) => a.title === "Check anyway")?.command;
+    assert.ok(anyway, "Check anyway is offered");
+    await vscode.commands.executeCommand(anyway.command, ...(anyway.arguments ?? []));
+    await until(() => api.spellFindings(quote.uri).length === 1, "the quote checked", 60_000);
+    await quoteEditor.edit((e) => e.insert(quote.lineAt(quotes >> 1).range.end, ` ${typo}`));
+    await until(
+      () => api.spellFindings(quote.uri).length === 2,
+      "both misspellings marked after typing inside the quote",
+      60_000,
+    );
+    assert.strictEqual(tooLong().length, 0, "the choice is remembered");
+    const typed = quote.lineAt(quotes >> 1).range.end;
+    quoteEditor.revealRange(new vscode.Range(typed, typed), vscode.TextEditorRevealType.InCenter);
+    await takeScreenshot("spell-check-anyway", { theme: "light", settleMs: 2000 });
+    await vscode.commands.executeCommand("workbench.action.files.revert");
+    await vscode.commands.executeCommand("workbench.action.closeAllEditors");
     rmSync(dir, { recursive: true, force: true });
   });
 

@@ -2,6 +2,10 @@
 
 Releases are also listed, with generated notes, on the [GitHub releases page](https://github.com/johnml1135/vern/releases). Breaking changes (a renamed or removed setting or command) are called out under each version.
 
+## Unreleased
+
+- **Check anyway** now lasts while you edit that part of the file, also if you split it in two, until VS Code closes the document. It used to be forgotten at your next edit inside the part. In a very large part each keystroke then checks all of it again, and Vern can be slow to answer while it does ([#629](https://github.com/johnml1135/vern/issues/629)).
+
 ## 0.6.0 (Preview)
 
 **Before you update:** some Markdown files are now read differently, very long paragraphs and quotes may no longer be checked, and neither may text in a private-use language. Read "Breaking changes" below.

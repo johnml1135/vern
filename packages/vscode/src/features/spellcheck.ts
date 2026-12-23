@@ -916,17 +916,12 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
       if (wants(vscode.CodeActionKind.QuickFix)) {
         for (const d of ctx.diagnostics.filter((x) => x.source === SOURCE)) {
           if (typeof d.code === "string" && d.code.startsWith("blocks.")) {
-            const start = doc.offsetAt(d.range.start);
-            const end = doc.offsetAt(d.range.end);
-            const over = marked
-              .get(doc.uri.toString())
-              ?.oversize.find((o) => o.start === start && o.end === end);
             const a = new vscode.CodeAction("Check anyway", vscode.CodeActionKind.QuickFix);
             a.diagnostics = [d];
             a.command = {
               command: CHECK_OVERSIZE_COMMAND,
               title: "Check anyway",
-              arguments: [doc.uri, over?.blockKey],
+              arguments: [doc.uri, doc.offsetAt(d.range.start), doc.offsetAt(d.range.end)],
             };
             actions.push(a);
             continue;
@@ -1491,9 +1486,11 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
     }),
     vscode.commands.registerCommand(
       CHECK_OVERSIZE_COMMAND,
-      (uri?: vscode.Uri, blockKey?: string) => {
+      (uri?: vscode.Uri, start?: number, end?: number) => {
         const d = docByUri(uri);
-        if (d && !d.isClosed) controller.setCheckOversizeAnyway(track(d), blockKey);
+        if (!d || d.isClosed) return;
+        const range = start === undefined || end === undefined ? undefined : { start, end };
+        controller.setCheckOversizeAnyway(track(d), range);
       },
     ),
     { dispose: () => registration?.dispose() },
@@ -1512,6 +1509,7 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
       if (e.contentChanges.length > 0) {
         const key = e.document.uri.toString();
         const current = deps.shown.editors.active();
+        controller.edited(key, e.contentChanges);
         // A Rich editor's change can be wider than what was typed: its caret, reported next, says where.
         if (current?.live && current.document.uri.toString() === key)
           holdback.onRichEdit(key, e.contentChanges);

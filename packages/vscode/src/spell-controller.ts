@@ -130,7 +130,6 @@ export interface BlockUnrouted {
 
 /** An oversize-block info diagnostic surfaced when `readBlock` skips an oversize block (`checkAnyway: false`). */
 export interface OversizeDiagnostic {
-  readonly blockKey: string;
   readonly code: string;
   readonly message: string;
   readonly start: number;
@@ -140,7 +139,7 @@ export interface OversizeDiagnostic {
 export type BlockWordsResult =
   | {
       readonly skipped: Oversize;
-      readonly diagnostic: Omit<OversizeDiagnostic, "blockKey">;
+      readonly diagnostic: OversizeDiagnostic;
     }
   | {
       readonly words: readonly RoutedWord[];
@@ -257,7 +256,7 @@ interface BlockResult {
   readonly acceptedByLang: readonly AcceptedCount[];
   readonly rawFindings: readonly SpellFinding[];
   readonly unrouted: BlockUnrouted;
-  readonly oversize?: Omit<OversizeDiagnostic, "blockKey">;
+  readonly oversize?: OversizeDiagnostic;
   readonly finished: boolean;
   readonly decided: boolean;
   readonly stampable: boolean;
@@ -315,11 +314,7 @@ export function orderedLanguages(
 const dedupeKey = (project: string, languages: readonly string[], word: string): string =>
   `${project}\0${languages.join("\u0001")}\0${word}`;
 
-const shiftOversize = (
-  d: Omit<OversizeDiagnostic, "blockKey">,
-  block: Block,
-): OversizeDiagnostic => ({
-  blockKey: block.key,
+const shiftOversize = (d: OversizeDiagnostic, block: Block): OversizeDiagnostic => ({
   code: d.code,
   message: d.message,
   start: d.start + block.start,
@@ -347,7 +342,8 @@ export class SpellController<D extends SpellDoc> {
   readonly #visibleOnlyDocs = new Set<string>();
   readonly #largeFileNoticed = new Set<string>();
   readonly #checkWholeAnyway = new Set<string>();
-  readonly #checkOversizeAnyway = new Map<string, Set<string>>();
+  /** Per open document, the places (offsets, moved by edits) the person chose to have checked although too long. */
+  readonly #checkOversizeAnyway = new Map<string, { start: number; end: number }[]>();
   /** Per project: true when its loaded PanGloss lacks `check`. Decided only by an engine's answer. */
   readonly #lacksCheck = new Map<string, boolean>();
   /** Latest known `SpellEngine` per project, plus `onStateChange` unsubscribers. */
@@ -573,22 +569,36 @@ export class SpellController<D extends SpellDoc> {
     this.schedule(doc, 0);
   }
 
-  /** Opts `doc` (or one `blockKey` in it) into reading oversize blocks with `checkAnyway: true`, and runs immediately. */
-  setCheckOversizeAnyway(doc: D, blockKey?: string): void {
-    const set = this.#checkOversizeAnyway.get(doc.key) ?? new Set<string>();
-    set.add(blockKey ?? "*");
-    this.#checkOversizeAnyway.set(doc.key, set);
-    const memo = this.#memos.get(doc.key);
-    if (memo) {
-      if (blockKey) memo.blocks.delete(blockKey);
-      else memo.blocks.clear();
-    }
+  /** Opts `doc` (or the part of it at `range`) into reading oversize blocks with `checkAnyway: true`, and runs immediately. */
+  setCheckOversizeAnyway(doc: D, range = { start: 0, end: Number.POSITIVE_INFINITY }): void {
+    const chosen = this.#checkOversizeAnyway.get(doc.key) ?? [];
+    this.#checkOversizeAnyway.set(doc.key, [...chosen, range]);
     this.schedule(doc, 0);
   }
 
-  #isOversizeOptedIn(docKey: string, blockKey: string): boolean {
-    const set = this.#checkOversizeAnyway.get(docKey);
-    return set !== undefined && (set.has("*") || set.has(blockKey));
+  /** Moves the chosen places with an edit. Text typed inside one, or replacing part of it, belongs to it. */
+  edited(
+    key: string,
+    changes: readonly { rangeOffset: number; rangeLength: number; text: string }[],
+  ): void {
+    let chosen = this.#checkOversizeAnyway.get(key);
+    if (!chosen) return;
+    // From the end of the text backwards, so each change's offsets still hold.
+    for (const c of [...changes].sort((a, b) => b.rangeOffset - a.rangeOffset)) {
+      const to = c.rangeOffset + c.rangeLength;
+      const delta = c.text.length - c.rangeLength;
+      chosen = chosen.map(({ start, end }) => ({
+        start: start >= to ? start + delta : Math.min(start, c.rangeOffset),
+        end: end <= c.rangeOffset ? end : end >= to ? end + delta : c.rangeOffset + c.text.length,
+      }));
+    }
+    this.#checkOversizeAnyway.set(key, chosen);
+  }
+
+  #isOversizeOptedIn(docKey: string, block: Block): boolean {
+    if (block.oversize === undefined) return false;
+    const chosen = this.#checkOversizeAnyway.get(docKey) ?? [];
+    return chosen.some((r) => block.start < r.end && block.end > r.start);
   }
 
   /**
@@ -704,13 +714,9 @@ export class SpellController<D extends SpellDoc> {
     return memo;
   }
 
-  #validMemoEntry(docKey: string, block: Block, memo: DocMemo): BlockResult | undefined {
+  #validMemoEntry(block: Block, memo: DocMemo): BlockResult | undefined {
     const entry = memo.blocks.get(block.key);
     if (!entry) return undefined;
-    if (block.oversize !== undefined && this.#isOversizeOptedIn(docKey, block.key)) {
-      memo.blocks.delete(block.key);
-      return undefined;
-    }
     for (const [project, stamp] of Object.entries(entry.stamps)) {
       if (this.#currentStamp(project) !== stamp) {
         memo.blocks.delete(block.key);
@@ -869,7 +875,7 @@ export class SpellController<D extends SpellDoc> {
     let blocksDone = 0;
     for (const item of queue) {
       const block = outline.blocks[item.idx] as Block;
-      const hit = this.#validMemoEntry(doc.key, block, memo);
+      const hit = this.#validMemoEntry(block, memo);
       if (hit) {
         snapshot.blocks[item.idx] = hit;
         wordsDone += hit.wordCount;
@@ -1259,7 +1265,9 @@ export class SpellController<D extends SpellDoc> {
 
       // Reuse already-resolved identical Block.key within this run.
       const runHit = runBlocks.get(block.key);
-      if (runHit) {
+      const anyway = this.#isOversizeOptedIn(doc.key, block);
+      // A part that was not chosen may have the same text as one that was.
+      if (runHit && !(runHit.oversize && anyway)) {
         snapshot.blocks[item.idx] = runHit;
         dirty = true;
         wordsDone += runHit.wordCount;
@@ -1287,11 +1295,7 @@ export class SpellController<D extends SpellDoc> {
         continue;
       }
 
-      const readRes = await prepared.readBlockWords(
-        item.idx,
-        this.#isOversizeOptedIn(doc.key, block.key),
-        signal,
-      );
+      const readRes = await prepared.readBlockWords(item.idx, anyway, signal);
       if (signal.aborted || doc.version !== version || !this.#runners.has(doc.key)) return;
       if (!readRes) return;
       if (!readRes.ok) {

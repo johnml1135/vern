@@ -1817,7 +1817,6 @@ describe("SpellController block render memo, inputsStamp, dedupe, and degradatio
     expect(t.calls.check).toBe(0);
     expect(t.published.at(-1)?.[2]).toEqual([
       {
-        blockKey: "k0",
         code: "blocks.line-too-long",
         message: "This line is over 100,000 characters, so it was not checked.",
         start: 0,
@@ -1825,12 +1824,24 @@ describe("SpellController block render memo, inputsStamp, dedupe, and degradatio
       },
     ]);
 
-    t.c.setCheckOversizeAnyway(doc, "k0");
+    t.c.setCheckOversizeAnyway(doc, { start: 0, end: 100_050 });
     await vi.advanceTimersByTimeAsync(10);
     expect(t.readCalls.at(-1)).toEqual({ idx: 0, key: "k0", checkAnyway: true });
     expect(t.calls.check).toBe(1);
     expect(t.c.findings(doc.key).map((f) => f.word)).toEqual(["bad"]);
     expect(t.published.at(-1)?.[2]).toEqual([]);
+  });
+
+  it("checks the chosen one of two too-long parts with the same text, and not the other (vern#629)", async () => {
+    const twin = { key: "same", words: [word("bad", 0)], oversize: "line" as const };
+    const specs: BlockSpec[] = [
+      { ...twin, start: 0, end: 100_050 },
+      { ...twin, start: 100_050, end: 200_100 },
+    ];
+    const t = makeMultiSetup({ specs: () => specs });
+    t.c.setCheckOversizeAnyway(doc, { start: 100_050, end: 200_100 });
+    await vi.advanceTimersByTimeAsync(10);
+    expect(t.published.at(-1)?.[2]?.map((d) => d.start)).toEqual([0]);
   });
 
   it("orders caret + visible blocks first in interactive lane and remaining blocks in background lane", async () => {
@@ -1901,7 +1912,7 @@ describe("SpellController block render memo, inputsStamp, dedupe, and degradatio
     });
     over.c.schedule(doc, 0);
     await vi.advanceTimersByTimeAsync(10);
-    expect(over.published.at(-1)?.[2]?.map((d) => d.blockKey)).toEqual(["k1"]);
+    expect(over.published.at(-1)?.[2]?.map((d) => d.start)).toEqual([20]);
   });
 
   it("aborts and auto-reschedules on cross-batch stamp drift even when subsequent batch has zero queries", async () => {

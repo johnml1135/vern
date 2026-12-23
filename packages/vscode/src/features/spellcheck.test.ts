@@ -1728,6 +1728,71 @@ describe("features/spellcheck severity, ignore, hold-back, degradation, and fix-
       expect(after.map((x) => x.code)).toEqual(["notRecognized", "notRecognized"]);
     });
 
+    it("keeps Check anyway while the part is edited, until the document closes (vern#629)", async () => {
+      const t = await setup();
+      const long = `bad ${"a".repeat(100_010)} mid ${"b".repeat(100_010)}`;
+      const d = mkDoc("long.txt", 1, long);
+      h.state.docs = [d];
+      t.openDocs?.open(d as never);
+      const marks = () =>
+        h.state.diagnostics.get(d.uri.toString()) as { code: string; range: vscode.Range }[];
+      const codes = () => marks().map((x) => x.code);
+      const edit = async (at: number, length: number, text: string) => {
+        d.text = d.text.slice(0, at) + text + d.text.slice(at + length);
+        d.version++;
+        t.openDocs?.change(d as never, []);
+        fire("change", {
+          document: d,
+          contentChanges: [{ rangeOffset: at, rangeLength: length, text }],
+        });
+        await vi.advanceTimersByTimeAsync(600);
+      };
+      const tooLong = () => codes().filter((c) => c.startsWith("blocks."));
+      const bad = () =>
+        marks().filter((x) => x.range.end.character - x.range.start.character === 3).length;
+
+      await shown(d);
+      const diags = marks();
+      const acts = (await h.state.provider?.provideCodeActions(
+        d,
+        undefined,
+        { diagnostics: diags, only: undefined },
+        { onCancellationRequested: () => {} },
+      )) as { command: { arguments: unknown[] } }[];
+      (h.state.commands.get(CHECK_OVERSIZE_COMMAND) as (...a: unknown[]) => void)(
+        ...(acts[0]?.command.arguments ?? []),
+      );
+      await vi.advanceTimersByTimeAsync(600);
+      expect(tooLong()).toEqual([]);
+      expect(bad()).toBe(2);
+
+      await edit(10, 0, "a"); // type inside
+      expect(tooLong()).toEqual([]);
+      expect(bad()).toBe(2);
+      await edit(10, 1, ""); // undo
+      expect(tooLong()).toEqual([]);
+      await edit(0, 0, "new line\n"); // above
+      expect(tooLong()).toEqual([]);
+      await edit(d.text.indexOf(" mid "), 1, "\n"); // split in two
+      expect(tooLong()).toEqual([]);
+      expect(codes().length).toBeGreaterThan(3);
+
+      // Another document with the same text was not chosen.
+      const other = mkDoc("other.txt", 1, long);
+      h.state.docs = [d, other];
+      t.openDocs?.open(other as never);
+      expect((await shown(other)).map((x) => (x as { code: string }).code)).toEqual([
+        "blocks.line-too-long",
+      ]);
+
+      t.openDocs?.close(d as never);
+      fire("close", d);
+      d.text = long;
+      t.openDocs?.open(d as never);
+      await shown(d);
+      expect(codes()).toEqual(["blocks.line-too-long"]);
+    });
+
     it("degrades > 20 MB file to visible blocks only and checks whole file after Check whole anyway", async () => {
       const t = await setup();
       const pad = "ok ".repeat(100);

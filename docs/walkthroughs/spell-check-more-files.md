@@ -51,7 +51,9 @@ A sentence with a footnote.[^1]
 
 - A span whose attributes are written wrong, such as `{lang=q q}`, is ordinary text and gets no language.
 - `.v` and `.a` give a language only in a file whose front matter says `fwmd: 1` and names `vernacular` or `analysis`.
-- A paragraph, a quote, a footnote, or a list with a `{...}` line in it is one part. Over 128 KB it shows "This part is too long to check". Put a blank line between two stretches of a paragraph (in a quote, end the quote), or choose to check it anyway. The choice is forgotten when you next edit that part ([#629](https://github.com/johnml1135/vern/issues/629)). A list or table over 512 KB, or over 128 KB with more than 20,000 lines, is also one part; put a heading, with a blank line before it, in the middle of it.
+- A paragraph, a quote, a footnote, or a list with a `{...}` line in it is one part. Over 128 KB it shows "This part is too long to check". Put a blank line between two stretches of a paragraph (in a quote, end the quote), or choose **Check anyway** from the Quick Fix menu on the notice. A list or table over 512 KB, or over 128 KB with more than 20,000 lines, is also one part; put a heading, with a blank line before it, in the middle of it.
+
+**Check anyway** lasts while you edit that part, also if you split it in two. The notice stays away and the words that are not of your language are underlined, which is how you see the part is being checked. The choice is for that place in that file only, and it is not saved. There is no command to take it back: it ends when VS Code closes the document, which can be some minutes after you close its tab, or when you reload the window. In a very large part (a line over 100,000 characters, or a list over 512 KB) every keystroke checks all of it again, and hovers, suggestions and other extensions can wait a second or so.
 
 In the dark theme:
 
@@ -91,7 +93,7 @@ A long list, a table, or indented or `{.note}` paragraphs are read in pieces too
 
 ### Writer
 
-Mwajuma-style: a draft in Markdown, 500 to 5,000 words. Her `.md` file is checked like her text files, and her headings, links and code are left alone; footnotes are checked where she wrote them. A draft that is one long list or indented text is checked as she types, a piece at a time. Works. A draft of more than 128 KB that is one unbroken run of lines or one quote is not checked until she says "check anyway", and she has to say it again after the next edit ([#629](https://github.com/johnml1135/vern/issues/629)).
+Mwajuma-style: a draft in Markdown, 500 to 5,000 words. Her `.md` file is checked like her text files, and her headings, links and code are left alone; footnotes are checked where she wrote them. A draft that is one long list or indented text is checked as she types, a piece at a time. Works. A draft of more than 128 KB that is one unbroken run of lines or one quote is not checked until she says "Check anyway", once; she can go on writing in it with the underlines kept. Gap: she cannot take the choice back without closing the file for good or reloading the window.
 
 ### Translator
 
@@ -99,7 +101,7 @@ A book as USFM, 27 to 66 files: each file is checked as she opens it; the Words 
 
 ### Linguist
 
-Markdown notes: checked in the language the file declares, or the project's default for unmarked text; in `.fw.md` a nested span, a footnote and a language block in a quote each get their own language. XML, JSON and code are not checked unless she adds them to the setting. Works. A word list written as one table or list is checked as she types, a piece at a time, up to 512 KB (128 KB if it has more than 20,000 lines); over that it is not checked without "check anyway" ([#629](https://github.com/johnml1135/vern/issues/629)).
+Markdown notes: checked in the language the file declares, or the project's default for unmarked text; in `.fw.md` a nested span, a footnote and a language block in a quote each get their own language. XML, JSON and code are not checked unless she adds them to the setting. Works. A word list written as one table or list is checked as she types, a piece at a time, up to 512 KB (128 KB if it has more than 20,000 lines); over that it is not checked without "Check anyway". With it on, a list of 512 KB or more is checked whole at each keystroke, which is slow ([#616](https://github.com/johnml1135/vern/issues/616)).
 
 ### Academic
 
