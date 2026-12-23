@@ -2504,6 +2504,23 @@ suite("vern integration on the tam sample", () => {
     await vscode.commands.executeCommand("workbench.view.extension.vern");
   });
 
+  const policyClears = () =>
+    api.outputTrace().filter((l) => l.includes("no longer has a workspace text policy"));
+  /**
+   * Call before the policy file is written, and wait for `reported` before deleting it: VS Code's watcher reports
+   * nothing at all for a file made and deleted within one of its windows, so vern would never hear of it (#669).
+   */
+  const watchPolicy = () => {
+    const watcher = vscode.workspace.createFileSystemWatcher("**/.pangloss/text-policy.ta.toml");
+    let seen = false;
+    const see = () => {
+      seen = true;
+    };
+    watcher.onDidCreate(see);
+    watcher.onDidChange(see);
+    return { reported: () => seen, dispose: () => watcher.dispose() };
+  };
+
   test("Vern: Text Policy turns a switch on in .pangloss/text-policy.ta.toml, PanGloss takes it at once, and deleting the file takes it back (#523)", async () => {
     const policyFile = join(m.workspace, ".pangloss", "text-policy.ta.toml");
     rmSync(policyFile, { force: true });
@@ -2515,6 +2532,7 @@ suite("vern integration on the tam sample", () => {
       api.outputTrace().filter((l) => l.includes("now holds the workspace text policy")).length;
     const before = sent();
 
+    const watched = watchPolicy();
     // The command resolves when the picker closes, so it is not awaited here.
     const closed = vscode.commands.executeCommand("vern.textPolicy.edit");
     await sleep(1500);
@@ -2537,9 +2555,13 @@ suite("vern integration on the tam sample", () => {
     await closed;
 
     // Deleting the file outside the picker is seen by the watcher and takes the policy back.
+    await until(watched.reported, "the watcher to report the policy file", 30_000);
+    watched.dispose();
+    // By line, not by count: the trace keeps its last 200 lines, so an older one can drop out as the new one lands.
+    const clearsBefore = policyClears();
     rmSync(policyFile, { force: true });
     await until(
-      () => api.outputTrace().some((l) => l.includes("no longer has a workspace text policy")),
+      () => policyClears().some((l) => !clearsBefore.includes(l)),
       "the watcher to clear the policy",
       30_000,
     );
@@ -2556,6 +2578,7 @@ suite("vern integration on the tam sample", () => {
       api.outputTrace().filter((l) => l.includes("now holds the workspace text policy")).length;
     const before = sent();
 
+    const watched = watchPolicy();
     // The same write the picker's prompt makes; the command resolves when the picker closes, so it is not awaited here.
     const closed = vscode.commands.executeCommand("vern.textPolicy.edit", {
       add: [
@@ -2574,11 +2597,15 @@ suite("vern integration on the tam sample", () => {
     await until(() => sent() > before, "the running serve to take the policy", 30_000);
     await vscode.commands.executeCommand("workbench.action.closeQuickOpen");
     await closed;
-    const cleared = () =>
-      api.outputTrace().filter((l) => l.includes("no longer has a workspace text policy")).length;
-    const clearedBefore = cleared();
+    await until(watched.reported, "the watcher to report the policy file", 30_000);
+    watched.dispose();
+    const clearsBefore = policyClears();
     rmSync(policyFile, { force: true });
-    await until(() => cleared() > clearedBefore, "the watcher to clear the policy", 30_000);
+    await until(
+      () => policyClears().some((l) => !clearsBefore.includes(l)),
+      "the watcher to clear the policy",
+      30_000,
+    );
     await vscode.commands.executeCommand("workbench.action.closeAllEditors");
   });
 
