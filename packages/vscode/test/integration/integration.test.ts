@@ -33,6 +33,7 @@ import { ensureTamSample } from "../fixtures/tam-sample.ts";
 import { takeScreenshot } from "../suite/screenshot.ts";
 import { tracedHit } from "../suite/search-traced.ts";
 import { quietWindow, setSetting } from "../suite/settings.ts";
+import { Workbench } from "./cdp.ts";
 
 // The integration suite (#218, "definition of done" item 1): the real pinned PanGloss and the public tam sample
 // grammar on a generated real-sized workspace (thousands of files, tens of thousands of words, a 56,000-line word
@@ -1802,7 +1803,13 @@ suite("vern integration on the tam sample", () => {
       );
       // A toast shows one line until it has the focus, and the picture is of the whole message.
       await vscode.commands.executeCommand("notifications.focusToasts");
-      await vscode.commands.executeCommand("notification.expand");
+      const port = process.env.VERN_INTEGRATION_CDP_PORT;
+      if (port !== undefined) {
+        const window = await Workbench.connect(Number(port));
+        await window.click(".notification-toast .codicon-notifications-expand", "");
+        await window.leave();
+        window.close();
+      }
       await takeScreenshot("add-project-message", {
         theme: "both",
         keepNotifications: true,
