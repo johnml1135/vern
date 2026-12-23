@@ -1,9 +1,9 @@
 import * as assert from "node:assert";
-import { execFile, spawnSync } from "node:child_process";
-import { mkdirSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { readFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
-import { promisify } from "node:util";
 import * as vscode from "vscode";
+import { encodePng, readXwd } from "./framebuffer";
 
 // dist/test/x.cjs and dist/test-integration/x.cjs -> repo root
 const repoRoot = resolve(__dirname, "../../../..");
@@ -39,23 +39,17 @@ const STILL_MS = 250;
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-/** The screen's pixels. Not spawnSync: the extension being drawn runs in this process. */
-const frame = async () =>
-  (
-    await promisify(execFile)("import", ["-window", "root", "-depth", "8", "rgb:-"], {
-      encoding: "buffer",
-      maxBuffer: 32 * 1024 * 1024,
-    })
-  ).stdout;
+/** The screen as the virtual display holds it (`Xvfb -fbdir $VERN_XVFB_FBDIR`). */
+const frame = (dir: string) => readFile(join(dir, "Xvfb_screen0"));
 
 /** Waits until the window stops drawing: at least `floor` ms, at most `cap` ms (a spinner or a caret never stops). */
-async function still(floor: number, cap: number): Promise<void> {
+async function still(fbdir: string, floor: number, cap: number): Promise<void> {
   const end = Date.now() + cap;
   await sleep(Math.min(floor, cap));
-  let last = await frame();
+  let last = await frame(fbdir);
   while (Date.now() + STILL_MS < end) {
     await sleep(STILL_MS);
-    const next = await frame();
+    const next = await frame(fbdir);
     if (next.equals(last)) return;
     last = next;
   }
@@ -64,9 +58,9 @@ async function still(floor: number, cap: number): Promise<void> {
 
 /**
  * Takes a picture of the VS Code window the test host runs in and returns the files written. It is the one helper
- * for walkthrough and README pictures (docs/walkthroughs/README.md). It shoots the whole X screen with ImageMagick
- * `import`, so it only works under a virtual display: it refuses `DISPLAY=:0`/`:1` and a set `WAYLAND_DISPLAY` (on WSL that is the owner's desktop).
- * Without ImageMagick it returns [] and says so, unless `VERN_REQUIRE_SCREENSHOTS` is set (CI sets it).
+ * for walkthrough and README pictures (docs/walkthroughs/README.md). It reads the whole screen from Xvfb's
+ * framebuffer file, so it only works under a virtual display: it refuses `DISPLAY=:0`/`:1` and a set `WAYLAND_DISPLAY` (on WSL that is the owner's desktop).
+ * Without `VERN_XVFB_FBDIR` it returns [] and says so, unless `VERN_REQUIRE_SCREENSHOTS` is set (CI sets it).
  */
 export async function takeScreenshot(
   name: string,
@@ -79,10 +73,10 @@ export async function takeScreenshot(
     display !== "" && !/^:[01](\.\d+)?$/.test(display) && !process.env.WAYLAND_DISPLAY,
     `no screenshots on DISPLAY=${display}${process.env.WAYLAND_DISPLAY ? " with WAYLAND_DISPLAY set" : ""}: use xvfb`,
   );
-  const probe = spawnSync("import", ["-version"], { stdio: "ignore" });
-  if (probe.error) {
-    if (process.env.VERN_REQUIRE_SCREENSHOTS) throw new Error("ImageMagick `import` is missing");
-    console.log(`takeScreenshot(${name}): ImageMagick \`import\` is not installed, no picture`);
+  const fbdir = process.env.VERN_XVFB_FBDIR;
+  if (!fbdir) {
+    if (process.env.VERN_REQUIRE_SCREENSHOTS) throw new Error("VERN_XVFB_FBDIR is not set");
+    console.log(`takeScreenshot(${name}): VERN_XVFB_FBDIR is not set, no picture`);
     return [];
   }
   const dir = options.dir ?? process.env.VERN_SCREENS_DIR ?? join(repoRoot, "test-results/screens");
@@ -91,14 +85,13 @@ export async function takeScreenshot(
   const settle = options.settleMs ?? 1500;
   const shoot = async (file: string, floor: number, cap: number) => {
     // Settle first, then clear: a toast that appeared while the view drew ("preparing PanGloss") must not be in the picture.
-    await still(floor, cap);
+    await still(fbdir, floor, cap);
     if (!options.keepNotifications) {
       await vscode.commands.executeCommand("notifications.clearAll");
       await vscode.commands.executeCommand("notifications.hideToasts");
     }
     await sleep(400);
-    const r = spawnSync("import", ["-window", "root", file]);
-    if (r.status !== 0) throw new Error(`import failed for ${file}: ${r.stderr?.toString()}`);
+    writeFileSync(file, encodePng(readXwd(await frame(fbdir))));
     return file;
   };
   const theme = options.theme;

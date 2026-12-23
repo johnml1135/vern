@@ -34,7 +34,9 @@ jobs:
       - name: The pinned Tamil fonts for the pictures (sha256 checked), the distro Tamil fonts rejected
         run: scripts/install-picture-fonts.sh
       - name: render the pictures
-        run: xvfb-run -a -s "-screen 0 1440x900x24" npm run screenshots
+        env:
+          VERN_XVFB_FBDIR: /dev/shm
+        run: xvfb-run -a -s "-screen 0 1440x900x24 -nocursor -fbdir /dev/shm" npm run screenshots
       - uses: actions/upload-artifact@v7
         with:
           name: readme-images

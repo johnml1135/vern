@@ -25,7 +25,7 @@ import { join } from "node:path";
 
 export const RUN_PREFIX = "vern-test-run-";
 const RAM_DIR = "/dev/shm";
-/** Room a run needs before it goes to RAM: well over what a full run keeps there, and more than a container's 64 MB. */
+/** Free room needed before a run goes to RAM: ample for the temporary folders, and far over a container's 64 MB default. */
 const MIN_FREE_BYTES = 2 ** 30;
 const DAY_MS = 24 * 60 * 60 * 1000;
 // A nested runner (integration.mjs starting vscode-test) reuses its parent's folder and leaves the removal to it.

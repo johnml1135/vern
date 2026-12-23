@@ -179,15 +179,15 @@ jobs:
           path: ~/.cache/vern-fwmd
           key: vern-fwmd-${{ steps.fwmd.outputs.commit }}-${{ runner.os }}-node${{ steps.node.outputs.node-version }}
       - run: node scripts/fetch-pangloss.mjs linux-x64
-      - name: ImageMagick and a complete Tamil font set from fonts-noto-core (Noto Sans Tamil and Supplement), not boxes
-        run: sudo apt-get update && sudo apt-get install -y imagemagick fonts-noto-core
       - name: The pinned Tamil fonts for the pictures (sha256 checked), the distro Tamil fonts rejected
         run: scripts/install-picture-fonts.sh
       - name: integration suite
         env:
           VERN_REQUIRE_SCREENSHOTS: "1"
           VERN_INTEGRATION_PART: ${{ matrix.part }}
-        run: xvfb-run -a -s "-screen 0 1440x900x24" npm run test:integration
+          # The screen is a file there, which takeScreenshot reads: no ImageMagick, so no apt step (#622).
+          VERN_XVFB_FBDIR: /dev/shm
+        run: xvfb-run -a -s "-screen 0 1440x900x24 -nocursor -fbdir /dev/shm" npm run test:integration
       - name: timings
         if: always()
         run: |
