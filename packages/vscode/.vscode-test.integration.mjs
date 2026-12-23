@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { defineConfig } from "@vscode/test-cli";
+import { ensureVSCode } from "../../scripts/vscode-cache.mjs";
 
 // The integration suite (#218): a real-sized workspace the fixture script made, not test/workspace.
 // Run it with `npm run test:integration` from the repo root (scripts/integration.mjs prepares the workspace and the env).
@@ -19,7 +20,8 @@ if (!workspace) {
 const fwmd = process.env.VERN_INTEGRATION_FWMD;
 
 const suite = {
-  version: "stable",
+  // One copy per version for the whole machine (#657).
+  useInstallation: { fromPath: await ensureVSCode("stable") },
   workspaceFolder: workspace,
   // An empty user scope: the real ~/.pangloss must not change a result.
   env: {

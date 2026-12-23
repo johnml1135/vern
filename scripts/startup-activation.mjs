@@ -16,11 +16,9 @@ import { spawn, spawnSync } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import {
-  downloadAndUnzipVSCode,
-  resolveCliArgsFromVSCodeExecutablePath,
-} from "@vscode/test-electron";
+import { resolveCliArgsFromVSCodeExecutablePath } from "@vscode/test-electron";
 import { ensureTamSample } from "../packages/vscode/test/fixtures/tam-sample.ts";
+import { ensureVSCode } from "./vscode-cache.mjs";
 
 if (!process.env.DISPLAY) {
   console.error("DISPLAY is not set: run this under xvfb-run (never on a real desktop).");
@@ -56,7 +54,7 @@ writeFileSync(
 const userRoot = mkdtempSync(join(work, "userroot-"));
 const reps = Number(process.env.VERN_STARTUP_REPS ?? 3);
 
-const executable = await downloadAndUnzipVSCode(process.env.VSCODE_VERSION ?? "stable");
+const executable = await ensureVSCode(process.env.VSCODE_VERSION ?? "stable");
 const [cli, ...cliArgs] = resolveCliArgsFromVSCodeExecutablePath(executable);
 const withVern = mkdtempSync(join(work, "exts-vern-"));
 const without = mkdtempSync(join(work, "exts-none-"));

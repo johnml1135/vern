@@ -1,6 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
 import { PARTS } from "./integration-parts.mjs";
 
+// Loading the config must not download VS Code here.
+vi.mock("./vscode-cache.mjs", () => ({ ensureVSCode: async () => "code" }));
+
 const load = async () => {
   vi.resetModules();
   const { default: config } = await import("../packages/vscode/.vscode-test.integration.mjs");

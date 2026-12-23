@@ -2,10 +2,12 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { defineConfig } from "@vscode/test-cli";
+import { ensureVSCode } from "../../scripts/vscode-cache.mjs";
 
 export default defineConfig({
   files: "dist/test/*.test.cjs",
-  version: "stable",
+  // One copy per version for the whole machine (#657).
+  useInstallation: { fromPath: await ensureVSCode("stable") },
   workspaceFolder: "./test/workspace",
   // An empty user scope: the real ~/.pangloss must not change a result.
   env: {
