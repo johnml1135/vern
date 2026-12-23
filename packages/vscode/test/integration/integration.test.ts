@@ -86,6 +86,17 @@ const BUDGET_S = {
   words: 150,
 };
 
+/**
+ * The two 56,000-line lists hold six of every seven words of the workspace. Searches, the Words view and the Root
+ * finder leave them out (vern#621): only the root search reads them, as the one pass over the whole folder. An open
+ * document is read all the same, so their own spell check tests see them.
+ */
+const LISTS = "wordlist";
+const excluded = (globs: Record<string, boolean> | undefined) =>
+  vscode.workspace
+    .getConfiguration("search")
+    .update("exclude", globs, vscode.ConfigurationTarget.Global);
+
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 async function until(cond: () => boolean, what: string, ms: number): Promise<void> {
   const deadline = Date.now() + ms;
@@ -141,6 +152,7 @@ suite("vern integration on the tam sample", () => {
     api = await ext.activate();
     await quietWindow();
     await setSetting("pangloss.path", bin);
+    await excluded({ [LISTS]: true });
     await timed("open", "pick the tam sample project", async () => {
       await vscode.commands.executeCommand("vern.pickProject", { path: m.project });
       assert.ok(api.getIndex(), "the sample project index is open");
@@ -149,6 +161,7 @@ suite("vern integration on the tam sample", () => {
 
   suiteTeardown(async () => {
     await vscode.commands.executeCommand("workbench.action.closeAllEditors");
+    await excluded(undefined);
     if (Object.keys(timings).length > 0)
       console.log(`[integration] timings ${JSON.stringify(timings)}`);
   });
@@ -318,11 +331,16 @@ suite("vern integration on the tam sample", () => {
   });
 
   test("morpheme Search for the root செல் finds its forms in the corpus, at the right places, and says what it covered", async () => {
+    // The Words view reads the folder when the side bar first opens, and keeps what it read: it reads now, without the
+    // lists, so only this search reads them.
+    await vscode.commands.executeCommand("vern.words.focus");
+    await until(() => api.wordsView().status === "done", "the Words view", 300_000);
+    await excluded(undefined);
     const state = await timed("search", "root செல் over 3,000 files", async () =>
       vscode.commands.executeCommand<ReturnType<VernApi["searchState"]>>("vern.searchMorphemes", {
         query: `entry:${m.entries.root}`,
       }),
-    );
+    ).finally(() => excluded({ [LISTS]: true }));
     assert.strictEqual(state?.status, "done", JSON.stringify(state?.error));
     const o = state.outcome;
     assert.ok(o, "an outcome");
@@ -579,7 +597,7 @@ suite("vern integration on the tam sample", () => {
     for (const rel of m.notTextFiles) {
       const doc = await vscode.workspace.openTextDocument(file(rel));
       await vscode.window.showTextDocument(doc);
-      await sleep(3000);
+      await sleep(1500);
       assert.deepStrictEqual(api.spellFindings(doc.uri), [], `${rel}: no findings`);
       assert.match(
         api.spellStatusText(),
@@ -593,224 +611,6 @@ suite("vern integration on the tam sample", () => {
       );
       await vscode.commands.executeCommand("workbench.action.closeAllEditors");
     }
-  });
-
-  test("a 56,000-line Markdown file is spell checked in full and the extension host stays free while it is read (#253)", async () => {
-    const doc = await vscode.workspace.openTextDocument(file(m.wordListMd.file));
-    assert.strictEqual(
-      doc.lineCount > 56_000,
-      true,
-      "56,000 lines and the blank lines between paragraphs",
-    );
-    // This test runs in the extension host: a timer that fires late is a host that was busy.
-    let worst = 0;
-    let last = Date.now();
-    const timer = setInterval(() => {
-      const now = Date.now();
-      worst = Math.max(worst, now - last - 20);
-      last = now;
-    }, 20);
-    try {
-      await vscode.window.showTextDocument(doc);
-      const lastLine = doc.lineAt(doc.lineCount - 2);
-      const lastStart = doc.offsetAt(lastLine.range.start);
-      await timed("spell", "56,000 lines of Markdown", async () => {
-        await until(
-          () =>
-            api.spellFindings(doc.uri).some((f) => f.start >= lastStart) &&
-            api.spellStatusText().startsWith("$(check) Spell: "),
-          "the last paragraph found and the check over",
-          400_000,
-        );
-      });
-    } finally {
-      clearInterval(timer);
-    }
-    console.log(
-      `[integration] longest host block while reading the 56,000-line Markdown file: ${worst} ms`,
-    );
-    appendFileSync(
-      join(resultsDir, "integration-timings.txt"),
-      `${worst} ms\tlongest host block, Markdown 56k\n`,
-    );
-    const found = api.spellFindings(doc.uri);
-    assert.strictEqual(
-      found.at(-1)?.word,
-      m.wordList.misspelling,
-      "the sentinel on the last line is marked",
-    );
-    assert.ok(found.length > 5_000, `${found.length} findings`);
-    // The reader read the whole file in one piece before #253, holding the host for over a second at this size
-    // (1,218 ms on the CI runner with the parts switched off, 1,225 ms measured locally on 2.5 MB; the limit was 1,500 and passed that), so this limit proves the parts. CI measured 735 ms with them (other host work included).
-    assert.ok(
-      worst < HOST_BLOCK_LIMIT_MS,
-      `the host was blocked for ${worst} ms (limit ${HOST_BLOCK_LIMIT_MS})`,
-    );
-    await vscode.commands.executeCommand("workbench.action.closeAllEditors");
-  });
-
-  test("a 56,000-line word list is spell checked in full: every finding is counted, the squiggles follow the view and Next misspelling reaches the last line (#283)", async () => {
-    const doc = await vscode.workspace.openTextDocument(file(m.wordList.file));
-    const editor = await vscode.window.showTextDocument(doc);
-    const last = doc.lineAt(m.wordList.lines - 1);
-    const lastStart = doc.offsetAt(last.range.start);
-    const lastLine = m.wordList.lines - 1;
-    // Not before the last line is found and the status says the check is over: the document was never opened
-    // before this test, so this is the whole check, start to finish.
-    await timed("spell", "56,000 lines, about 9,000 distinct words", async () => {
-      await until(
-        () =>
-          api.spellFindings(doc.uri).some((f) => f.start >= lastStart) &&
-          api.spellStatusText().startsWith("$(check) Spell: "),
-        "the last line found and the check over for the whole list",
-        400_000,
-      );
-    });
-    const findings = api.spellFindings(doc.uri);
-    assert.strictEqual(last.text, m.wordList.misspelling, "the sentinel is the last line");
-    const atEnd = findings.filter((f) => f.start >= doc.offsetAt(last.range.start));
-    assert.strictEqual(atEnd.length, 1, "exactly the last line is marked");
-    assert.strictEqual(atEnd[0]?.word, m.wordList.misspelling);
-    assert.strictEqual(atEnd[0]?.status, "misspelled");
-    // The grammar knows many of the list's words: marking everything would be as useless as marking nothing.
-    assert.ok(findings.length > 0, "some words of the list are not in the grammar");
-    const third = doc.offsetAt(new vscode.Position(Math.floor(m.wordList.lines / 3), 0));
-    for (const [from, to] of [
-      [0, third],
-      [third, 2 * third],
-      [2 * third, lastStart],
-    ] as const) {
-      assert.ok(
-        findings.some((f) => f.start >= from && f.start < to),
-        `a word is marked between offsets ${from} and ${to}: no part of the document was skipped`,
-      );
-    }
-    assert.ok(
-      findings.length < m.wordList.lines * 0.9,
-      `${findings.length} of 56,000 lines marked`,
-    );
-    assert.ok(
-      findings.length > 5_000,
-      `${findings.length} findings: more than the 900 Vern gives VS Code`,
-    );
-
-    // The status says the true total, whatever VS Code is given.
-    assert.strictEqual(
-      api.spellStatusText(),
-      `$(check) Spell: ${findings.length.toLocaleString("en")} words not recognized`,
-    );
-    // About 1 line in `lines / findings` is unknown: the language item must say so and never read 100% (#230).
-    await until(
-      () => /of words known/.test(api.languageStatusText()),
-      "the language item to say how many words were known",
-      120_000,
-    );
-    const known = Number(/(\d+)% of words known/.exec(api.languageStatusText())?.[1]);
-    const expected = Math.floor((1 - findings.length / m.wordList.lines) * 100);
-    assert.ok(
-      Math.abs(known - expected) <= 2 && known < 100,
-      `the item says ${known}% known, the findings say about ${expected}%`,
-    );
-    assert.doesNotMatch(api.languageStatusText(), /100%/);
-    // VS Code is given a window of at most 900 findings (the extension host keeps only the first 1,000 per file, extHostDiagnostics.ts, and getDiagnostics is the untruncated host side, so the published count is what must stay under that), the one around what the
-    // editor shows: at the top there are marks for the top and none for line 56,000.
-    const marked = () => vscode.languages.getDiagnostics(doc.uri);
-    const onLine = (line: number) => marked().some((d) => d.range.start.line === line);
-    assert.ok(marked().length <= 900, `${marked().length} diagnostics, at most 900`);
-    assert.ok(marked().length > 800, `${marked().length} diagnostics: the window is full`);
-    assert.ok(
-      marked().some((d) => d.range.start.line < 100),
-      "the top of the list is marked while the editor shows the top",
-    );
-    assert.ok(
-      !onLine(lastLine),
-      "the last line is outside the window while the editor shows the top",
-    );
-    assert.strictEqual(api.spellMarked(doc.uri), marked().length);
-    assert.ok(
-      api.spellMarked(doc.uri) < 1000,
-      "fewer than the 1,000 per file the extension host keeps",
-    );
-
-    // Scroll to the end: the window follows and the last line gets its squiggle.
-    editor.revealRange(last.range, vscode.TextEditorRevealType.AtTop);
-    await until(() => onLine(lastLine), "a diagnostic on the last line after scrolling", 20_000);
-    assert.ok(marked().length <= 900, `${marked().length} diagnostics, at most 900`);
-    assert.ok(!marked().some((d) => d.range.start.line < 100), "the top left the window");
-    assert.strictEqual(api.spellFindings(doc.uri).length, findings.length, "no finding was lost");
-
-    // Cursor inside the last word, hover open: the squiggle and the message are in the picture, with the total in the status.
-    const inWord = last.range.start.translate(0, 2);
-    editor.selection = new vscode.Selection(inWord, inWord);
-    editor.revealRange(last.range, vscode.TextEditorRevealType.InCenter);
-    await sleep(3000);
-    await vscode.commands.executeCommand("editor.action.showHover");
-    await takeScreenshot("spell-56k-last-line", { theme: "both", settleMs: 3500 });
-
-    // Next misspelling steps past the window: from the top to the first finding, from the middle to the next one down,
-    // and from just above the end down to the last line.
-    const lineOf = (f: { start: number }) => doc.positionAt(f.start).line;
-    const at = (line: number) => {
-      const p = new vscode.Position(line, 0);
-      editor.selection = new vscode.Selection(p, p);
-    };
-    at(0);
-    const first = await vscode.commands.executeCommand<{ start: number } | undefined>(
-      "vern.spell.nextMisspelling",
-    );
-    assert.ok(first, "Next misspelling from the top finds a word");
-    // The cursor is at offset 0: a word starting there is the one under the cursor, so Next goes to the one after it.
-    const expectedFirst = findings.find((f) => f.start > 0);
-    assert.strictEqual(
-      first.start,
-      expectedFirst?.start,
-      "the first word not recognized after the cursor",
-    );
-    assert.strictEqual(editor.selection.start.line, lineOf(first));
-
-    const middle = Math.floor(m.wordList.lines / 2);
-    at(middle);
-    const mid = await vscode.commands.executeCommand<{ start: number } | undefined>(
-      "vern.spell.nextMisspelling",
-    );
-    assert.ok(
-      mid && lineOf(mid) >= middle,
-      `Next from line ${middle} is at line ${mid && lineOf(mid)}`,
-    );
-    assert.strictEqual(editor.selection.start.line, lineOf(mid), "the cursor went there");
-    await until(() => onLine(lineOf(mid)), "the window to move to the word Next went to", 20_000);
-    assert.ok(marked().length <= 900);
-
-    at(lastLine - 200);
-    let line = -1;
-    for (let i = 0; i < 300 && line < lastLine; i++) {
-      const f = await vscode.commands.executeCommand<{ start: number } | undefined>(
-        "vern.spell.nextMisspelling",
-      );
-      assert.ok(f, "Next misspelling found a word");
-      line = lineOf(f);
-    }
-    assert.strictEqual(line, lastLine, "stepping with Next reaches line 56,000");
-    assert.strictEqual(editor.selection.start.line, lastLine);
-
-    // Past the last word it starts again at the first; Previous from the top comes to the last line.
-    const wrapped = await vscode.commands.executeCommand<{ start: number } | undefined>(
-      "vern.spell.nextMisspelling",
-    );
-    assert.strictEqual(
-      wrapped?.start,
-      findings[0]?.start,
-      "Next after the last word wraps to the first",
-    );
-    const back = await vscode.commands.executeCommand<{ start: number } | undefined>(
-      "vern.spell.previousMisspelling",
-    );
-    assert.strictEqual(
-      back && lineOf(back),
-      lastLine,
-      "Previous from the first word wraps to the last line",
-    );
-    await vscode.commands.executeCommand("workbench.action.closeAllEditors");
   });
 
   test("spell check of a .fw.md file with lang= spans: only the Tamil spans are checked, unmarked text and other languages are left alone (#316)", async () => {
@@ -983,8 +783,8 @@ suite("vern integration on the tam sample", () => {
       const sources: SourceFile[] = [];
       const walk = async (rel: string) => {
         for (const e of readdirSync(join(m.workspace, rel), { withFileTypes: true })) {
-          if (e.name.startsWith(".")) continue;
           const r = rel === "" ? e.name : `${rel}/${e.name}`;
+          if (e.name.startsWith(".") || r === LISTS) continue;
           if (e.isDirectory()) await walk(r);
           else
             sources.push({
@@ -1013,6 +813,8 @@ suite("vern integration on the tam sample", () => {
 
     await vscode.commands.executeCommand("vern.words.focus");
     await timed("words", "the Words view reads and checks the folder", async () => {
+      // The view has read the folder before (the root search): Refresh makes this a read of every file again.
+      await vscode.commands.executeCommand("vern.words.refresh");
       await until(() => api.wordsView().status === "done", "the Words view", 300_000);
     });
     const unknownOf = () =>
@@ -1729,7 +1531,7 @@ suite("vern integration on the tam sample", () => {
     writeFileSync(join(dir, "h.md"), "wvindia\n");
     await until(() => api.wordsScans().staleHidden, "the hidden view to be marked stale", 30_000);
     const hidden = api.wordsScans();
-    await sleep(3000);
+    await sleep(1500);
     assert.strictEqual(rowOf("wvindia"), undefined, "a hidden view is not read");
     assert.deepStrictEqual(
       [api.wordsScans().full, api.wordsScans().patched],
@@ -1950,13 +1752,8 @@ suite("vern integration on the tam sample", () => {
     // The list shows the folder of the copies, so no picture can show a project of this machine.
     await setSetting("projectsFolder", root);
     // The Words view reads the note alone here: the whole workspace takes it longer than this test may.
-    const search = vscode.workspace.getConfiguration("search");
     const others = readdirSync(m.workspace).filter((name) => name !== "second-language");
-    await search.update(
-      "exclude",
-      Object.fromEntries(others.map((name) => [name, true])),
-      vscode.ConfigurationTarget.Global,
-    );
+    await excluded(Object.fromEntries(others.map((name) => [name, true])));
     try {
       /** The words the Words view lists under a language, or under "No grammar" (no project). */
       const listedWords = (grammar: boolean) =>
@@ -2030,7 +1827,7 @@ suite("vern integration on the tam sample", () => {
       await until(() => api.spellFindings(doc.uri).length === 0, "its marks to go", 30_000);
       await wordsBecome(false, "the words back under No grammar");
     } finally {
-      await search.update("exclude", undefined, vscode.ConfigurationTarget.Global);
+      await excluded({ [LISTS]: true });
       await vscode.commands.executeCommand("workbench.action.closeAllEditors");
       await vscode.workspace
         .getConfiguration("vern")
@@ -2483,7 +2280,7 @@ suite("vern integration on the tam sample", () => {
 
     // The command resolves when the picker closes, so it is not awaited here.
     const closed = vscode.commands.executeCommand("vern.textPolicy.edit");
-    await sleep(2500);
+    await sleep(1500);
     // The rows come in PanGloss's order (allCaps, camelCase, digitMixed, emails, ...): the fourth is "Email addresses".
     for (let i = 0; i < 3; i++)
       await vscode.commands.executeCommand("workbench.action.quickOpenSelectNext");
@@ -2590,7 +2387,7 @@ suite("vern integration on the tam sample", () => {
         group: found.group,
         row: found.row,
       });
-      await sleep(2500);
+      await sleep(1500);
       // No arrow keys: the picker opened with "ALL-CAPS words" highlighted, and Enter flips it from on to off.
       await vscode.commands.executeCommand("workbench.action.acceptSelectedQuickOpenItem");
       await until(
@@ -2741,7 +2538,7 @@ suite("vern integration on the tam sample", () => {
       );
       await takeScreenshot("words-add-roots-class", { theme: "both", settleMs: 1500 });
       await chooseNoun();
-      await sleep(1500);
+      await sleep(1000);
       assert.deepStrictEqual(stems(), [], "nothing is written before the list is confirmed");
       await takeScreenshot("words-add-roots-confirm", { theme: "both", settleMs: 1500 });
       await vscode.commands.executeCommand("workbench.action.acceptSelectedQuickOpenItem");
@@ -2768,7 +2565,7 @@ suite("vern integration on the tam sample", () => {
       const [a, b] = unknown();
       assert.ok(a && b, "other unknown words remain");
       const dropped = vscode.commands.executeCommand("vern.words.addRoot", a, [a, b]);
-      await sleep(2000);
+      await sleep(1000);
       await chooseNoun();
       await sleep(1500);
       await vscode.commands.executeCommand("workbench.action.closeQuickOpen");
@@ -2777,7 +2574,7 @@ suite("vern integration on the tam sample", () => {
 
       // One selected word takes Add Root's own path, with a row as the Words view made it (its project is the cached copy).
       const single = vscode.commands.executeCommand("vern.words.addRoot", a, [a]);
-      await sleep(2000);
+      await sleep(1000);
       await chooseNoun();
       await single;
       assert.deepStrictEqual(stems(), [...words, a.row.word].sort());
@@ -2788,7 +2585,7 @@ suite("vern integration on the tam sample", () => {
         120_000,
       );
       const twice = vscode.commands.executeCommand("vern.words.addRoot", a, [a]);
-      await sleep(2000);
+      await sleep(1000);
       await chooseNoun();
       await twice;
       assert.deepStrictEqual(stems(), [...words, a.row.word].sort());
@@ -2876,5 +2673,225 @@ suite("vern integration on the tam sample", () => {
         destinationId: "workbench.view.extension.vern",
       });
     }
+  });
+
+  // Last on purpose (vern#621): VS Code holds a document for minutes after its editor closes, and the Words view and
+  // the Root finder read every open document. Any later test would read both lists again.
+  test("a 56,000-line Markdown file is spell checked in full and the extension host stays free while it is read (#253)", async () => {
+    const doc = await vscode.workspace.openTextDocument(file(m.wordListMd.file));
+    assert.strictEqual(
+      doc.lineCount > 56_000,
+      true,
+      "56,000 lines and the blank lines between paragraphs",
+    );
+    // This test runs in the extension host: a timer that fires late is a host that was busy.
+    let worst = 0;
+    let last = Date.now();
+    const timer = setInterval(() => {
+      const now = Date.now();
+      worst = Math.max(worst, now - last - 20);
+      last = now;
+    }, 20);
+    try {
+      await vscode.window.showTextDocument(doc);
+      const lastLine = doc.lineAt(doc.lineCount - 2);
+      const lastStart = doc.offsetAt(lastLine.range.start);
+      await timed("spell", "56,000 lines of Markdown", async () => {
+        await until(
+          () =>
+            api.spellFindings(doc.uri).some((f) => f.start >= lastStart) &&
+            api.spellStatusText().startsWith("$(check) Spell: "),
+          "the last paragraph found and the check over",
+          400_000,
+        );
+      });
+    } finally {
+      clearInterval(timer);
+    }
+    console.log(
+      `[integration] longest host block while reading the 56,000-line Markdown file: ${worst} ms`,
+    );
+    appendFileSync(
+      join(resultsDir, "integration-timings.txt"),
+      `${worst} ms\tlongest host block, Markdown 56k\n`,
+    );
+    const found = api.spellFindings(doc.uri);
+    assert.strictEqual(
+      found.at(-1)?.word,
+      m.wordList.misspelling,
+      "the sentinel on the last line is marked",
+    );
+    assert.ok(found.length > 5_000, `${found.length} findings`);
+    // The reader read the whole file in one piece before #253, holding the host for over a second at this size
+    // (1,218 ms on the CI runner with the parts switched off, 1,225 ms measured locally on 2.5 MB; the limit was 1,500 and passed that), so this limit proves the parts. CI measured 735 ms with them (other host work included).
+    assert.ok(
+      worst < HOST_BLOCK_LIMIT_MS,
+      `the host was blocked for ${worst} ms (limit ${HOST_BLOCK_LIMIT_MS})`,
+    );
+    await vscode.commands.executeCommand("workbench.action.closeAllEditors");
+  });
+
+  test("a 56,000-line word list is spell checked in full: every finding is counted, the squiggles follow the view and Next misspelling reaches the last line (#283)", async () => {
+    const doc = await vscode.workspace.openTextDocument(file(m.wordList.file));
+    const editor = await vscode.window.showTextDocument(doc);
+    const last = doc.lineAt(m.wordList.lines - 1);
+    const lastStart = doc.offsetAt(last.range.start);
+    const lastLine = m.wordList.lines - 1;
+    // Not before the last line is found and the status says the check is over: the document was never opened
+    // before this test, so this is the whole check, start to finish.
+    await timed("spell", "56,000 lines, about 9,000 distinct words", async () => {
+      await until(
+        () =>
+          api.spellFindings(doc.uri).some((f) => f.start >= lastStart) &&
+          api.spellStatusText().startsWith("$(check) Spell: "),
+        "the last line found and the check over for the whole list",
+        400_000,
+      );
+    });
+    const findings = api.spellFindings(doc.uri);
+    assert.strictEqual(last.text, m.wordList.misspelling, "the sentinel is the last line");
+    const atEnd = findings.filter((f) => f.start >= doc.offsetAt(last.range.start));
+    assert.strictEqual(atEnd.length, 1, "exactly the last line is marked");
+    assert.strictEqual(atEnd[0]?.word, m.wordList.misspelling);
+    assert.strictEqual(atEnd[0]?.status, "misspelled");
+    // The grammar knows many of the list's words: marking everything would be as useless as marking nothing.
+    assert.ok(findings.length > 0, "some words of the list are not in the grammar");
+    const third = doc.offsetAt(new vscode.Position(Math.floor(m.wordList.lines / 3), 0));
+    for (const [from, to] of [
+      [0, third],
+      [third, 2 * third],
+      [2 * third, lastStart],
+    ] as const) {
+      assert.ok(
+        findings.some((f) => f.start >= from && f.start < to),
+        `a word is marked between offsets ${from} and ${to}: no part of the document was skipped`,
+      );
+    }
+    assert.ok(
+      findings.length < m.wordList.lines * 0.9,
+      `${findings.length} of 56,000 lines marked`,
+    );
+    assert.ok(
+      findings.length > 5_000,
+      `${findings.length} findings: more than the 900 Vern gives VS Code`,
+    );
+
+    // The status says the true total, whatever VS Code is given.
+    assert.strictEqual(
+      api.spellStatusText(),
+      `$(check) Spell: ${findings.length.toLocaleString("en")} words not recognized`,
+    );
+    // About 1 line in `lines / findings` is unknown: the language item must say so and never read 100% (#230).
+    await until(
+      () => /of words known/.test(api.languageStatusText()),
+      "the language item to say how many words were known",
+      120_000,
+    );
+    const known = Number(/(\d+)% of words known/.exec(api.languageStatusText())?.[1]);
+    const expected = Math.floor((1 - findings.length / m.wordList.lines) * 100);
+    assert.ok(
+      Math.abs(known - expected) <= 2 && known < 100,
+      `the item says ${known}% known, the findings say about ${expected}%`,
+    );
+    assert.doesNotMatch(api.languageStatusText(), /100%/);
+    // VS Code is given a window of at most 900 findings (the extension host keeps only the first 1,000 per file, extHostDiagnostics.ts, and getDiagnostics is the untruncated host side, so the published count is what must stay under that), the one around what the
+    // editor shows: at the top there are marks for the top and none for line 56,000.
+    const marked = () => vscode.languages.getDiagnostics(doc.uri);
+    const onLine = (line: number) => marked().some((d) => d.range.start.line === line);
+    assert.ok(marked().length <= 900, `${marked().length} diagnostics, at most 900`);
+    assert.ok(marked().length > 800, `${marked().length} diagnostics: the window is full`);
+    assert.ok(
+      marked().some((d) => d.range.start.line < 100),
+      "the top of the list is marked while the editor shows the top",
+    );
+    assert.ok(
+      !onLine(lastLine),
+      "the last line is outside the window while the editor shows the top",
+    );
+    assert.strictEqual(api.spellMarked(doc.uri), marked().length);
+    assert.ok(
+      api.spellMarked(doc.uri) < 1000,
+      "fewer than the 1,000 per file the extension host keeps",
+    );
+
+    // Scroll to the end: the window follows and the last line gets its squiggle.
+    editor.revealRange(last.range, vscode.TextEditorRevealType.AtTop);
+    await until(() => onLine(lastLine), "a diagnostic on the last line after scrolling", 20_000);
+    assert.ok(marked().length <= 900, `${marked().length} diagnostics, at most 900`);
+    assert.ok(!marked().some((d) => d.range.start.line < 100), "the top left the window");
+    assert.strictEqual(api.spellFindings(doc.uri).length, findings.length, "no finding was lost");
+
+    // Cursor inside the last word, hover open: the squiggle and the message are in the picture, with the total in the status.
+    const inWord = last.range.start.translate(0, 2);
+    editor.selection = new vscode.Selection(inWord, inWord);
+    editor.revealRange(last.range, vscode.TextEditorRevealType.InCenter);
+    await sleep(1000);
+    await vscode.commands.executeCommand("editor.action.showHover");
+    await takeScreenshot("spell-56k-last-line", { theme: "both", settleMs: 3500 });
+
+    // Next misspelling steps past the window: from the top to the first finding, from the middle to the next one down,
+    // and from just above the end down to the last line.
+    const lineOf = (f: { start: number }) => doc.positionAt(f.start).line;
+    const at = (line: number) => {
+      const p = new vscode.Position(line, 0);
+      editor.selection = new vscode.Selection(p, p);
+    };
+    at(0);
+    const first = await vscode.commands.executeCommand<{ start: number } | undefined>(
+      "vern.spell.nextMisspelling",
+    );
+    assert.ok(first, "Next misspelling from the top finds a word");
+    // The cursor is at offset 0: a word starting there is the one under the cursor, so Next goes to the one after it.
+    const expectedFirst = findings.find((f) => f.start > 0);
+    assert.strictEqual(
+      first.start,
+      expectedFirst?.start,
+      "the first word not recognized after the cursor",
+    );
+    assert.strictEqual(editor.selection.start.line, lineOf(first));
+
+    const middle = Math.floor(m.wordList.lines / 2);
+    at(middle);
+    const mid = await vscode.commands.executeCommand<{ start: number } | undefined>(
+      "vern.spell.nextMisspelling",
+    );
+    assert.ok(
+      mid && lineOf(mid) >= middle,
+      `Next from line ${middle} is at line ${mid && lineOf(mid)}`,
+    );
+    assert.strictEqual(editor.selection.start.line, lineOf(mid), "the cursor went there");
+    await until(() => onLine(lineOf(mid)), "the window to move to the word Next went to", 20_000);
+    assert.ok(marked().length <= 900);
+
+    at(lastLine - 200);
+    let line = -1;
+    for (let i = 0; i < 300 && line < lastLine; i++) {
+      const f = await vscode.commands.executeCommand<{ start: number } | undefined>(
+        "vern.spell.nextMisspelling",
+      );
+      assert.ok(f, "Next misspelling found a word");
+      line = lineOf(f);
+    }
+    assert.strictEqual(line, lastLine, "stepping with Next reaches line 56,000");
+    assert.strictEqual(editor.selection.start.line, lastLine);
+
+    // Past the last word it starts again at the first; Previous from the top comes to the last line.
+    const wrapped = await vscode.commands.executeCommand<{ start: number } | undefined>(
+      "vern.spell.nextMisspelling",
+    );
+    assert.strictEqual(
+      wrapped?.start,
+      findings[0]?.start,
+      "Next after the last word wraps to the first",
+    );
+    const back = await vscode.commands.executeCommand<{ start: number } | undefined>(
+      "vern.spell.previousMisspelling",
+    );
+    assert.strictEqual(
+      back && lineOf(back),
+      lastLine,
+      "Previous from the first word wraps to the last line",
+    );
+    await vscode.commands.executeCommand("workbench.action.closeAllEditors");
   });
 });
