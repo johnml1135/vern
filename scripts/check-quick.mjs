@@ -33,6 +33,11 @@ export const READERS = [
     tests: ["scripts/fetch-fwmd.test.ts", "packages/extract/test/fwmd-vendor.test.ts"],
   },
   {
+    // Loads the extract sources and the vendored parser in a child process.
+    when: /^packages\/extract\/(src|vendor)\/|^packages\/extract\/test\/block-helpers\.ts$/,
+    tests: ["packages/extract/test/fwmd-loop.test.ts"],
+  },
+  {
     // Starts processes that load the helper.
     when: /^scripts\/test-tmp\.mjs$/,
     tests: ["scripts/test-tmp.test.ts"],
