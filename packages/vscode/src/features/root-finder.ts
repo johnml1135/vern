@@ -146,16 +146,16 @@ export function register(
       controller.cancel();
       return null;
     },
-    "roots.accept": async ({ items }) => {
-      await controller.accept(items);
+    "roots.accept": async ({ project, items }) => {
+      await controller.accept(project, items);
       return null;
     },
-    "roots.reject": ({ keys }) => {
-      controller.reject(keys);
+    "roots.reject": ({ project, keys }) => {
+      controller.reject(project, keys);
       return null;
     },
-    "roots.ignore": async ({ keys }) => {
-      await controller.ignore(keys);
+    "roots.ignore": async ({ project, keys }) => {
+      await controller.ignore(project, keys);
       return null;
     },
   };

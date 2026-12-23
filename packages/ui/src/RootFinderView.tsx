@@ -30,9 +30,10 @@ export interface RootFinderViewProps {
   onFilter: (filter: { pattern: string; caseInsensitive: boolean; project?: string }) => void;
   onRun: () => void;
   onCancel: () => void;
-  onAccept: (items: RootAcceptItem[]) => void;
-  onReject: (keys: string[]) => void;
-  onIgnore: (keys: string[]) => void;
+  /** `project` is the one the rows were shown for; the host writes nothing for another. */
+  onAccept: (project: string, items: RootAcceptItem[]) => void;
+  onReject: (project: string, keys: string[]) => void;
+  onIgnore: (project: string, keys: string[]) => void;
 }
 
 /** Fixed item heights, so the list can draw only the items in view: a candidate row, one of its words, its editor. */
@@ -372,8 +373,20 @@ export function RootFinderView(props: RootFinderViewProps) {
   const pendingFocus = useRef<number | undefined>(undefined);
   const ci = !matchCase;
   const sent = useRef({ pattern: state.filter.pattern, ci: state.filter.caseInsensitive });
-  const latest = useRef({ onAccept, onReject });
-  latest.current = { onAccept, onReject };
+  const shownFor = state.project ?? "";
+  const latest = useRef({ onAccept, onReject, shownFor });
+  latest.current = { onAccept, onReject, shownFor };
+
+  // Ticks, open rows and the draft belong to the project they were made for: the rows are keyed by stem alone, which
+  // another project may propose too. Cleared while rendering, so no frame shows them on the other project's rows.
+  const [owner, setOwner] = useState(shownFor);
+  if (owner !== shownFor) {
+    setOwner(shownFor);
+    setSelected(new Set());
+    setOpen(new Set());
+    setEditing(undefined);
+    setDraft(undefined);
+  }
 
   // The filter goes to the host a moment after typing stops; the host recounts and clears the rows.
   useEffect(() => {
@@ -396,7 +409,7 @@ export function RootFinderView(props: RootFinderViewProps) {
         setOpen((prev) => (prev.has(key) ? prev : new Set(prev).add(key)));
       },
       accept: (items) => {
-        latest.current.onAccept(items);
+        latest.current.onAccept(latest.current.shownFor, items);
         setSelected(new Set());
         // Only accepting the edited row closes its editor; another row's accept keeps the typing.
         const taken = (key: string | undefined) => items.some((i) => i.key === key);
@@ -404,7 +417,7 @@ export function RootFinderView(props: RootFinderViewProps) {
         setDraft((prev) => (taken(prev?.key) ? undefined : prev));
       },
       draft: (key, d) => setDraft({ key, ...d }),
-      reject: (keys) => latest.current.onReject(keys),
+      reject: (keys) => latest.current.onReject(latest.current.shownFor, keys),
     }),
     [],
   );
@@ -616,10 +629,10 @@ export function RootFinderView(props: RootFinderViewProps) {
           <Button variant="secondary" onClick={() => setSelected(new Set())}>
             Clear
           </Button>
-          <Button variant="secondary" onClick={() => onReject(chosen)}>
+          <Button variant="secondary" onClick={() => actions.reject(chosen)}>
             Reject selected
           </Button>
-          <Button variant="secondary" onClick={() => onIgnore(chosen)}>
+          <Button variant="secondary" onClick={() => onIgnore(shownFor, chosen)}>
             Ignore words of selected
           </Button>
         </ActionBar>

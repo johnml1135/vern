@@ -104,7 +104,7 @@ describe("RootFinderController lexicon refusal", () => {
     expect(c.state().lexiconRefused).toBe("grammar fingerprint mismatch");
     await c.run();
     const row = c.state().rows[0];
-    await c.accept([{ key: row?.key as string }]);
+    await c.accept("/p", [{ key: row?.key as string }]);
     expect(taken).toEqual(["/p"]);
     expect(c.state().lexiconRefused).toBeUndefined();
   });
@@ -191,7 +191,7 @@ describe("RootFinderController", () => {
     const { c, engine, target, log } = await setup();
     await c.run();
     const key = c.state().rows[0]?.key as string;
-    const r = await c.accept([{ key }]);
+    const r = await c.accept("/p", [{ key }]);
     expect(r).toEqual({ ok: true, value: 1 });
     const doc = readRoots(target.workspaceDir, "swh");
     expect(doc.ok && doc.value?.entries.map((e) => [e.stem, e.signatures])).toEqual([
@@ -210,7 +210,7 @@ describe("RootFinderController", () => {
     const rows = c.state().rows;
     const kitab = rows.find((r) => r.stem === "kitab")?.key as string;
     const kit = rows.find((r) => r.stem === "kit")?.key as string;
-    const r = await c.accept([
+    const r = await c.accept("/p", [
       { key: kitab, gloss: "book" },
       { key: kit, stem: "kiti", gloss: "chair" },
     ]);
@@ -229,7 +229,11 @@ describe("RootFinderController", () => {
     await c.run();
     const rows = c.state().rows;
     const kitab = rows.find((r) => r.stem === "kitab")?.key as string;
-    const r = await c.accept([{ key: "gone" }, { key: kitab }, { key: kitab, classId: "nope" }]);
+    const r = await c.accept("/p", [
+      { key: "gone" },
+      { key: kitab },
+      { key: kitab, classId: "nope" },
+    ]);
     expect(r).toEqual({ ok: true, value: 1 });
     const doc = readRoots(target.workspaceDir, "swh");
     expect(doc.ok && doc.value?.entries.map((e) => e.stem)).toEqual(["kitab"]);
@@ -238,7 +242,7 @@ describe("RootFinderController", () => {
       { key: kitab, stem: "kitab", reason: "unknown class nope" },
     ]);
     // The next accept starts a clean report.
-    await c.accept([]);
+    await c.accept("/p", []);
     expect(c.state().failures).toBeUndefined();
   });
 
@@ -299,7 +303,7 @@ describe("RootFinderController", () => {
   it("says which stems PanGloss cannot use, why, and what to do, while the roots stay saved", async () => {
     const { c, target } = await setup({ inactiveStems: ["kitab"] });
     await c.run();
-    await c.accept([{ key: c.state().rows[0]?.key as string }]);
+    await c.accept("/p", [{ key: c.state().rows[0]?.key as string }]);
     const doc = readRoots(target.workspaceDir, "swh");
     expect(doc.ok && doc.value?.entries).toHaveLength(1);
     expect(c.state().notes).toContain(
@@ -319,7 +323,7 @@ describe("RootFinderController", () => {
       },
     });
     await c.run();
-    await c.accept([{ key: c.state().rows[0]?.key as string }]);
+    await c.accept("/p", [{ key: c.state().rows[0]?.key as string }]);
     expect(c.state().notes).toContain(
       "PanGloss refused the roots file as not valid (duplicate_entry_id): entry x repeats an id. Open it with Edit added words and fix or remove the entry.",
     );
@@ -333,7 +337,7 @@ describe("RootFinderController", () => {
       { store: () => ({ ok: false, error: { code: "no_workspace", message: "open a folder" } }) },
     );
     await c.run();
-    const r = await c.accept([{ key: c.state().rows[0]?.key as string }]);
+    const r = await c.accept("/p", [{ key: c.state().rows[0]?.key as string }]);
     expect(r.ok).toBe(false);
     expect(c.state().error).toBe("open a folder");
     expect(c.state().rows).toHaveLength(3);
@@ -343,9 +347,9 @@ describe("RootFinderController", () => {
     const { c, log } = await setup();
     await c.run();
     const rows = c.state().rows;
-    c.reject([rows.find((r) => r.stem === "tab")?.key as string]);
+    c.reject("/p", [rows.find((r) => r.stem === "tab")?.key as string]);
     expect(summary(c).map((r) => r[0])).toEqual(["kitab", "kit"]);
-    await c.ignore([rows.find((r) => r.stem === "kit")?.key as string]);
+    await c.ignore("/p", [rows.find((r) => r.stem === "kit")?.key as string]);
     expect(log.ignored).toEqual(["kiti"]);
     expect(summary(c)).toEqual([["kitab", "noun", 3, 8]]);
   });
@@ -432,5 +436,52 @@ describe("RootFinderController and a hidden view", () => {
     const n = log.prepared;
     await c.shown();
     expect(log.prepared).toBe(n);
+  });
+});
+
+describe("RootFinderController and rows of a project it no longer shows (#654)", () => {
+  const two = () => [
+    { project: "/p", label: "Swahili" },
+    { project: "/q", label: "Digo" },
+  ];
+
+  it("writes nothing and says so when the project changes between the tick and Accept", async () => {
+    const { c, engine, target, log } = await setup({}, { projects: two });
+    await engine.loadProject("/q");
+    await c.run();
+    const key = c.state().rows[0]?.key as string;
+    await c.setFilter({ pattern: "" }, "/q");
+    await c.run();
+    // The same stem is proposed for the other project.
+    expect(c.state().rows.map((r) => r.key)).toContain(key);
+    const r = await c.accept("/p", [{ key }]);
+    expect(r).toMatchObject({ ok: false, error: { code: "project_changed" } });
+    c.reject("/p", [key]);
+    await c.ignore("/p", [key]);
+    expect(readRoots(target.workspaceDir, "swh")).toEqual({ ok: true, value: undefined });
+    expect(log.accepted).toBe(0);
+    expect(log.ignored).toEqual([]);
+    expect(c.state().rows.map((row) => row.key)).toContain(key);
+    expect(c.state().notes).toEqual([
+      "Nothing was written: those candidate roots were for a project the Root finder no longer shows.",
+    ]);
+  });
+
+  it("keeps what an Accept still writing says and settles out of the project shown next", async () => {
+    const t = await setup({}, { projects: two });
+    await t.c.run();
+    const key = t.c.state().rows[0]?.key as string;
+    let release = () => {};
+    const gate = new Promise<void>((r) => (release = r));
+    const check = t.engine.check.bind(t.engine);
+    t.engine.check = async (...args) => {
+      await gate;
+      return check(...args);
+    };
+    const accept = t.c.accept("/p", [{ key }]);
+    await t.c.setFilter({ pattern: "x^" }, "/q");
+    release();
+    await accept;
+    expect(t.c.state().notes).toEqual([]);
   });
 });

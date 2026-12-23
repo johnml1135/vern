@@ -133,7 +133,7 @@ describe("the Root finder follows the open grammars (#614)", () => {
     const t = await setup();
     await t.open();
     await t.c.run();
-    t.c.reject([t.c.state().rows.find((r) => r.stem === "kit")?.key as string]);
+    t.c.reject("p", [t.c.state().rows.find((r) => r.stem === "kit")?.key as string]);
     const reads = t.read.length;
     await t.openGrammars(P, "q");
     expect(t.offered()).toEqual(["p", "q"]);
@@ -169,7 +169,7 @@ describe("the Root finder follows the open grammars (#614)", () => {
     const t = await setup();
     await t.open();
     await t.c.run();
-    t.c.reject([t.c.state().rows.find((r) => r.stem === "kit")?.key as string]);
+    t.c.reject("p", [t.c.state().rows.find((r) => r.stem === "kit")?.key as string]);
     t.log.length = 0;
     await t.openGrammars(P, TZ);
     expect(t.log).toEqual(["follow", "read"]);

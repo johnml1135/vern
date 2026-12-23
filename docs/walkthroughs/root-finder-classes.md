@@ -33,6 +33,7 @@ Press the check mark on a row to add the stem in its best class. To use another 
 **What you should see**
 
 - A note saying how many roots were added, and the words they explain leave the list once the grammar accepts them.
+- "Nothing was written: those candidate roots were for a project the Root finder no longer shows": the view changed to another project as you pressed. Ticks and a half-typed edit are dropped when that happens; find the roots again for the project you mean.
 
 ## Which class is which
 
@@ -58,7 +59,7 @@ On a word the spell checker marks, **Add stem...** lines in the Quick Fix menu (
 ## Who this is for
 
 ### Linguist
-At the keyboard with a tam-sized grammar and tens of thousands of words: the list fills in chunks of 40 words and each row shows its classes at once, and the sample roots say what a class holds, so choosing a class needs no second step. Works. Gap: PanGloss's rank is not explained in the row; the order is only described here.
+At the keyboard with a tam-sized grammar and tens of thousands of words: the list fills in chunks of 40 words and each row shows its classes at once, and the sample roots say what a class holds, so choosing a class needs no second step. Works. With two languages open, what she ticked for one never shows on the other (#654); the cost is that switching back loses the ticks. Gap: PanGloss's rank is not explained in the row; the order is only described here.
 
 ### Writer, Translator
 Not touched. The Quick Fix menu has the same shape (a few "Add stem" lines marked "for linguists").

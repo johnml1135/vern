@@ -195,9 +195,9 @@ describe("RootFinderView", () => {
     const p = props(base());
     render(<RootFinderView {...p} />);
     fireEvent.click(screen.getByRole("button", { name: "Accept root stem2" }));
-    expect(p.onAccept).toHaveBeenCalledWith([{ key: "k2" }]);
+    expect(p.onAccept).toHaveBeenCalledWith("/p", [{ key: "k2" }]);
     fireEvent.click(screen.getByRole("button", { name: "Reject root stem0" }));
-    expect(p.onReject).toHaveBeenCalledWith(["k0"]);
+    expect(p.onReject).toHaveBeenCalledWith("/p", ["k0"]);
   });
 
   it("accepts the selected rows from a bar that appears with a selection", () => {
@@ -207,11 +207,11 @@ describe("RootFinderView", () => {
     fireEvent.click(screen.getByLabelText("Select stem0"));
     fireEvent.click(screen.getByLabelText("Select stem2"));
     fireEvent.click(screen.getByRole("button", { name: "Reject selected" }));
-    expect(p.onReject).toHaveBeenCalledWith(["k0", "k2"]);
+    expect(p.onReject).toHaveBeenCalledWith("/p", ["k0", "k2"]);
     fireEvent.click(screen.getByRole("button", { name: "Ignore words of selected" }));
-    expect(p.onIgnore).toHaveBeenCalledWith(["k0", "k2"]);
+    expect(p.onIgnore).toHaveBeenCalledWith("/p", ["k0", "k2"]);
     fireEvent.click(screen.getByRole("button", { name: "Accept 2 roots" }));
-    expect(p.onAccept).toHaveBeenCalledWith([{ key: "k0" }, { key: "k2" }]);
+    expect(p.onAccept).toHaveBeenCalledWith("/p", [{ key: "k0" }, { key: "k2" }]);
   });
 
   it("edits a root and accepts the edited stem, class and gloss", () => {
@@ -223,7 +223,7 @@ describe("RootFinderView", () => {
     fireEvent.change(within(form).getByLabelText("Class"), { target: { value: "sig_v" } });
     fireEvent.change(within(form).getByLabelText("Gloss"), { target: { value: "thing" } });
     fireEvent.click(within(form).getByRole("button", { name: "Accept edited root" }));
-    expect(p.onAccept).toHaveBeenCalledWith([
+    expect(p.onAccept).toHaveBeenCalledWith("/p", [
       { key: "k1", stem: "stemX", classId: "sig_v", gloss: "thing" },
     ]);
   });
@@ -409,7 +409,7 @@ describe("RootFinderView windowing", () => {
     fireEvent.click(screen.getByRole("button", { name: "Edit root stem0" }));
     fireEvent.change(screen.getByLabelText("Stem"), { target: { value: "stemTyped" } });
     fireEvent.click(screen.getByRole("button", { name: "Accept root stem1" }));
-    expect(p.onAccept).toHaveBeenCalledWith([{ key: "k1" }]);
+    expect(p.onAccept).toHaveBeenCalledWith("/p", [{ key: "k1" }]);
     expect((screen.getByLabelText("Stem") as HTMLInputElement).value).toBe("stemTyped");
     // Accepting the edited row itself closes its editor.
     fireEvent.click(screen.getByRole("button", { name: "Accept root stem0" }));
@@ -440,5 +440,42 @@ describe("RootFinderView windowing", () => {
     expect(w.end).toBeGreaterThan(100 + Math.floor(VIEWPORT_HEIGHT / ROW_HEIGHT));
     expect(w.end - w.start).toBeLessThan(40);
     expect(windowOf([], 0)).toEqual({ start: 0, end: 0 });
+  });
+});
+
+describe("ticks and drafts belong to the project they were made for (#654)", () => {
+  const two = [
+    { project: "/p", label: "Swahili" },
+    { project: "/q", label: "Digo" },
+  ];
+  const of = (project: string) => base({ project, projects: two });
+  const box = () => screen.getByRole("checkbox", { name: "Select stem0" }) as HTMLInputElement;
+
+  it("shows none of them on another project's row with the same stem, nor on coming back", () => {
+    const p = props(of("/p"));
+    const { rerender } = render(<RootFinderView {...p} />);
+    fireEvent.click(box());
+    fireEvent.click(screen.getByRole("button", { name: "Edit root stem0" }));
+    fireEvent.change(screen.getByLabelText("Gloss"), { target: { value: "for /p only" } });
+    // The project changes between the tick and Accept.
+    rerender(<RootFinderView {...p} state={of("/q")} />);
+    expect(box().checked).toBe(false);
+    expect(screen.queryByRole("button", { name: /^Accept \d/ })).toBeNull();
+    expect(screen.queryByLabelText("Gloss")).toBeNull();
+    rerender(<RootFinderView {...p} state={of("/p")} />);
+    expect(box().checked).toBe(false);
+    expect(screen.queryByLabelText("Gloss")).toBeNull();
+    expect(p.onAccept).not.toHaveBeenCalled();
+  });
+
+  it("names the project its rows were shown for on every action", () => {
+    const p = props(of("/q"));
+    render(<RootFinderView {...p} />);
+    fireEvent.click(box());
+    fireEvent.click(screen.getByRole("button", { name: "Accept 1 root" }));
+    expect(p.onAccept).toHaveBeenCalledWith("/q", [{ key: "k0" }]);
+    fireEvent.click(box());
+    fireEvent.click(screen.getByRole("button", { name: "Ignore words of selected" }));
+    expect(p.onIgnore).toHaveBeenCalledWith("/q", ["k0"]);
   });
 });

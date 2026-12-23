@@ -110,7 +110,7 @@ describe.skipIf(!bin || !tam)(
         expect(row, `rows: ${JSON.stringify(s.rows.map((r) => r.stem))}`).toBeDefined();
         if (!row) return;
 
-        const accepted = await c.accept([{ key: row.key, gloss: "test root" }]);
+        const accepted = await c.accept(withEntry.fwdata, [{ key: row.key, gloss: "test root" }]);
         expect(accepted).toEqual({ ok: true, value: 1 });
         const roots = readFileSync(join(workspace, ".pangloss", "roots.ta.json"), "utf8");
         expect(roots).toContain(row.stem);

@@ -34,7 +34,7 @@ Pick the project. Vern only reads it.
 The message shows one line until you open it with its arrow. Here it goes on to say: *Your main project, tam, already checks Tamil, so second is not used for Tamil.*
 
 - Your second language is now checked. Your main project is still your main project.
-- The **Words** view and the **Root finder**, if you have them open, follow. The Words view reads your folder again and lists those words under their own project instead of **No grammar for the span's language**. The Root finder offers the added language. It keeps its run and rows; a row whose words are now checked by the added project leaves the list, and a note says so.
+- The **Words** view and the **Root finder**, if you have them open, follow. The Words view reads your folder again and lists those words under their own project instead of **No grammar for the span's language**. The Root finder offers the added language. It keeps its run and rows; a row whose words are now checked by the added project leaves the list, and a note says so. Ticks and a half-typed **Edit** belong to one project: choose another language and they are dropped, so they never turn up on another project's row with the same stem.
 - **Search**, if it has results, keeps them and says **These results do not include second, added since this search.** Press **Search again** to include it; Vern does not search by itself.
 
 ![The second language checked, with the misspelled word marked](img/add-project-checked.light.png)

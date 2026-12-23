@@ -4,6 +4,8 @@ Releases are also listed, with generated notes, on the [GitHub releases page](ht
 
 ## Unreleased
 
+In the Root finder, ticks, opened rows and a half-typed **Edit** belong to the project they were made for. When the view shows another project, or none, they are dropped, and they do not come back when you return. An **Accept**, **Reject** or **Ignore** sent for a project the view has left writes nothing and says so ([#654](https://github.com/johnml1135/vern/issues/654)).
+
 While a grammar is still loading, a text policy choice that you make on top of an earlier one no longer brings a second, wrong warning about another text policy file ([#559](https://github.com/johnml1135/vern/issues/559)).
 
 Search now follows a project added or removed. After you add one, the results stay, with a line saying they do not include it and a **Search again** button. After you remove one that was open for your last search, the results are cleared and the line says why. Vern never searches by itself ([#650](https://github.com/johnml1135/vern/issues/650)). The project name now shows on a Search page opened while Vern is still starting ([#647](https://github.com/johnml1135/vern/issues/647)).

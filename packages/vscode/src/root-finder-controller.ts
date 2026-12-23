@@ -69,6 +69,10 @@ export function parseText(
   return formatStemParse(p, morphemeInfo);
 }
 
+/** Said when an action comes from rows of a project the view has since left. */
+const OTHER_PROJECT =
+  "Nothing was written: those candidate roots were for a project the Root finder no longer shows.";
+
 const emptyFilter = (): WordPattern => ({ pattern: "" });
 
 /**
@@ -390,20 +394,34 @@ export class RootFinderController {
     this.#deps.changed();
   }
 
-  reject(keys: readonly string[]): void {
+  /**
+   * Whether an action on `project`'s rows may act: a view that is late still shows the rows of a project the Root
+   * finder has left, and another project may propose the same stems.
+   */
+  #isShown(project: string): boolean {
+    if (project === this.#project) return true;
+    if (!this.#notes.includes(OTHER_PROJECT)) this.#notes.push(OTHER_PROJECT);
+    this.#deps.log(`Vern roots: ${OTHER_PROJECT}`);
+    this.#deps.changed();
+    return false;
+  }
+
+  reject(project: string, keys: readonly string[]): void {
+    if (!this.#isShown(project)) return;
     for (const k of keys) this.#rejected.add(k);
     this.#deps.changed();
   }
 
   /** Puts every word of the rows on the ignore list; the rows drop the words at once. */
-  async ignore(keys: readonly string[]): Promise<void> {
-    const project = this.#project;
-    if (!project) return;
+  async ignore(project: string, keys: readonly string[]): Promise<void> {
+    if (!this.#isShown(project)) return;
     const words = new Set<string>();
     for (const row of this.#rows())
       if (keys.includes(row.key)) for (const w of row.words) words.add(w.word);
     if (words.size === 0) return;
     await this.#deps.ignore(project, [...words]);
+    // The view moved on while the list was written: nothing of this belongs to what it shows now.
+    if (project !== this.#project) return;
     for (const w of words) this.#settled.add(w);
     this.#notes.push(`Ignored ${words.size} word${words.size === 1 ? "" : "s"}.`);
     this.#deps.changed();
@@ -412,9 +430,9 @@ export class RootFinderController {
   /**
    * Writes the rows as Added stems in one write, hands PanGloss the new lexicon (`lexicon`; the stems it cannot use are said in the notes), then re-checks the words those rows explained: a word that now parses leaves every row.
    */
-  async accept(items: readonly RootAcceptItem[]): Promise<Result<number>> {
-    const project = this.#project;
-    if (!project) return this.#acceptFailed({ code: "no_project", message: "no project" });
+  async accept(project: string, items: readonly RootAcceptItem[]): Promise<Result<number>> {
+    if (!this.#isShown(project))
+      return { ok: false, error: { code: "project_changed", message: OTHER_PROJECT } };
     const rows = new Map(this.#rows().map((r) => [r.key, r]));
     const classes = new Map<string, ClassSignature>();
     for (const p of this.#proposals.values())
@@ -457,6 +475,8 @@ export class RootFinderController {
     this.#deps.accepted(project);
     if (applied.ok) this.#deps.lexiconTaken(project);
     const n = written.added.length;
+    // The view moved on while the roots were written: they are saved, and the notes are not this project's.
+    if (project !== this.#project) return { ok: true, value: n };
     this.#notes.push(
       `Added ${n} root${n === 1 ? "" : "s"}${written.skipped.length ? `, ${written.skipped.length} already there` : ""}.`,
     );
@@ -468,6 +488,7 @@ export class RootFinderController {
     }
     const asked = [...new Set(chosen.flatMap((c) => c.row.words.map((w) => w.word)))];
     const after = await this.#check(project, asked);
+    if (project !== this.#project) return { ok: true, value: n };
     if (after.ok) for (const w of after.value) this.#settled.add(w);
     else this.#notes.push(`Could not re-check the words: ${after.error.message}`);
     this.#deps.changed();

@@ -107,11 +107,11 @@ export interface Api {
   "roots.run": { params: undefined; result: null };
   "roots.cancel": { params: undefined; result: null };
   /** Write the rows as Added stems (`edit` changes a row's stem, class or gloss first), then re-check their words. */
-  "roots.accept": { params: { items: RootAcceptItem[] }; result: null };
+  "roots.accept": { params: { project: string; items: RootAcceptItem[] }; result: null };
   /** Hide rows for this session. */
-  "roots.reject": { params: { keys: string[] }; result: null };
+  "roots.reject": { params: { project: string; keys: string[] }; result: null };
   /** Put every word of these rows on the ignore list. */
-  "roots.ignore": { params: { keys: string[] }; result: null };
+  "roots.ignore": { params: { project: string; keys: string[] }; result: null };
   /** Reveal an occurrence in an editor. */
   "occurrence.open": { params: { occurrence: Occurrence }; result: null };
   /** Current Build a Word state. */

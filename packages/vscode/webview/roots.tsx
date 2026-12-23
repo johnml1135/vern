@@ -36,9 +36,9 @@ function App() {
       onFilter={onFilter}
       onRun={() => void rpc.call("roots.run", undefined)}
       onCancel={() => void rpc.call("roots.cancel", undefined)}
-      onAccept={(items) => void rpc.call("roots.accept", { items })}
-      onReject={(keys) => void rpc.call("roots.reject", { keys })}
-      onIgnore={(keys) => void rpc.call("roots.ignore", { keys })}
+      onAccept={(project, items) => void rpc.call("roots.accept", { project, items })}
+      onReject={(project, keys) => void rpc.call("roots.reject", { project, keys })}
+      onIgnore={(project, keys) => void rpc.call("roots.ignore", { project, keys })}
     />
   );
 }

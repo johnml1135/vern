@@ -1996,10 +1996,18 @@ suite("vern integration on the tam sample", () => {
       await until(() => offered() === 1, "the Root finder to offer one project", 60_000);
       await vscode.commands.executeCommand("vern.addProject", { path: second });
       await until(() => offered() === 2, "the Root finder to offer the added project", 60_000);
+      const first = api.rootFinder.state().project ?? "";
       await api.rootFinder.setFilter({ pattern: "" }, api.extraProjects()[0]?.cachedPath);
       assert.ok(
         (api.rootFinder.state().matching ?? 0) > 0,
         `the added project's unknown words are read: ${JSON.stringify(api.rootFinder.state())}`,
+      );
+      // An Accept from rows the view showed before the language changed writes nothing (#654).
+      const late = await api.rootFinder.accept(first, [{ key: "kitab" }]);
+      assert.strictEqual(late.ok ? "written" : late.error.code, "project_changed");
+      assert.ok(
+        api.rootFinder.state().notes.some((n) => n.startsWith("Nothing was written")),
+        `the view says so: ${JSON.stringify(api.rootFinder.state().notes)}`,
       );
       await vscode.commands.executeCommand("vern.removeProject", { path: second });
       await until(() => offered() === 1, "the Root finder to stop offering it", 60_000);

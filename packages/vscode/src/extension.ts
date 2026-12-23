@@ -213,7 +213,7 @@ export interface VernApi {
   /** The Root finder's model (features/root-finder.ts): count, run and read its rows without a webview. For tests. */
   readonly rootFinder: Pick<
     RootFinderController,
-    "open" | "setFilter" | "run" | "cancel" | "state"
+    "open" | "setFilter" | "run" | "cancel" | "state" | "accept"
   >;
   /** Build a Word state and test helpers (features/build-word.ts). */
   buildWordState(): BuildWordState;
