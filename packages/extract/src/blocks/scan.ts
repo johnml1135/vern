@@ -1,11 +1,14 @@
 import {
   advanceDivs,
+  type Cut,
   type DivStack,
   type DocContext,
   type FenceState,
+  type Inside,
   normalizeLabel,
   readDefinitions,
 } from "../../vendor/markdown-it-fwmd/runs.js";
+import { blockCuts, type CutRun, runCuts } from "./cut-run.ts";
 import { Hasher } from "./hash.ts";
 import { holdsGloss } from "./read.ts";
 import { type MarkdownCuts, markdownCuts } from "./scan-markdown.ts";
@@ -28,6 +31,11 @@ export interface ScanOptions {
    * go to PanGloss): mixed into every key, so a change of it renames every block.
    */
   readonly context?: string | undefined;
+  /**
+   * The outline of an earlier text of this document: a long list or table is then searched for cuts only around what
+   * changed. The answer is the same without it.
+   */
+  readonly previous?: BlockOutline | undefined;
 }
 
 /** What the first pass leaves for the second, which names the blocks. */
@@ -136,6 +144,7 @@ interface Found {
   /** Labels in the block's square brackets, as written: those that are definitions are part of its key. */
   labels: Set<string>;
   openDivs: DivStack;
+  inside: Inside | undefined;
   shape: BlockShape | undefined;
 }
 
@@ -145,18 +154,67 @@ const DIV_CLOSER = /^[ \t>]*:::+[ \t]*$/m;
 const sameDivs = (a: DivStack, b: DivStack): boolean =>
   a.length === b.length && a.every((d, i) => d.fence === b[i]?.fence && d.lang === b[i]?.lang);
 
+/** A run cut into blocks: the run, and where each block after the first starts. */
+interface Cutting {
+  readonly run: CutRun;
+  readonly picked: readonly Cut[];
+}
+
+/** The earlier run this one was, by its text, else by where it starts or how far from the end it ends. */
+function earlierRun(
+  previous: BlockOutline | undefined,
+  start: number,
+  text: string,
+  length: number,
+): CutRun | undefined {
+  const runs = previous?.runs ?? [];
+  const after = length - start - text.length;
+  return (
+    runs.find((r) => r.text === text) ??
+    runs.find((r) => r.start === start) ??
+    runs.find((r) => (previous as BlockOutline).length - r.start - r.text.length === after)
+  );
+}
+
+/** Cuts the run `[start, end)` with `findCuts`, searching again only where it differs from the earlier scan's. */
+function* cutRun(
+  source: TextSource,
+  [start, end]: [number, number],
+  context: DocContext,
+  divs: DivStack,
+  meta: string,
+  { signal, previous }: ScanOptions,
+): Generator<void, Cutting | undefined> {
+  const parts: string[] = [];
+  for (const piece of blockPieces(source, start, end)) {
+    parts.push(piece);
+    yield;
+    if (signal?.aborted) return undefined;
+  }
+  const text = parts.join("");
+  const basis = `${meta}\u0000${JSON.stringify(divs)}`;
+  const old = earlierRun(previous, start, text, source.length);
+  const cuts = yield* runCuts({ start, text, context, divs }, basis, old, signal);
+  if (cuts === undefined) return undefined;
+  const picked = yield* blockCuts(text, cuts);
+  return { run: { start, text, basis, cuts }, picked };
+}
+
 /**
  * The second pass: reads every block once more, in pieces, to name it (a hash of its text and of everything its
  * reading depends on), find the link and footnote definitions of the file and the `:::` divs open at each block.
- * The parser says which divs and which code fence are open; a block never ends inside a fence.
+ * The parser says which divs and which code fence are open; a block never ends inside a fence. A block too long for
+ * one piece is cut where `findCuts` says.
  */
 function* identify(
   source: TextSource,
   format: BlockFormat,
   cuts: Cuts,
-  context: string,
-  signal: AbortSignal | undefined,
+  options: ScanOptions,
+  runs: CutRun[],
 ): Generator<void, Block[] | undefined> {
+  const { signal } = options;
+  const context = options.context ?? "";
   const doc = cuts.context;
   const meta = doc
     ? [doc.fwmd, doc.version, doc.vernacular, doc.analysis].map((v) => v ?? "").join("\u0001")
@@ -171,9 +229,6 @@ function* identify(
     const start = starts[i] as number;
     let end = starts[i + 1] ?? source.length;
     i++;
-    const text = new Hasher();
-    const labels = new Set<string>();
-    const openDivs = divs;
     let shape =
       cuts.shapes.get(start) ??
       (start === 0 && cuts.frontMatterEnd > 0 && end === cuts.frontMatterEnd
@@ -181,7 +236,7 @@ function* identify(
         : undefined);
     // A `:::` that closes a div also ends a code fence or HTML block inside it, so prose can follow: the parser reads
     // such a block.
-    if (openDivs.length > 0 && (shape === "html" || shape === "fence")) {
+    if (divs.length > 0 && (shape === "html" || shape === "fence")) {
       for (const piece of blockPieces(source, start, end)) {
         if (DIV_CLOSER.test(piece)) {
           shape = undefined;
@@ -190,6 +245,71 @@ function* identify(
         yield;
       }
     }
+
+    if (
+      doc !== undefined &&
+      shape === undefined &&
+      !cuts.oversize.has(start) &&
+      end - start > LIMITS.maxPieceChars &&
+      end - start <= LIMITS.markdownCutMaxChars
+    ) {
+      const cutting = yield* cutRun(source, [start, end], doc, divs, meta, options);
+      if (cutting === undefined) return undefined;
+      const { run, picked } = cutting;
+      if (picked.length > 0) {
+        const froms: Cut[] = [{ offset: 0, line: 1, divs }, ...picked];
+        const blocks: Found[] = [];
+        const defined: string[] = [];
+        let after = divs;
+        let fence: FenceState | undefined;
+        for (let k = 0; k < froms.length; k++) {
+          const from = froms[k] as Cut;
+          const to = froms[k + 1]?.offset ?? run.text.length;
+          const piece = run.text.slice(from.offset, to);
+          const text = new Hasher();
+          yield* hashSteps(text, piece);
+          const labels = new Set<string>();
+          if (piece.includes("["))
+            for (const m of piece.matchAll(LABEL)) labels.add(m[1] as string);
+          const at = {
+            context: doc,
+            offset: start + from.offset,
+            divs: from.divs,
+            ...(from.inside ? { inside: from.inside } : {}),
+          };
+          if (piece.includes("]:")) defined.push(...readDefinitions(piece, at));
+          // Every other piece is followed by a cut, which says the divs there and is in no fence.
+          if (k === froms.length - 1) {
+            after = from.divs;
+            if (/```|~~~/.test(piece) || (doc.fwmd && piece.includes(":::")))
+              ({ divs: after, fence } = advanceDivs(piece, at));
+          }
+          blocks.push({
+            start: start + from.offset,
+            end: start + to,
+            digest: text.digest(),
+            labels,
+            openDivs: from.divs,
+            inside: from.inside,
+            shape: undefined,
+          });
+          yield;
+          if (signal?.aborted) return undefined;
+        }
+        // Still in a code fence: what follows belongs to this run, which is read again as one block below.
+        if (!fence || i >= starts.length) {
+          for (const label of defined) definitions.add(label);
+          found.push(...blocks);
+          runs.push(run);
+          divs = after;
+          continue;
+        }
+      } else runs.push(run);
+    }
+
+    const text = new Hasher();
+    const labels = new Set<string>();
+    const openDivs = divs;
     let fence: FenceState | undefined;
     let from = start;
     for (;;) {
@@ -231,11 +351,19 @@ function* identify(
       i++;
       shape = undefined;
     }
-    found.push({ start, end, digest: text.digest(), labels, openDivs, shape });
+    found.push({
+      start,
+      end,
+      digest: text.digest(),
+      labels,
+      openDivs,
+      inside: undefined,
+      shape,
+    });
     yield;
   }
   const blocks: Block[] = [];
-  for (const { start, end, digest, labels, openDivs, shape } of found) {
+  for (const { start, end, digest, labels, openDivs, inside, shape } of found) {
     const used =
       definitions.size === 0
         ? []
@@ -249,7 +377,8 @@ function* identify(
       .update(
         `${formatId}\u0000${shape ?? ""}\u0000${context}\u0000${meta}\u0000${used.join("\u0001")}\u0000`,
       )
-      .update(`${openDivs.map((d) => `${d.fence}:${d.lang ?? ""}`).join("\u0001")}\u0000${digest}`)
+      .update(`${openDivs.map((d) => `${d.fence}:${d.lang ?? ""}`).join("\u0001")}\u0000`)
+      .update(`${inside ? JSON.stringify(inside) : ""}\u0000${digest}`)
       .digest();
     let oversize = cuts.oversize.get(start);
     const markdown = format.kind === "markdown" || format.kind === "fwmd";
@@ -270,6 +399,7 @@ function* identify(
       ...(shape === undefined ? {} : { shape }),
       definitions: used,
       openDivs,
+      ...(inside ? { inside } : {}),
     });
     yield;
   }
@@ -306,13 +436,14 @@ export function* scanBlocks(
       break;
   }
   if (cuts === undefined || signal?.aborted) return undefined;
-  const blocks =
-    source.length === 0 ? [] : yield* identify(source, format, cuts, options.context ?? "", signal);
+  const runs: CutRun[] = [];
+  const blocks = source.length === 0 ? [] : yield* identify(source, format, cuts, options, runs);
   if (blocks === undefined) return undefined;
   return {
     format,
     length: source.length,
     blocks,
+    runs,
     frontMatterEnd: cuts.frontMatterEnd,
     context: cuts.context,
     vernacular: cuts.context?.vernacular,

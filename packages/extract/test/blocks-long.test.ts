@@ -105,23 +105,36 @@ function readAgain(body: string, ex: (typeof FORMATS)[number]) {
 }
 
 describe("what one keystroke in the middle reads again", () => {
-  // Where FieldWorks Markdown allows no cut this is the whole run: recorded, not limited, until it allows more.
+  // Characters of the new blocks in a document of about 120,000 (the table of #616). The long shapes FieldWorks Markdown
+  // gives no cut point in are still read whole.
   it(
-    "is one block, and a small one between flush-left paragraphs",
+    "is a piece of a long list, table or indented text, and the whole of what cannot be cut",
     () => {
-      const table: Record<string, unknown> = {};
+      const read: Record<string, number> = {};
       for (const [name, body] of Object.entries({
         "flush-left paragraphs": fill(words, PARA),
         ...CASES,
       })) {
         const fw = readAgain(body, fwmdExtractor);
         expect(fw.blocks, name).toBe(1);
-        table[name] = { document: body.length + 1, "read again": fw.chars };
+        read[name] = fw.chars;
       }
-      expect(
-        (table["flush-left paragraphs"] as { "read again": number })["read again"],
-      ).toBeLessThan(32 * 1024);
-      console.table(table);
+      expect(read).toEqual({
+        "flush-left paragraphs": 37,
+        "paragraphs indented 1 space": 11_442,
+        "paragraphs indented 3 spaces": 1848,
+        "`- ` paragraphs": 2168,
+        "`1. ` paragraphs": 2383,
+        "a loose list": 1985,
+        "list items of two paragraphs": 1494,
+        "paragraphs each with a `{.note}` line": 4879,
+        "a table of 3,000 rows": 3710,
+        "a tight list of 2,000 items": 3217,
+        "one line per verse": 120_012,
+        "one numbered line per verse": 120_024,
+        "a long quote": 120_016,
+        "a long `:::` div": 120_031,
+      });
     },
     SLOW,
   );
@@ -233,8 +246,9 @@ describe("the scan of a list with many indented fences or `<` lines", () => {
 });
 
 describe("the limit's edge", () => {
-  const list = (chars: number): string => {
-    const items = fill((i) => `- ${words(i)}`).split("\n");
+  // Lines of one paragraph, which nothing divides.
+  const verses = (chars: number): string => {
+    const items = fill(words).split("\n");
     let text = "";
     for (let i = 0; text.length < chars; i++) text += `${items[i % items.length]}\n`;
     return `${text.slice(0, chars - 1)}\n`;
@@ -244,7 +258,7 @@ describe("the limit's edge", () => {
     ["just over", LIMITS.markdownBlockMaxChars + 1, "block"],
   ])("a block %s 128 KB", (_, chars, skipped) => {
     for (const ex of FORMATS) {
-      const { source, outline } = scanString(list(chars), blockFormatOf(ex));
+      const { source, outline } = scanString(verses(chars), blockFormatOf(ex));
       expect(outline.blocks.map((b) => b.end - b.start)).toEqual([chars]);
       const reading = readBlock(source, outline, 0, { checkAnyway: false });
       expect(reading?.skipped, ex.id).toBe(skipped);
@@ -253,6 +267,25 @@ describe("the limit's edge", () => {
         ex.id,
       ).toEqual(skipped ? ["blocks.block-too-long"] : []);
       expect((reading?.spans.length ?? 0) > 0, ex.id).toBe(!skipped);
+    }
+  });
+});
+
+describe("a list, over 128 KB", () => {
+  const list = (chars: number): string => {
+    let text = "";
+    for (let i = 0; text.length < chars; i++) text += `- ${words(i)}\n`;
+    return text;
+  };
+  it("is read in pieces up to `markdownCutMaxChars`, and is one block with a notice over it", () => {
+    for (const ex of FORMATS) {
+      const cut = scanString(list(LIMITS.markdownBlockMaxChars * 2), blockFormatOf(ex)).outline;
+      expect(cut.blocks.filter((b) => b.oversize)).toEqual([]);
+      expect(Math.max(...cut.blocks.map((b) => b.end - b.start))).toBeLessThan(
+        2 * LIMITS.maxPieceChars,
+      );
+      const whole = scanString(list(LIMITS.markdownCutMaxChars + 1), blockFormatOf(ex)).outline;
+      expect(whole.blocks.map((b) => b.oversize)).toEqual(["block"]);
     }
   });
 });

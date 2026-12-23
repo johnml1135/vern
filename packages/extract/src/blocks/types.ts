@@ -1,5 +1,6 @@
-import type { DivStack, DocContext } from "../../vendor/markdown-it-fwmd/runs.js";
+import type { DivStack, DocContext, Inside } from "../../vendor/markdown-it-fwmd/runs.js";
 import type { Extractor } from "../types.ts";
+import type { CutRun } from "./cut-run.ts";
 
 /** How a text is cut into blocks and read. `whole` formats (XML, JSON, code, USFM) are one block. */
 export type BlockFormat =
@@ -40,6 +41,8 @@ export interface Block {
   readonly definitions: readonly string[];
   /** The `:::` divs open where the block starts, outermost first (fwmd). */
   readonly openDivs: DivStack;
+  /** The list or table the block starts inside of (Markdown, fwmd): `inside` of a `findCuts` cut. */
+  readonly inside?: Inside;
 }
 
 /** What one scan of a text found. Immutable; a new scan makes a new one. */
@@ -54,6 +57,8 @@ export interface BlockOutline {
   /** The front matter's `vernacular` and `analysis` tags (fwmd). */
   readonly vernacular?: string | undefined;
   readonly analysis?: string | undefined;
+  /** The long runs this scan cut with `findCuts`, for the next scan to search again only where the text changed. */
+  readonly runs?: readonly CutRun[];
   /** The index of the block holding `offset`; -1 when the text has no block (it is empty). */
   indexAt(offset: number): number;
 }
@@ -78,6 +83,11 @@ export const LIMITS = {
   minPieceChars: 1024,
   /** ... and at most about this long (the first cut point after it is taken). */
   maxPieceChars: 12 * 1024,
+  /**
+   * A run of Markdown longer than this is not given to `findCuts`, which parses it in one step. Up to it, a long list,
+   * table or indented text is read in pieces of at most `maxPieceChars`, or near it.
+   */
+  markdownCutMaxChars: 512 * 1024,
   /** One line over this is its own block, flagged `line` (design.md: "a single line over 100 KB can't be cut"). */
   longLineChars: 100_000,
   /** A whole-file format over this is not read unless asked (design.md: XML, JSON, code over 100 KB). */

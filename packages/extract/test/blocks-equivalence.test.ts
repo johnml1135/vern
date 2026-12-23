@@ -175,7 +175,7 @@ describe("a long block", () => {
   });
 
   it(
-    "markdown: a paragraph, list, quote or table with nowhere to cut is one block, and reads as the whole file",
+    "markdown: a paragraph or quote is one block, a list or table is pieces, and each reads as the whole file",
     () => {
       for (const make of [
         (i: number) =>
@@ -184,17 +184,16 @@ describe("a long block", () => {
         (i: number) => `> ${word(i)} ${word(i + 1)} *${word(i + 2)}*`,
         (i: number) => `| ${word(i)} | ${word(i + 1)} |`,
       ]) {
+        const cut = /^[-|]/.test(make(0));
         const lines = Array.from({ length: 16_000 }, (_, i) => make(i)).join("\n");
         const text = `${lines.startsWith("|") ? "| a | b |\n| - | - |\n" : ""}${lines}\n\nAfter.\n`;
         const { source, outline } = scanString(text, { kind: "markdown" });
-        expect(outline.blocks[0]?.oversize).toBe("block");
-        const read = readBlock(source, outline, 0, { checkAnyway: true });
-        const rest = outline.blocks.slice(1).flatMap((_, i) => {
-          return readBlock(source, outline, i + 1)?.spans ?? [];
-        });
-        expect(exact({ spans: [...(read?.spans ?? []), ...rest], diagnostics: [] })).toEqual(
-          exact(markdownExtractor.extract(text)),
+        expect(outline.blocks[0]?.oversize).toBe(cut ? undefined : "block");
+        expect(outline.blocks.length > 10).toBe(cut);
+        const spans = outline.blocks.flatMap(
+          (_, i) => readBlock(source, outline, i, { checkAnyway: true })?.spans ?? [],
         );
+        expect(exact({ spans, diagnostics: [] })).toEqual(exact(markdownExtractor.extract(text)));
       }
     },
     SLOW,

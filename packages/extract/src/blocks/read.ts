@@ -110,6 +110,7 @@ export function* blockSteps(
         offset: block.start,
         divs: block.openDivs,
         definitions: block.definitions,
+        ...(block.inside ? { inside: block.inside } : {}),
       });
       break;
     }

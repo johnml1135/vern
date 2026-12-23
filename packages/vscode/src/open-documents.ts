@@ -157,6 +157,8 @@ class Entry<V extends DocumentView> implements Doc<V> {
   #outlineAbort = new AbortController();
   #outlineEpoch = 0;
   #outlines = new Map<string, BlockOutline>();
+  /** The last outline of an earlier text, for the next scan to search only around the edit. */
+  #previous = new Map<string, BlockOutline>();
   #scanning = new Map<string, Promise<BlockOutline | undefined>>();
   #source: TextSource | undefined;
   #sourceVersion = -1;
@@ -211,7 +213,8 @@ class Entry<V extends DocumentView> implements Doc<V> {
       const version = this.version;
       const epoch = this.#outlineEpoch;
       const scanSignal = AbortSignal.any([this.signal, this.#outlineAbort.signal]);
-      shared = drive(scanBlocks(this.source(), format, { signal: scanSignal }), {
+      const previous = this.#previous.get(key);
+      shared = drive(scanBlocks(this.source(), format, { signal: scanSignal, previous }), {
         signal: scanSignal,
       }).then(
         (result) => {
@@ -255,6 +258,7 @@ class Entry<V extends DocumentView> implements Doc<V> {
     this.lineCount = lineCount;
     this.#source = undefined;
     this.#sourceVersion = -1;
+    for (const [key, outline] of this.#outlines) this.#previous.set(key, outline);
     this.clearOutlines();
   }
 
@@ -264,6 +268,7 @@ class Entry<V extends DocumentView> implements Doc<V> {
     this.#outlineEpoch++;
     this.#outlineAbort.abort();
     this.#outlines.clear();
+    this.#previous.clear();
     this.#scanning.clear();
     this.#source = undefined;
   }
