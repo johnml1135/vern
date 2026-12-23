@@ -18,7 +18,6 @@ import {
   cachePath,
   detectLibc,
   downloadUrl,
-  inspectPangloss,
   type Pin,
   parsePin,
   platformKey,
@@ -97,7 +96,7 @@ describe("pin file", () => {
     expect(platformKey("win32", "x64")).toBe("win32-x64");
     expect(platformKey("win32", "arm64")).toBe("win32-arm64");
     expect(platformKey("linux", "arm64")).toBe("linux-arm64");
-    expect(platformKey("linux", "arm")).toBe("linux-armhf");
+    expect(platformKey("linux", "arm")).toBeUndefined();
     expect(platformKey("darwin", "arm64")).toBe("darwin-arm64");
     expect(platformKey("darwin", "x64")).toBe("darwin-x64");
     expect(platformKey("win32", "ia32")).toBeUndefined();
@@ -105,12 +104,10 @@ describe("pin file", () => {
     expect(platformKey("linux", "ia32")).toBeUndefined();
     expect(platformKey("freebsd", "x64")).toBeUndefined();
   });
-  it("maps musl Linux to the alpine targets", () => {
-    expect(platformKey("linux", "x64", "musl")).toBe("alpine-x64");
-    expect(platformKey("linux", "arm64", "musl")).toBe("alpine-arm64");
+  it("has no platform key on musl Linux", () => {
+    expect(platformKey("linux", "x64", "musl")).toBeUndefined();
+    expect(platformKey("linux", "arm64", "musl")).toBeUndefined();
     expect(platformKey("linux", "x64", "glibc")).toBe("linux-x64");
-    // no musl 32-bit ARM build is published
-    expect(platformKey("linux", "arm", "musl")).toBeUndefined();
     // libc means nothing off Linux
     expect(platformKey("darwin", "arm64", "musl")).toBe("darwin-arm64");
     expect(platformKey("win32", "x64", "musl")).toBe("win32-x64");
@@ -145,9 +142,6 @@ describe("pin file", () => {
       "win32-arm64",
       "linux-x64",
       "linux-arm64",
-      "linux-armhf",
-      "alpine-x64",
-      "alpine-arm64",
       "darwin-x64",
       "darwin-arm64",
     ];
@@ -155,24 +149,6 @@ describe("pin file", () => {
     for (const k of targets) {
       expect(realPin.assets[k]?.sha256).toMatch(/^[0-9a-f]{64}$/);
     }
-  });
-  it("downloads the alpine asset on musl and the glibc one otherwise", async () => {
-    const two: Pin = {
-      ...pin,
-      assets: {
-        "linux-x64": { name: "g.bin", sha256: "a".repeat(64), size: 1 },
-        "alpine-x64": { name: "m.bin", sha256: "b".repeat(64), size: 1 },
-      },
-    };
-    const input = { pin: two, platform: "linux", arch: "x64", storageDir: store() };
-    expect(await inspectPangloss({ ...input, libc: "musl" })).toMatchObject({
-      kind: "needs-download",
-      asset: { name: "m.bin" },
-    });
-    expect(await inspectPangloss(input)).toMatchObject({
-      kind: "needs-download",
-      asset: { name: "g.bin" },
-    });
   });
 });
 
@@ -373,16 +349,22 @@ describe("resolvePangloss", () => {
     expect(await sha256File(target(dir))).toBe(FIXTURE_SHA);
   });
 
-  it("says plainly that a platform is unsupported", async () => {
-    const r = await resolvePangloss({
-      ...base,
-      platform: "darwin",
-      arch: "arm64",
-      storageDir: "/s",
-    });
+  it.each([
+    { name: "32-bit ARM Linux", arch: "arm", libc: "glibc", shown: "linux-arm)" },
+    { name: "Alpine x64", arch: "x64", libc: "musl", shown: "linux-x64, musl)" },
+    { name: "Alpine arm64", arch: "arm64", libc: "musl", shown: "linux-arm64, musl)" },
+  ] as const)("says plainly that $name is unsupported, and takes a named binary", async (m) => {
+    hits = [];
+    const input = { pin: realPin, platform: "linux", arch: m.arch, libc: m.libc, fetch: toLocal };
+    const r = await resolvePangloss({ ...input, storageDir: "/none" });
     expect(r).toMatchObject({
       kind: "unsupported",
-      message: expect.stringContaining("darwin-arm64"),
+      message: expect.stringContaining(`does not support this platform (${m.shown}`),
     });
+    expect(r).toMatchObject({ message: expect.stringContaining("vern.pangloss.path") });
+    expect(hits).toEqual([]);
+    expect(
+      await resolvePangloss({ ...input, storageDir: "/none", override: "/my/pangloss" }),
+    ).toEqual({ kind: "ready", path: "/my/pangloss", source: "override" });
   });
 });

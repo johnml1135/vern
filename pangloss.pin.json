@@ -3,16 +3,6 @@
   "repo": "sillsdev/PanGloss",
   "tag": "v0.49.0",
   "assets": {
-    "alpine-arm64": {
-      "name": "pangloss-alpine-arm64",
-      "sha256": "468c068a1ed9e400bb41e4587c0d7fec86a27bc8a6e210f4d773a84b825da48a",
-      "size": 22307368
-    },
-    "alpine-x64": {
-      "name": "pangloss-alpine-x64",
-      "sha256": "78d2c353d0a61841f428f5f89157afc56284c311d1799773c21b981788901d9f",
-      "size": 25649992
-    },
     "darwin-arm64": {
       "name": "pangloss-osx-arm64",
       "sha256": "11e5afcb8c1a2c2d3cf5d03e901ca7e1efcc222686cc24506bdbefaa76376e10",
@@ -27,11 +17,6 @@
       "name": "pangloss-linux-arm64",
       "sha256": "507f1da05348ba951a30afc7b1b326f985455a37aeedfe393c9286ca1df9b0cc",
       "size": 22591536
-    },
-    "linux-armhf": {
-      "name": "pangloss-linux-armhf",
-      "sha256": "50bf14ba7ff41e9ae430c999e040c64bc6cb0e685f9886876cf6203c6cd6719d",
-      "size": 22807844
     },
     "linux-x64": {
       "name": "pangloss-linux-x64",

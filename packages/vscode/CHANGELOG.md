@@ -4,6 +4,12 @@ Releases are also listed, with generated notes, on the [GitHub releases page](ht
 
 ## Unreleased
 
+### Breaking changes
+
+- **Three platforms are no longer built:** `linux-armhf` (32-bit ARM Linux), `alpine-x64` and `alpine-arm64` (Alpine Linux). They cost build time in every PanGloss release and few people use them. A Vern already installed on one of them stays at the last version published for it and gets no updates.
+
+### Other changes
+
 - While Vern is running, a Text Policy file that PanGloss refuses after a hand edit, a pull or an undo now brings a warning that names the file, once, and the file is left as it is. It used to be noted only in the Vern output, where a file already wrong when the grammar starts is still noted ([#660](https://github.com/johnml1135/vern/issues/660)). A PanGloss that has stopped or is restarting is no longer reported as having refused a change, and a change made in the picker then stays in the file.
 - The file in your active editor is now checked first, starting at your cursor, as it was meant to be. A file visible beside it is checked alongside it; files you have open but cannot see now wait until the active file is finished, until you click one ([#583](https://github.com/johnml1135/vern/issues/583), [#675](https://github.com/johnml1135/vern/issues/675)).
 - Two open projects whose files have the same name are now told apart by their folders, as in **tam (tam)** and **tam (tam-old)**: in the list of selected words, on the status bar and its hover, and where Vern says a project's roots were refused or its files changed. The list used to add the name of Vern's own copy folder, and the status bar added nothing. Other places still name both alike ([#677](https://github.com/johnml1135/vern/issues/677)).

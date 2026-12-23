@@ -32,24 +32,21 @@ export function parsePin(json: string): Pin {
 export type Libc = "glibc" | "musl";
 
 /**
- * The pin key (= the vsce target) for this machine. Alpine is musl Linux: VS Code installs the
- * `alpine-*` vsix there, and a glibc binary does not run on it, so `libc` picks `alpine-*` over
- * `linux-*`. 32-bit ARM exists only for glibc (`linux-armhf`, node's `arm`).
+ * The pin key (= the vsce target) for this machine. The Linux builds need glibc, so musl Linux
+ * (Alpine) has no key: the glibc binary would not start there.
  */
 export function platformKey(
   platform: string,
   arch: string,
   libc: Libc = "glibc",
 ): string | undefined {
+  if (arch !== "x64" && arch !== "arm64") return undefined;
   switch (platform) {
     case "win32":
-      return arch === "x64" || arch === "arm64" ? `win32-${arch}` : undefined;
     case "darwin":
-      return arch === "x64" || arch === "arm64" ? `darwin-${arch}` : undefined;
+      return `${platform}-${arch}`;
     case "linux":
-      if (arch === "x64" || arch === "arm64")
-        return `${libc === "musl" ? "alpine" : "linux"}-${arch}`;
-      return arch === "arm" && libc === "glibc" ? "linux-armhf" : undefined;
+      return libc === "glibc" ? `linux-${arch}` : undefined;
     default:
       return undefined;
   }
@@ -177,7 +174,7 @@ export async function resolvePangloss(input: ResolveInput): Promise<Resolution> 
         kind: "unsupported",
         platform: found.platform,
         arch: found.arch,
-        message: `Vern has no PanGloss build for ${found.platform}-${found.arch} (Windows x64 and arm64, Linux x64, arm64 and armhf, Alpine x64 and arm64, macOS x64 and arm64 only). Set vern.pangloss.path to use your own binary.`,
+        message: `Vern does not support this platform (${found.platform}-${found.arch}${input.libc === "musl" ? ", musl" : ""}), only Windows, macOS and glibc Linux on x64 and arm64. To try your own PanGloss build, set vern.pangloss.path.`,
       };
     case "corrupt":
       // A truncated or edited cache entry: drop it and fetch it again.
