@@ -67,7 +67,7 @@ Next to bold or italic, the Rich Text Editor can save a letter as a code such as
 
 ![The quick fix on a word whose first letter is saved as a code](img/fwmd-coded-quickfix.png)
 
-A word with bold, italic or strikethrough that starts or ends inside it gets its fixes too. A fix changes only the letters that differ, so the bold covers the same letters afterwards. Here the first four code points are bold and the fix adds letters after them:
+A word with bold, italic or strikethrough that starts or ends inside it gets its fixes too. A fix changes only the letters that differ, so the bold covers the same letters afterwards. Here the first two letters are bold and the fix adds a letter after the rest:
 
 ![The quick fix on a word whose first letters are bold](img/fwmd-partly-bold-quickfix.png)
 

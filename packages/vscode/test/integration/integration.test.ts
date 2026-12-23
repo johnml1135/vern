@@ -761,12 +761,14 @@ suite("vern integration on the tam sample", () => {
     await vscode.commands.executeCommand("workbench.action.files.revert");
 
     // Bold that ends inside the word (#686): the fix changes the letters after it and leaves the markers.
-    const [head, tail] = [typo.slice(0, 4), typo.slice(4)];
+    // The fixture's word with a known suggestion (integration-fixture.mjs SUGGEST_WORD): செல்வா for செல்வான்.
+    const cut = "\u0b9a\u0bc6\u0bb2\u0bcd\u0bb5\u0bbe";
+    const [head, tail] = [cut.slice(0, 4), cut.slice(4)];
     const half = join(dir, "partly-bold.fw.md");
     writeFileSync(half, `---\nfwmd: 1\n---\n\n[**${head}**${tail}]{lang=ta}\n`);
     const halfDoc = await vscode.workspace.openTextDocument(vscode.Uri.file(half));
     const halfEditor = await vscode.window.showTextDocument(halfDoc);
-    const onHalf = () => api.spellFindings(halfDoc.uri).find((f) => f.word === typo);
+    const onHalf = () => api.spellFindings(halfDoc.uri).find((f) => f.word === cut);
     await until(() => onHalf() !== undefined, "the finding on the partly bold word", 120_000);
     const bold = onHalf();
     assert.ok(bold);
@@ -783,7 +785,7 @@ suite("vern integration on the tam sample", () => {
       new vscode.Range(halfDoc.positionAt(bold.start), halfDoc.positionAt(bold.end)),
       vscode.CodeActionKind.QuickFix.value,
     );
-    const wanted = `${typo}\u0ba9\u0bcd`;
+    const wanted = `${cut}\u0ba9\u0bcd`;
     const longer = offered.find((a) => a.edit && a.title.includes(wanted));
     assert.ok(
       longer?.edit,
