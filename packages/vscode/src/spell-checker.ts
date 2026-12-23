@@ -78,13 +78,21 @@ export interface LetterMark {
   end: number;
   letter: string;
   script: string;
+  /** The file's text there is longer than the letter: it may be saved as a code (#685). */
+  coded?: true;
 }
 
 /**
  * Places PanGloss's code-point positions (`at`, counting the word as sent) in the document. A letter that is not where
- * PanGloss says it is (a reply that does not fit the word) is left out rather than drawn on other letters.
+ * PanGloss says it is (a reply that does not fit the word) is left out rather than drawn on other letters. `units`
+ * (`RawWord.units`) places the letters of a word whose file text is longer than the word.
  */
-export function marksOf(word: string, start: number, v: CheckVerdict): LetterMark[] {
+export function marksOf(
+  word: string,
+  start: number,
+  v: CheckVerdict,
+  units?: RoutedWord["units"],
+): LetterMark[] {
   const named: { at: number; letter: string; script: string }[] = [
     ...(v.fix?.changes ?? []).map((c) => ({ at: c.at, letter: c.from, script: c.fromScript })),
     ...(v.foreignLetters ?? []),
@@ -92,8 +100,16 @@ export function marksOf(word: string, start: number, v: CheckVerdict): LetterMar
   const out: LetterMark[] = [];
   for (const n of named) {
     const r = utf16Range(word, n.at, n.letter);
-    if (r)
-      out.push({ start: start + r.start, end: start + r.end, letter: n.letter, script: n.script });
+    if (!r) continue;
+    const from = units?.[r.start]?.[0] ?? r.start;
+    const to = units?.[r.end - 1]?.[1] ?? r.end;
+    out.push({
+      start: start + from,
+      end: start + to,
+      letter: n.letter,
+      script: n.script,
+      ...(to - from !== n.letter.length ? { coded: true as const } : {}),
+    });
   }
   return out.sort((a, b) => a.start - b.start);
 }
@@ -145,7 +161,7 @@ export function verdictToRawFinding(
     );
   const category = categoryOf(v);
   if (!category) return undefined;
-  const marks = marksOf(w.text, w.start, v);
+  const marks = marksOf(w.text, w.start, v, w.units);
   return {
     start: w.start,
     end: w.end,

@@ -183,9 +183,16 @@ export async function wordsOfExtraction(
       return { words, failed: `word segmentation failed: ${r.error.message}` };
     }
     for (const w of r.value) {
-      const [start, end] = w.piece.span.map.rangeToRaw([w.piece.at + w.start, w.piece.at + w.end]);
       const { span, at, text } = w.piece;
+      const [start, end] = span.map.rangeToRaw([at + w.start, at + w.end]);
       const word: RawWord = { text: text.slice(w.start, w.end), start, end };
+      // Longer in the file than as a word (a reference, markup inside it): say where each unit is (#685).
+      if (end - start !== w.end - w.start)
+        word.units = Array.from({ length: w.end - w.start }, (_, i) => {
+          const unit = at + w.start + i;
+          const [a, b] = span.map.rangeToRaw([unit, unit + 1]);
+          return [a - start, b - start] as const;
+        });
       // A word touching an edge the window made (not whitespace or the span's end) may be longer.
       if (w.start === 0 && at > 0 && !/\s/.test(span.text.charAt(at - 1))) word.cutAtStart = true;
       const after = at + text.length;

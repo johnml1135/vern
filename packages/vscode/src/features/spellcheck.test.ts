@@ -985,6 +985,110 @@ describe("features/spellcheck severity, ignore, hold-back, degradation, and fix-
     expect(acts.find((a) => a.disabled)?.title).toContain("markup");
   });
 
+  // #685: the Rich Text Editor saves a letter next to bold as a numeric reference.
+  describe("a word with a letter saved as a code (#685)", () => {
+    const text = "**\u0b85\u0bb5\u0ba9\u0bcd.**&#2960;\u0b95\u0bcd";
+    const word = "\u0b90\u0b95\u0bcd";
+    type Act = {
+      title: string;
+      kind: string;
+      disabled?: unknown;
+      edit?: { edits: [vscode.Range, string][] };
+    };
+    const actionsOf = async (d: MockTextDocument, diags: { range: vscode.Range }[]) => {
+      const at = diags.filter((x) => d.getText(x.range).startsWith("&#"));
+      expect(at).toHaveLength(1);
+      return (await h.state.provider?.provideCodeActions(
+        d,
+        undefined,
+        { diagnostics: at, only: undefined },
+        { onCancellationRequested: () => {} },
+      )) as Act[];
+    };
+    const applied = (d: MockTextDocument, [range, to]: [vscode.Range, string]) =>
+      d.text.slice(0, d.offsetAt(range.start)) + to + d.text.slice(d.offsetAt(range.end));
+    const open = async (verdict: CheckVerdict, suggestions?: string[]) => {
+      await setup(
+        (w) => (w === word ? verdict : { status: "accepted" }),
+        suggestions ? { suggestions, choices: [] } : undefined,
+      );
+      const d = mkDoc("a.md", 1, text, "markdown");
+      const diags = (await shown(d)) as unknown as { range: vscode.Range }[];
+      return { d, diags };
+    };
+
+    it("offers a suggestion that keeps a code where the bold needs one", async () => {
+      const { d, diags } = await open({ status: "misspelled" }, ["\u0b92\u0b95\u0bcd"]);
+      const acts = await actionsOf(d, diags);
+      expect(acts.some((a) => a.disabled)).toBe(false);
+      const fix = acts.find((a) => a.edit);
+      expect(applied(d, fix?.edit?.edits[0] as [vscode.Range, string])).toBe(
+        "**\u0b85\u0bb5\u0ba9\u0bcd.**&#2962;\u0b95\u0bcd",
+      );
+    });
+
+    it("is changed by the look-alike quick fix and by Fix all", async () => {
+      const { d, diags } = await open({
+        status: "wrong-script",
+        fix: {
+          word: "\u0b92\u0b95\u0bcd",
+          changes: [{ at: 0, from: "\u0b90", to: "\u0b92", fromScript: "Taml", toScript: "Taml" }],
+        },
+      });
+      const acts = await actionsOf(d, diags);
+      const want = "**\u0b85\u0bb5\u0ba9\u0bcd.**&#2962;\u0b95\u0bcd";
+      const quick = acts.find((a) => a.kind === "quickfix" && a.edit);
+      expect(applied(d, quick?.edit?.edits[0] as [vscode.Range, string])).toBe(want);
+      const all = acts.find((a) => a.kind === "source.fixAll");
+      expect(all?.edit?.edits).toHaveLength(1);
+      expect(applied(d, all?.edit?.edits[0] as [vscode.Range, string])).toBe(want);
+    });
+
+    it("keeps the markup of a hyphenated word whose bold ends inside it", async () => {
+      const joined = "\u0b85\u0bb5\u0ba9\u0bcd-\u0b90\u0b95\u0bcd";
+      await setup((w) => ({ status: w === joined ? "misspelled" : "accepted" }), {
+        suggestions: ["x"],
+        choices: [],
+      });
+      const d = mkDoc("h.md", 1, text.replace(".**", "-**"), "markdown");
+      const diags = (await shown(d)) as never[];
+      const acts = (await h.state.provider?.provideCodeActions(
+        d,
+        undefined,
+        { diagnostics: diags, only: undefined },
+        { onCancellationRequested: () => {} },
+      )) as Act[];
+      expect(acts.some((a) => a.edit)).toBe(false);
+      expect(acts.some((a) => a.disabled)).toBe(true);
+    });
+
+    it("draws the letter box on the letter after the code", async () => {
+      await setup((w) =>
+        w === word
+          ? {
+              status: "incomplete",
+              limits: ["invalid_shape"],
+              foreignLetters: [{ at: 1, letter: "\u0b95", script: "Cyrl" }],
+            }
+          : { status: "accepted" },
+      );
+      const d = mkDoc("box.md", 1, text, "markdown");
+      h.state.editors = [
+        {
+          document: d,
+          visibleRanges: [
+            new vscode.Range(new vscode.Position(0, 0), new vscode.Position(0, text.length)),
+          ],
+          setDecorations: (_t, r) => void h.state.painted.push(r),
+        },
+      ];
+      await shown(d);
+      const at = text.indexOf("&#2960;") + "&#2960;".length;
+      const last = h.state.painted.at(-1) as vscode.Range[];
+      expect(last.map((r) => [r.start.character, r.end.character])).toEqual([[at, at + 1]]);
+    });
+  });
+
   it("orders the menu: Fix to (5), This word is fine, Add stem (3), Other, Edit added words", async () => {
     const noun = {
       id: `sig_${"a".repeat(64)}`,

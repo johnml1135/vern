@@ -19,7 +19,10 @@ import {
 import {
   type BlockOutline,
   drive,
+  isCharacterReference,
+  type Rewrite,
   readBlockSteps,
+  rewriterOf,
   scanBlocks,
   type TextSource,
 } from "@vern/extract";
@@ -354,7 +357,8 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
     const ranges = findings.flatMap((f) =>
       (f.marks ?? []).flatMap((m) => {
         const r = new vscode.Range(doc.positionAt(m.start), doc.positionAt(m.end));
-        return doc.getText(r) === m.letter ? [r] : [];
+        const there = doc.getText(r);
+        return there === m.letter || (m.coded && isCharacterReference(there)) ? [r] : [];
       }),
     );
     if (ranges.length > 0) outlined.add(key);
@@ -912,6 +916,9 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
     return [why, fine, show];
   }
 
+  const rewriterFor = (doc: vscode.TextDocument) =>
+    rewriterOf({ path: doc.uri.fsPath, text: doc.getText(), languageId: doc.languageId });
+
   const provider: vscode.CodeActionProvider = {
     async provideCodeActions(doc, _range, ctx, token) {
       const abort = new AbortController();
@@ -932,21 +939,28 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
             actions.push(a);
             continue;
           }
-          const r = await controller.fixesFor(
-            asDoc(doc),
-            doc.offsetAt(d.range.start),
-            doc.getText(d.range),
-            abort.signal,
-          );
+          const range = [doc.offsetAt(d.range.start), doc.offsetAt(d.range.end)] as const;
+          const shown = doc.getText(d.range);
+          const found = controller.findingAt(asDoc(doc), range[0], range[1]);
+          // A word with a letter saved as a code reads as the finding's word; one with markup inside does not.
+          let word = shown;
+          let rewriter: (() => Rewrite) | undefined;
+          if (found && shown !== found.word) {
+            rewriter = rewriterFor(doc);
+            if (rewriter?.()(range, found.word, found.word) !== undefined) word = found.word;
+          }
+          const r = await controller.fixesFor(asDoc(doc), range[0], word, abort.signal);
           if (!r) {
             actions.push(...markupActions(doc, d, root));
             continue;
           }
           for (const fix of r.fixes) {
+            const to = rewriter ? rewriter()(range, word, fix.replacement) : fix.replacement;
+            if (to === undefined) continue;
             const a = new vscode.CodeAction(fix.title, vscode.CodeActionKind.QuickFix);
             a.diagnostics = [d];
             a.edit = new vscode.WorkspaceEdit();
-            a.edit.replace(doc.uri, d.range, fix.replacement);
+            a.edit.replace(doc.uri, d.range, to);
             actions.push(a);
           }
           if (r.stillLooking) {
@@ -955,7 +969,7 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
             a.command = {
               command: STILL_LOOKING_COMMAND,
               title: "Still looking",
-              arguments: [doc.uri, doc.offsetAt(d.range.start), doc.getText(d.range)],
+              arguments: [doc.uri, range[0], word],
             };
             actions.push(a);
           }
@@ -1028,9 +1042,17 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
           vscode.CodeActionKind.SourceFixAll,
         );
         a.edit = new vscode.WorkspaceEdit();
+        const at = (f: { start: number; end: number }) =>
+          new vscode.Range(doc.positionAt(f.start), doc.positionAt(f.end));
+        const write = all.some((f) => doc.getText(at(f)) !== f.word)
+          ? rewriterFor(doc)?.()
+          : undefined;
         for (const f of all) {
-          const range = new vscode.Range(doc.positionAt(f.start), doc.positionAt(f.end));
-          if (doc.getText(range) === f.word) a.edit.replace(doc.uri, range, f.replacement);
+          const range = at(f);
+          const to =
+            write?.([f.start, f.end], f.word, f.replacement) ??
+            (doc.getText(range) === f.word ? f.replacement : undefined);
+          if (to !== undefined) a.edit.replace(doc.uri, range, to);
         }
         actions.push(a);
       }

@@ -17,6 +17,11 @@ export interface RawWord {
   /** Set when a window cut the word's piece at this edge, so the word may be longer than it looks. */
   cutAtStart?: true;
   cutAtEnd?: true;
+  /**
+   * Set when the file's text is longer than the word (a letter saved as a code, markup inside it): where each UTF-16
+   * unit of `text` is, as `[start, end)` from the word's `start`.
+   */
+  units?: readonly (readonly [number, number])[];
   /** The languages declared for the word's span, when the run knew the file's language sources. */
   languages?: readonly string[];
 }
