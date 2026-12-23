@@ -5,8 +5,8 @@ import {
   type PanGlossEngine,
   type Result,
 } from "@vern/engine";
+import type { PickerRequest } from "@vern/extract/fwmd-api";
 import { describe, expect, it, vi } from "vitest";
-import type { PickerRequest } from "./fwmd-api.ts";
 import {
   grammarFor,
   type PickerGrammar,

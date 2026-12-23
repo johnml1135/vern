@@ -8,6 +8,9 @@
     ".": {
       "types": "./src/index.ts",
       "default": "./src/index.ts"
+    },
+    "./fwmd-api": {
+      "types": "./vendor/markdown-it-fwmd/vscode-api.d.cts"
     }
   },
   "dependencies": {

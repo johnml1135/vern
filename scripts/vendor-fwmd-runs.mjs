@@ -1,7 +1,7 @@
 // Builds FieldWorks Markdown's parser (`markdown-it-fwmd/runs`) at the commit in fwmd.pin.json into
 // packages/extract/vendor/markdown-it-fwmd/, which is committed (#563). So `npm ci` and the `check` job need no network
 // and no FWMD build. Run it after moving the pin: `node scripts/vendor-fwmd-runs.mjs`. markdown-it stays external: vern
-// installs it itself and the block scan uses it too.
+// installs it itself and the block scan uses it too. The extension's API types come from the same commit.
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
@@ -67,6 +67,11 @@ try {
   run("npx", ["tsc", "-p", "tsconfig.esm.json", "--emitDeclarationOnly", "--outDir", types], pkg);
   for (const name of ["runs", "check", "cut", "ws", "yaml"])
     copyFileSync(join(types, `${name}.d.ts`), join(out, `${name}.d.ts`));
+
+  // The extension's API types, which FWMD publishes as `@fwmd/editor/vscode-api` from its next release. Both files hold
+  // types only, so each is a declaration file as it stands.
+  for (const name of ["vscode-api", "shared-types"])
+    copyFileSync(join(tmp, "packages/editor/src", `${name}.cts`), join(out, `${name}.d.cts`));
 
   copyFileSync(join(pkg, "LICENSE"), join(out, "LICENSE"));
   const spans = join(pkg, "node_modules/markdown-it-bracketed-spans");

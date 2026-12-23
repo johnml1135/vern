@@ -1,5 +1,5 @@
+import type { FwmdApi, WritingSystemMap, WritingSystemProvider } from "@vern/extract/fwmd-api";
 import type { WsInfo } from "@vern/fieldworks/types";
-import type { FwmdApi, WritingSystemMap, WritingSystemProvider } from "./fwmd-api.ts";
 
 /**
  * What the projects' writing-system files declare, the chosen project's first and then each other grammar project's

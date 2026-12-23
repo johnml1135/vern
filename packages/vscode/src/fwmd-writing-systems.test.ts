@@ -1,6 +1,6 @@
+import type { FwmdApi, WritingSystemProvider } from "@vern/extract/fwmd-api";
 import type { WsInfo } from "@vern/fieldworks/types";
 import { describe, expect, it } from "vitest";
-import type { FwmdApi, WritingSystemProvider } from "./fwmd-api.ts";
 import { type FwmdHost, FwmdWritingSystems, writingSystemMap } from "./fwmd-writing-systems.ts";
 
 const ws = (id: string, more: Partial<WsInfo> = {}): WsInfo => ({
@@ -23,7 +23,7 @@ function setup(extension: "good" | "absent" | "old" | "throws-on-activate" | "th
   const seen = { activated: 0, changes: 0, disposed: 0, log: [] as string[] };
   let provider: WritingSystemProvider | undefined;
   let installed = extension !== "absent";
-  const api: FwmdApi = {
+  const api: Pick<FwmdApi, "apiVersion" | "registerWritingSystems"> = {
     apiVersion: 1,
     registerWritingSystems: (p) => {
       if (extension === "throws-on-register") throw new Error("boom");

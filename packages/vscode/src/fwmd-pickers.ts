@@ -8,9 +8,9 @@ import {
   type PanGlossEngine,
   type Result,
 } from "@vern/engine";
+import type { FwmdApi, PickerRequest, PickerResult } from "@vern/extract/fwmd-api";
 import type { WsInfo } from "@vern/fieldworks/types";
 import type * as vscode from "vscode";
-import type { PickerApi, PickerRequest, PickerResult } from "./fwmd-api.ts";
 
 export interface PickerGrammar {
   project: string;
@@ -242,7 +242,7 @@ export function pickFromLexicon(
 
 /** Fills FieldWorks Markdown's gloss and morpheme pickers until disposed, which closes an open one. */
 export function registerPickers(api: unknown, host: PickerHost): { dispose(): void } | undefined {
-  const fwmd = api as Partial<PickerApi> | undefined;
+  const fwmd = api as Partial<FwmdApi> | undefined;
   if (typeof fwmd?.registerPicker !== "function") return undefined;
   const gone = new AbortController();
   const registered = (["gloss", "morpheme"] as const).map((kind) =>

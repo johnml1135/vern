@@ -1,5 +1,5 @@
+import type { FwmdApi, LiveEditor } from "@vern/extract/fwmd-api";
 import * as vscode from "vscode";
-import type { LiveApi, LiveEditor } from "../fwmd-api.ts";
 
 /**
  * What a feature may ask of an editor. A `vscode.TextEditor` is one as it stands; FieldWorks Markdown's Rich editor
@@ -26,6 +26,9 @@ const LIVE_MEMBERS = [
   "onDidChangeLiveEditorSelection",
   "onDidChangeLiveEditorVisibleRanges",
 ] as const;
+
+/** The members of FwmdApi that follow and drive the Rich editor. FWMD 0.2.0 has none, so `attach` tests for them. */
+type LiveApi = Pick<FwmdApi, (typeof LIVE_MEMBERS)[number]>;
 
 const viewOf = (e: LiveEditor): EditorView => ({
   live: true,
