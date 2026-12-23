@@ -467,21 +467,102 @@ describe("RootFinderController and rows of a project it no longer shows (#654)",
     ]);
   });
 
-  it("keeps what an Accept still writing says and settles out of the project shown next", async () => {
-    const t = await setup({}, { projects: two });
-    await t.c.run();
-    const key = t.c.state().rows[0]?.key as string;
+  /** Holds `engine[method]` until released. */
+  const hold = (engine: FakeEngine, method: "check" | "lexicon") => {
     let release = () => {};
     const gate = new Promise<void>((r) => (release = r));
-    const check = t.engine.check.bind(t.engine);
-    t.engine.check = async (...args) => {
+    let entered = () => {};
+    const reached = new Promise<void>((r) => (entered = r));
+    const real = (engine[method] as (...a: unknown[]) => Promise<unknown>).bind(engine);
+    (engine as unknown as Record<string, unknown>)[method] = async (...args: unknown[]) => {
+      entered();
       await gate;
-      return check(...args);
+      return real(...args);
     };
-    const accept = t.c.accept("/p", [{ key }]);
-    await t.c.setFilter({ pattern: "x^" }, "/q");
-    release();
-    await accept;
-    expect(t.c.state().notes).toEqual([]);
+    return { reached, release: () => release() };
+  };
+
+  it.each([
+    ["writing", "lexicon"],
+    ["re-checking", "check"],
+  ] as const)(
+    "says once, naming the project, what an Accept still %s did when the view has moved on",
+    async (_when, method) => {
+      const lines: string[] = [];
+      const t = await setup(
+        { inactiveStems: ["kitab"] },
+        { projects: two, log: (l) => void lines.push(l) },
+      );
+      await t.c.run();
+      const key = t.c.state().rows[0]?.key as string;
+      const held = hold(t.engine, method);
+      const accept = t.c.accept("/p", [{ key }]);
+      await held.reached;
+      await t.c.setFilter({ pattern: "" }, "/q");
+      held.release();
+      expect(await accept).toEqual({ ok: true, value: 1 });
+      const notes = t.c.state().notes;
+      expect(notes).toHaveLength(1);
+      expect(notes[0]).toMatch(/^Added 1 root to Swahili, the project shown before\. .*kitab/);
+      expect(lines).toContain(`Vern roots: ${notes[0]}`);
+      // Nothing of it is settled out of the project shown next.
+      await t.c.run();
+      expect(t.c.state().rows).toHaveLength(3);
+    },
+  );
+
+  it("names the project when a write fails after the view has moved on", async () => {
+    const t = await setup(
+      {},
+      {
+        projects: two,
+        store: () => ({ ok: false, error: { code: "no_workspace", message: "open a folder" } }),
+      },
+    );
+    await t.c.run();
+    const accept = t.c.accept("/p", [{ key: t.c.state().rows[0]?.key as string }]);
+    // The failure is still on its way: the view moves before it is read.
+    const switched = t.c.setFilter({ pattern: "" }, "/q");
+    expect((await accept).ok).toBe(false);
+    await switched;
+    expect(t.c.state().error).toBeUndefined();
+    expect(t.c.state().notes).toEqual([
+      "Could not add roots to Swahili, the project shown before: open a folder",
+    ]);
   });
+
+  it.each([
+    ["written", undefined, "Ignored 1 word in Swahili, the project shown before."],
+    [
+      "not written",
+      "disk full",
+      "Could not ignore 1 word in Swahili, the project shown before: disk full",
+    ],
+  ])(
+    "says that an ignore list %s after the view moved on, and settles nothing there",
+    async (_how, error, note) => {
+      let release = () => {};
+      const gate = new Promise<void>((r) => (release = r));
+      const t = await setup(
+        {},
+        {
+          projects: two,
+          ignore: async () => {
+            await gate;
+            if (error) throw new Error(error);
+          },
+        },
+      );
+      await t.c.run();
+      const ignoring = t.c.ignore("/p", [
+        t.c.state().rows.find((r) => r.stem === "kit")?.key ?? "",
+      ]);
+      await t.c.setFilter({ pattern: "" }, "/q");
+      release();
+      await ignoring;
+      expect(t.c.state().notes).toEqual([note]);
+      await t.c.run();
+      expect(t.c.state().rows).toHaveLength(3);
+    },
+  );
 });

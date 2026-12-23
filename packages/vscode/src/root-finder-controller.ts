@@ -419,11 +419,21 @@ export class RootFinderController {
     for (const row of this.#rows())
       if (keys.includes(row.key)) for (const w of row.words) words.add(w.word);
     if (words.size === 0) return;
-    await this.#deps.ignore(project, [...words]);
-    // The view moved on while the list was written: nothing of this belongs to what it shows now.
-    if (project !== this.#project) return;
+    const label = this.#labelOf(project);
+    const count = `${words.size} word${words.size === 1 ? "" : "s"}`;
+    try {
+      await this.#deps.ignore(project, [...words]);
+    } catch (e) {
+      if (project === this.#project) throw e;
+      return this.#tellElsewhere(
+        `Could not ignore ${count} in ${label}, the project shown before: ${message(e)}`,
+      );
+    }
+    // The view moved on while the list was written: the rows it shows now are not these.
+    if (project !== this.#project)
+      return this.#tellElsewhere(`Ignored ${count} in ${label}, the project shown before.`);
     for (const w of words) this.#settled.add(w);
-    this.#notes.push(`Ignored ${words.size} word${words.size === 1 ? "" : "s"}.`);
+    this.#notes.push(`Ignored ${count}.`);
     this.#deps.changed();
   }
 
@@ -462,6 +472,7 @@ export class RootFinderController {
       if (failures.length > 0) this.#deps.changed();
       return { ok: true, value: 0 };
     }
+    const label = this.#labelOf(project);
     const saved = await saveStems(
       {
         engineFor: (p) => this.#deps.engine(p),
@@ -470,17 +481,31 @@ export class RootFinderController {
       project,
       chosen.map((c) => c.item),
     );
-    if (!saved.ok) return this.#acceptFailed(saved.error);
+    if (!saved.ok) {
+      if (project === this.#project) return this.#acceptFailed(saved.error);
+      this.#tellElsewhere(
+        `Could not add roots to ${label}, the project shown before: ${saved.error.message}`,
+      );
+      return saved;
+    }
     const { written, applied } = saved.value;
     this.#deps.accepted(project);
     if (applied.ok) this.#deps.lexiconTaken(project);
     const n = written.added.length;
-    // The view moved on while the roots were written: they are saved, and the notes are not this project's.
-    if (project !== this.#project) return { ok: true, value: n };
-    this.#notes.push(
-      `Added ${n} root${n === 1 ? "" : "s"}${written.skipped.length ? `, ${written.skipped.length} already there` : ""}.`,
-    );
+    const roots = `${n} root${n === 1 ? "" : "s"}`;
+    const already = written.skipped.length ? `, ${written.skipped.length} already there` : "";
     const notice = saveNotice(applied, saved.value.fingerprint);
+    /** The view moved on: the roots are saved, and what there is to say goes in one note naming their project. */
+    const elsewhere = (more?: string) => {
+      this.#tellElsewhere(
+        [`Added ${roots} to ${label}, the project shown before${already}.`, notice, more]
+          .filter(Boolean)
+          .join(" "),
+      );
+      return { ok: true as const, value: n };
+    };
+    if (project !== this.#project) return elsewhere();
+    this.#notes.push(`Added ${roots}${already}.`);
     if (notice) this.#notes.push(notice);
     if (!applied.ok) {
       this.#deps.changed();
@@ -488,11 +513,25 @@ export class RootFinderController {
     }
     const asked = [...new Set(chosen.flatMap((c) => c.row.words.map((w) => w.word)))];
     const after = await this.#check(project, asked);
-    if (project !== this.#project) return { ok: true, value: n };
+    if (project !== this.#project)
+      return elsewhere(
+        after.ok ? undefined : `Could not re-check the words: ${after.error.message}`,
+      );
     if (after.ok) for (const w of after.value) this.#settled.add(w);
     else this.#notes.push(`Could not re-check the words: ${after.error.message}`);
     this.#deps.changed();
     return { ok: true, value: n };
+  }
+
+  #labelOf(project: string): string {
+    return this.#deps.projects().find((p) => p.project === project)?.label ?? "another project";
+  }
+
+  /** How an action ended for a project the view has since left: it is never silent. */
+  #tellElsewhere(note: string): void {
+    if (!this.#notes.includes(note)) this.#notes.push(note);
+    this.#deps.log(`Vern roots: ${note}`);
+    this.#deps.changed();
   }
 
   #acceptFailed(error: EngineError): Result<number> {
