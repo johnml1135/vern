@@ -6,13 +6,14 @@ import { describe, expect, it } from "vitest";
 import {
   blockFormatOf,
   fwmdExtractor,
+  LIMITS,
   markdownExtractor,
   readBlock,
   scanBlocks,
   stringSource,
   type TextSource,
 } from "../src/index.ts";
-import { exact, firstDifference, scanString } from "./block-helpers.ts";
+import { exact, firstDifference, mulberry32, scanString } from "./block-helpers.ts";
 
 const SLOW = 60_000;
 const SIZE = 120_000;
@@ -124,4 +125,134 @@ describe("what one keystroke in the middle reads again", () => {
     },
     SLOW,
   );
+});
+
+const BLANKED_LIST = Array.from({ length: 1800 }, (_, i) => `- zorp blento${i % 97} quix`).join(
+  PARA,
+);
+/** A list too long for one chunk, then a block whose opener is indented, holding text no one is to check. */
+const indented = (open: string, close: string): string =>
+  `${BLANKED_LIST}\n\n${open}\n\nhidden secret\n\n${close}\n\nvisible after\n`;
+
+describe("a fence or HTML block whose opener is indented 1 to 3 spaces, after a long list", () => {
+  it.each(
+    Object.entries({
+      "a comment": indented(" <!--", "-->"),
+      "a comment holding a fence line": indented(" <!--", "```\n\n-->"),
+      "a `<pre>`": indented(" <pre>", "</pre>"),
+      "a fence": indented(" ```", " ```"),
+      "a fence holding a comment opener": indented(" ~~~", "<!--\n\n ~~~"),
+      "a fence after lines with no blank": `${fill(words)}\n  \`\`\`\n\nhidden secret\n\n  \`\`\`\n\nvisible after\n`,
+      "a comment after lines with no blank": `${fill(words)}\n  <!--\n\nhidden secret\n\n-->\n\nvisible after\n`,
+    }),
+  )("%s: reads as the whole file does", (_, text) => {
+    for (const ex of FORMATS) {
+      const { source, outline } = scanString(text, blockFormatOf(ex));
+      const spans = outline.blocks.flatMap(
+        (_b, i) => readBlock(source, outline, i, { checkAnyway: true })?.spans ?? [],
+      );
+      const got = { spans, diagnostics: [] };
+      const whole = { spans: ex.extract(text).spans, diagnostics: [] };
+      expect(firstDifference(exact(whole), exact(got)), ex.id).toBe("");
+    }
+  });
+});
+
+describe("long stretches mixed with fences and HTML blocks, indented or not", () => {
+  // Seeded, so a failure names its document. Every piece is too long for one chunk or follows one that is.
+  it(
+    "read in blocks as the whole file does",
+    () => {
+      for (let seed = 1; seed <= 24; seed++) {
+        const r = mulberry32(seed);
+        const pick = <T>(a: readonly T[]): T => a[Math.floor(r() * a.length)] as T;
+        const run = (line: () => string, between: string) =>
+          Array.from({ length: 1200 + Math.floor(r() * 600) }, line).join(between);
+        const item = () => `- ${words(Math.floor(r() * 500))}`;
+        // Mostly a loose list: the parser lets one be cut only at its end, so the scan passes over it line by line.
+        const stretch = () =>
+          pick([run(item, PARA), run(item, PARA), run(item, PARA), run(item, "\n")]);
+        const raw = () => {
+          const [open, close] = pick([
+            ["<!--", "-->"],
+            ["<pre>", "</pre>"],
+            ["```", "```"],
+          ] as const);
+          const indent = " ".repeat(pick([0, 1, 1, 3]));
+          return `${indent}${open}${PARA}hidden ${words(seed)}${PARA}${indent}${close}`;
+        };
+        const text = `${stretch()}${pick([PARA, "\n"])}${raw()}${PARA}${words(seed)}${PARA}${stretch()}\n\n${raw()}\n\nafter\n`;
+        const { source, outline } = scanString(text, blockFormatOf(fwmdExtractor));
+        const spans = outline.blocks.flatMap(
+          (_b, i) => readBlock(source, outline, i, { checkAnyway: true })?.spans ?? [],
+        );
+        const whole = { spans: fwmdExtractor.extract(text).spans, diagnostics: [] };
+        expect(
+          firstDifference(exact(whole), exact({ spans, diagnostics: [] })),
+          `seed ${seed}`,
+        ).toBe("");
+      }
+    },
+    SLOW,
+  );
+});
+
+/** The characters a scan reads from its source, as a multiple of the text's length. */
+function timesRead(text: string): number {
+  const inner = stringSource(text);
+  let read = 0;
+  const source: TextSource = {
+    ...inner,
+    text: (from, to) => {
+      const made = inner.text(from, to);
+      read += made.length;
+      return made;
+    },
+  };
+  for (const _step of scanBlocks(source, blockFormatOf(fwmdExtractor)));
+  return read / text.length;
+}
+
+describe("the scan of a list with many indented fences or `<` lines", () => {
+  it.each(
+    Object.entries({
+      "a fence in every item": fill((i) => `- ${words(i)}\n\n  \`\`\`\n  code\n  \`\`\``, PARA),
+      "a comment in every item": fill((i) => `- ${words(i)}\n\n  <!-- note -->`, PARA),
+      "an indented autolink in every item": fill(
+        (i) => `- ${words(i)}\n  <http://e.com/${i}>`,
+        PARA,
+      ),
+    }),
+  )(
+    "%s: reads the text a few times over",
+    (_, body) => {
+      expect(timesRead(`${body}\n`)).toBeLessThan(8);
+    },
+    SLOW,
+  );
+});
+
+describe("the limit's edge", () => {
+  const list = (chars: number): string => {
+    const items = fill((i) => `- ${words(i)}`).split("\n");
+    let text = "";
+    for (let i = 0; text.length < chars; i++) text += `${items[i % items.length]}\n`;
+    return `${text.slice(0, chars - 1)}\n`;
+  };
+  it.each([
+    ["just under", LIMITS.markdownBlockMaxChars, undefined],
+    ["just over", LIMITS.markdownBlockMaxChars + 1, "block"],
+  ])("a block %s 128 KB", (_, chars, skipped) => {
+    for (const ex of FORMATS) {
+      const { source, outline } = scanString(list(chars), blockFormatOf(ex));
+      expect(outline.blocks.map((b) => b.end - b.start)).toEqual([chars]);
+      const reading = readBlock(source, outline, 0, { checkAnyway: false });
+      expect(reading?.skipped, ex.id).toBe(skipped);
+      expect(
+        reading?.diagnostics.map((d) => d.code),
+        ex.id,
+      ).toEqual(skipped ? ["blocks.block-too-long"] : []);
+      expect((reading?.spans.length ?? 0) > 0, ex.id).toBe(!skipped);
+    }
+  });
 });

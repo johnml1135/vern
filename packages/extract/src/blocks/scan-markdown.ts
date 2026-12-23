@@ -152,10 +152,27 @@ function* htmlEnd(
 }
 
 /**
- * How far a block too long for a chunk goes: to the first line that may open a fence or HTML block, which markdown-it
- * must see from its first line, to a line over the limit, or to the first line at column 0 after a blank line where
+ * The fences and HTML blocks markdown-it finds in lines `[from, to)`, inside a list item or not: the line after each, by
+ * the line it starts at. `from` must be a line it reads as the whole text does: the start of a top-level block.
+ */
+function rawBlocks(source: TextSource, from: number, to: number): Map<number, number> {
+  const found = new Map<number, number>();
+  for (const t of md.parse(source.text(from, to).replace(/^\uFEFF/, ""), {})) {
+    if ((t.type === "fence" || t.type === "html_block") && t.map)
+      found.set(from + t.map[0], from + t.map[1]);
+  }
+  return found;
+}
+
+/**
+ * How far a block too long for a chunk goes: to a line over the limit, to a fence or HTML block that goes on past what
+ * was parsed (markdown-it must see it from its first line), or to the first line at column 0 after a blank line where
  * `cuttable` says a piece may start. It passes over the others here: handing each back to markdown-it would parse the
  * same chunk once for every item of a long list.
+ *
+ * `canCutBefore` does not look for fences and HTML blocks, so a line that may open one (up to 3 spaces in) is put to
+ * markdown-it: it parses from the last top-level line to a chunk past the opener, once for all the openers in that
+ * stretch.
  */
 function* uncuttableEnd(
   source: TextSource,
@@ -164,25 +181,60 @@ function* uncuttableEnd(
   signal: AbortSignal | undefined,
 ): Generator<void, number | undefined> {
   let afterBlank = false;
+  /** The last line at column 0 after a blank line that is in no fence or HTML block: a parse may start there. */
+  let sound = startLine;
+  let raw = new Map<number, number>();
+  /** `raw` holds every block that opens before this line. */
+  let parsedTo = 0;
+  /** The line after the fence or HTML block being passed over. */
+  let inside = 0;
   for (const [a, b] of lineRanges(source, startLine + 1, source.lineCount)) {
     const chunk = source.text(a, b);
     let n = a;
     let end = -1;
     eachLine(chunk, (s, e) => {
       const blank = isBlank(chunk, s, e);
-      const c = chunk.charCodeAt(s);
+      let i = s;
+      while (i < s + 3 && chunk.charCodeAt(i) === 32) i++;
+      const c = chunk.charCodeAt(i);
       // 96 is a backtick, 126 a tilde, 60 `<`.
-      const opens = (c === 96 || c === 126) && chunk.charCodeAt(s + 2) === c;
-      const candidate = !blank && c !== 32 && c !== 9 && afterBlank;
-      if (
-        opens ||
-        c === 60 ||
-        e - s > LIMITS.longLineChars ||
-        (candidate && cuttable(n, a, chunk))
-      ) {
+      const opens =
+        ((c === 96 || c === 126) &&
+          chunk.charCodeAt(i + 1) === c &&
+          chunk.charCodeAt(i + 2) === c) ||
+        c === 60;
+      const first = chunk.charCodeAt(s);
+      const candidate = n >= inside && !blank && first !== 32 && first !== 9 && afterBlank;
+      let stop = e - s > LIMITS.longLineChars || (candidate && cuttable(n, a, chunk));
+      if (!stop && opens && n >= inside) {
+        if (n >= parsedTo) {
+          const at = source.offsetAt(n);
+          // Too far from a place to parse from: the opener is one.
+          if (at - source.offsetAt(sound) > 2 * LIMITS.chunkChars) stop = true;
+          else {
+            const limit = Math.min(at + LIMITS.chunkChars, source.length);
+            parsedTo = Math.max(n + 1, source.lineAt(limit) + 1);
+            if (limit === source.length) parsedTo = source.lineCount;
+            // A line over the limit is not given to markdown-it.
+            else if (
+              parsedTo > n + 1 &&
+              source.offsetAt(parsedTo) - source.offsetAt(parsedTo - 1) > LIMITS.longLineChars
+            )
+              parsedTo--;
+            raw = rawBlocks(source, sound, parsedTo);
+          }
+        }
+        const after = raw.get(n);
+        if (after !== undefined) {
+          if (after >= parsedTo && parsedTo < source.lineCount) stop = true;
+          else inside = after;
+        }
+      }
+      if (stop) {
         end = n;
         return true;
       }
+      if (candidate) sound = n;
       afterBlank = blank;
       n++;
       return false;
