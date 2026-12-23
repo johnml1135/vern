@@ -10,7 +10,7 @@ When two open projects declare one language with a different font or writing dir
 
 Build a Word now follows the open project. It no longer says no project is open while one is, and after you pick, close or reload a project it starts again, with no root or affix of the old one ([#639](https://github.com/johnml1135/vern/issues/639)).
 
-In FieldWorks Markdown's Rich Text Editor, **Pick gloss** and **Pick morpheme** open on the sense the file already records, and read the project that has the example's language, so **Pick gloss** no longer reads your chosen project's dictionary for another language's example. The message that no open project has that language now has a **+** button that adds a project ([#617](https://github.com/johnml1135/vern/issues/617), [#604](https://github.com/johnml1135/vern/issues/604)).
+In FieldWorks Markdown's Rich Text Editor, **Pick gloss** and **Pick morpheme** open on the sense the file already records, and read the project that has the example's language, so **Pick gloss** no longer reads your chosen project's dictionary for another language's example. Both need the FieldWorks Markdown release after 0.3.0; with 0.3.0 the line you clicked still decides the project. The message that no open project has that language now has a **+** button that adds a project ([#617](https://github.com/johnml1135/vern/issues/617), [#604](https://github.com/johnml1135/vern/issues/604)).
 
 Files are read as FieldWorks Markdown now reads them: `[d]{lang=fr}` is text in that language also when `d` labels a link elsewhere, a code span after a `[` stays code, and a quoted attribute value is read whole.
 
