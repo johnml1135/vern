@@ -480,7 +480,10 @@ describe("Text Policy feature", () => {
     // The grammar answers for the first text while the second choice is still writing the file: only promises are
     // waited for here, so the write, which waits for the disk, cannot finish in between.
     loading[0]?.answer(refusal);
-    while (loading.length < 2) await Promise.resolve();
+    // Refused, the grammar is sent a `clear` (not yet the second text). Turns are counted: a timer would let the write
+    // finish, and a loop with no bound would hang the run, as no test timeout can fire among promises alone.
+    for (let turn = 0; turn < 1000 && loading.length < 2; turn++) await Promise.resolve();
+    expect(loading, "the grammar was not sent a clear after its refusal").toHaveLength(2);
     loading[1]?.answer(taken);
     await finishLoading(loading, () => !existsSync(path) && h.warnings.length > 0);
     expect(h.warnings).toHaveLength(1);
