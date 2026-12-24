@@ -118,6 +118,7 @@ describe("ProjectNames pending configured projects (#702)", () => {
   });
 
   it("cleans up when a pending project fails to open without keeping it as opened", () => {
+    const swh: OpenProjectPaths = { source: "/d/swh/swh.fwdata", copy: "/s/4/swh.fwdata" };
     let open = [a];
     let pending = [b.source];
     const names = new ProjectNames(
@@ -130,6 +131,10 @@ describe("ProjectNames pending configured projects (#702)", () => {
     pending = [];
     expect(names.label(a.copy as string)).toBe("tam");
     expect(names.shared(a.copy as string)).toBe("tam");
+    // With no colliding project open, never-opened b must not return a stale disambiguated name from #kept.
+    open = [swh];
+    expect(names.label(b.source)).toBe("tam");
+    expect(names.shared(b.source)).toBe("tam");
     // Later c opens and is removed: c keeps its name as an opened project (#677, #708).
     open = [a, c];
     expect(names.label(a.copy as string)).toBe("tam (/a/tam)");
@@ -138,6 +143,27 @@ describe("ProjectNames pending configured projects (#702)", () => {
     expect(names.label(a.copy as string)).toBe("tam");
     expect(names.label(c.copy as string)).toBe("tam (/c/tam)");
     expect(names.label(c.source)).toBe("tam (/c/tam)");
+  });
+
+  it("keeps the remembered name of a previously opened project if it is re-listed as pending and fails", () => {
+    const swh: OpenProjectPaths = { source: "/d/swh/swh.fwdata", copy: "/s/4/swh.fwdata" };
+    let open = [a, b];
+    let pending: string[] = [];
+    const names = new ProjectNames(
+      () => open,
+      () => pending,
+    );
+    expect(names.label(b.copy as string)).toBe("tam (/b/tam)");
+    expect(names.shared(b.copy as string)).toBe("tam (tam) 2");
+    // b is removed, then re-listed as pending and fails to reopen.
+    open = [a];
+    pending = [b.source];
+    expect(names.label(a.copy as string)).toBe("tam (/a/tam)");
+    pending = [];
+    open = [swh];
+    expect(names.label(b.source)).toBe("tam (/b/tam)");
+    expect(names.label(b.copy as string)).toBe("tam (/b/tam)");
+    expect(names.shared(b.source)).toBe("tam (tam) 2");
   });
 
   it("preserves remembered names when a pending project opens and is later removed", () => {

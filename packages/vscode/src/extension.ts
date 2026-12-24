@@ -229,9 +229,10 @@ export function activate(context: vscode.ExtensionContext): VernApi {
   const rpcCalls: (keyof Api)[] = [];
   /** The projects of `vern.grammarProjects` besides the open one, as of the last search. */
   let extraProjects: GrammarProject[] = [];
-  /** Whether the first sync of `vern.grammarProjects` has finished, and how many syncs are running (#702). */
+  /** Whether the first sync of `vern.grammarProjects` has finished, and how many syncs / closed-state picks are running (#702). */
   let extrasSynced = false;
   let syncDepth = 0;
+  let pickingDepth = 0;
   const state = context.workspaceState;
   const channel = vscode.window.createOutputChannel("Vern");
   /** Every line written to the output channel, kept so a test can show them when it fails. */
@@ -297,8 +298,13 @@ export function activate(context: vscode.ExtensionContext): VernApi {
         : []),
       ...extraProjects.map((p) => ({ source: p.source, copy: p.handle.cachedPath })),
     ],
-    // Before extras finish opening, include configured projects so start-up warnings tell same-name projects apart (#702).
-    () => (!extrasSynced || syncDepth > 0 ? listedProjects() : []),
+    // Before extras finish opening (or while reopening from a closed workspace), include configured projects so
+    // warnings tell same-name projects apart (#702).
+    () => {
+      if (pickingDepth > 0)
+        return vscode.workspace.getConfiguration("vern").get<string[]>("grammarProjects") ?? [];
+      return !extrasSynced || syncDepth > 0 ? listedProjects() : [];
+    },
   );
   const loadProblems = (source: string, problems: readonly string[]) =>
     reportLoadProblems(names.file(source), problems, problemSink, names.file(source, "shared"));
@@ -1310,10 +1316,16 @@ export function activate(context: vscode.ExtensionContext): VernApi {
   async function openPicked(path: string): Promise<boolean> {
     // After a close and before this pick, nothing else runs (a pick waits for a close in progress and the reverse).
     return lifecycle.choose(async () => {
-      if (!(await session.open(path))) return false;
       const wasClosed = closed();
-      await state.update(PROJECT_KEY, path);
-      await state.update(CLOSED_KEY, undefined);
+      if (wasClosed) pickingDepth++;
+      try {
+        if (!(await session.open(path))) return false;
+        await state.update(PROJECT_KEY, path);
+        await state.update(CLOSED_KEY, undefined);
+        if (wasClosed) extrasSynced = false;
+      } finally {
+        if (wasClosed) pickingDepth--;
+      }
       syncScoped();
       // A project listed in `vern.grammarProjects` comes back with the pick, as at start.
       if (wasClosed) resync();
