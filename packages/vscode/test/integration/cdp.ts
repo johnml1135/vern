@@ -84,7 +84,8 @@ export class RichWindow {
     for (const t of targets.filter((x) => x.url.startsWith("vscode-webview:"))) {
       const frame = await Session.open(t.webSocketDebuggerUrl);
       const rich = await frame.evaluate<boolean>(
-        `!!document.getElementById('active-frame')?.contentDocument?.querySelector(${JSON.stringify(holding)})`,
+        // A webview's service worker is a target too, and has no document.
+        `typeof document !== 'undefined' && !!document.getElementById('active-frame')?.contentDocument?.querySelector(${JSON.stringify(holding)})`,
       );
       const id = new URL(t.url).searchParams.get("id");
       if (rich && id) return new RichWindow(page, frame, id);

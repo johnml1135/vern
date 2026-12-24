@@ -559,3 +559,30 @@ describe("a reload of the project a word was shown for (#336)", () => {
     expect(c.state.analysis).toBeUndefined();
   });
 });
+
+describe("the added words changed under the panel (#710)", () => {
+  it("analyzes the shown word again, without counting as a request of the person's", async () => {
+    const { c, engine } = setup();
+    await c.showNow("a");
+    const asked = c.asked;
+    await c.lexiconChanged();
+    expect(engine.calls.map((x) => x.word)).toEqual(["a", "a"]);
+    expect(c.asked).toBe(asked);
+    expect(c.state.analysis?.word).toBe("a");
+  });
+
+  it("does nothing with no word shown, or with a newer word on its way", async () => {
+    const { c, engine } = setup();
+    await c.lexiconChanged();
+    expect(engine.calls).toEqual([]);
+    await c.showNow("a");
+    engine.manual = true;
+    void c.showNow("b");
+    await vi.advanceTimersByTimeAsync(0);
+    await c.lexiconChanged();
+    expect(engine.calls.map((x) => x.word)).toEqual(["a", "b"]);
+    engine.release();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(c.state.analysis?.word).toBe("b");
+  });
+});

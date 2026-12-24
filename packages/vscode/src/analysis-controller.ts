@@ -256,6 +256,16 @@ export class AnalysisController {
       void this.showNow(shown, shownProject);
   }
 
+  /**
+   * PanGloss holds other Added stems: analyze the shown word again, so its rows and card are what it holds now. A
+   * newer word on its way is read against them anyway.
+   */
+  async lexiconChanged(): Promise<void> {
+    const word = this.state.analysis?.word;
+    if (word === undefined || this.state.busy || this.timer !== undefined) return;
+    await this.show1(word, this.state.analysisProject);
+  }
+
   /** The engine or its settings changed: forget what the panel shows. */
   invalidate(): void {
     this.clearTimer();

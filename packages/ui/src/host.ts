@@ -16,6 +16,7 @@ export {
 } from "./interlinear.ts";
 export { piecesOf } from "./multistr.ts";
 export type {
+  AddedStem,
   Api,
   BuildWordMorpheme,
   BuildWordState,

@@ -169,3 +169,16 @@
     outline-offset: -1px;
   }
 }
+.vern-stem-facts {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 2px 12px;
+  margin: 8px 0;
+}
+.vern-stem-facts dt {
+  color: var(--vern-muted);
+}
+.vern-stem-facts dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}

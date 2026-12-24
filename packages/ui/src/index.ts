@@ -18,6 +18,7 @@ export {
   resolveFeatureDisplay,
 } from "./MorphemePicker.tsx";
 export type {
+  AddedStem,
   Api,
   BuildWordMorpheme,
   BuildWordState,

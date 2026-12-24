@@ -4,15 +4,19 @@ import {
   type AcceptTarget,
   acceptRoots,
   type ClassChoice,
+  classPickerFromCatalog,
   classPickerFromIndex,
   inactiveNotice,
+  type LexiconDocument,
   type LexiconReport,
   type PanGlossEngine,
   type Result,
   recordFingerprint,
   refusalNotice,
+  type WordAnalysis,
 } from "@vern/engine";
 import type { ProjectIndex } from "@vern/fieldworks";
+import type { AddedStem } from "@vern/ui/host";
 
 /** What writing Added stems needs from the host; no `vscode` in it. */
 export interface StemStoreDeps {
@@ -147,4 +151,25 @@ export async function saveStems(
         ? { kind: "stored" }
         : { kind: "grammar-changed" };
   return { ok: true, value: { written: written.value, applied, fingerprint } };
+}
+
+/** What the roots document says of each Added stem the analysis is built on, by id; a removed one is absent. */
+export function addedStemCards(
+  a: WordAnalysis,
+  doc: LexiconDocument | undefined,
+  file: string,
+): Record<string, AddedStem> {
+  const out: Record<string, AddedStem> = {};
+  for (const m of a.analyses.flatMap((x) => x.morphs)) {
+    const e = doc?.entries.find((x) => x.id === m.suppliedEntry);
+    if (!doc || !e) continue;
+    const signatures = doc.signatures.filter((s) => e.signatures.includes(s.id));
+    out[e.id] = {
+      stem: e.stem,
+      gloss: e.gloss,
+      classes: classPickerFromCatalog(signatures).map((c) => c.label),
+      file,
+    };
+  }
+  return out;
 }

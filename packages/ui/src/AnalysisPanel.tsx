@@ -5,7 +5,7 @@ import "./primitives/theme.css";
 import "./AnalysisPanel.css";
 import { EntryCard, silfwLink } from "./EntryCard.tsx";
 import { type InterlinearCell, type InterlinearModel, interlinearModels } from "./interlinear.ts";
-import { Chip, TabPanel, Tabs } from "./primitives/index.tsx";
+import { Button, Chip, TabPanel, Tabs } from "./primitives/index.tsx";
 import type { PanelState, SelectionState } from "./protocol.ts";
 import { type StatusView, statusView } from "./status.ts";
 import { defaultVern, WsText, wsOf } from "./ws-text.tsx";
@@ -17,6 +17,8 @@ export interface AnalysisPanelProps {
   /** Shows one word of the selection in full. */
   onShowWord?: (word: string, project?: string) => void;
   onCopyLink?: (link: string) => void | Promise<void>;
+  /** Opens the file of the added words. */
+  onEditStems?: () => void;
 }
 
 function StatusChip({ view }: { view: StatusView }) {
@@ -43,7 +45,7 @@ function Block({
   morphs: readonly Morph[];
 }) {
   // The table flows in the direction of its first morph's writing system.
-  const first = wsOf(ws, morphs[0]?.formWs ?? "");
+  const first = wsOf(ws, model.rows.find((r) => r.key === "morphemes")?.cells[0]?.ws ?? "");
   const dir = first?.rtl ? "rtl" : "ltr";
   const cell = (c: InterlinearCell) =>
     c.isNull ? (
@@ -180,16 +182,71 @@ export function shortGrammarId(id: string): string {
   return semantic && build ? `${semantic.slice(0, 8)} ${build}` : id;
 }
 
+/** The card of an Added stem, which has no FieldWorks entry to show: what the roots file says of it. */
+function StemCard({
+  morph,
+  state,
+  onEditStems,
+}: {
+  morph: Morph;
+  state: PanelState;
+  onEditStems?: (() => void) | undefined;
+}) {
+  const stem = state.addedStems?.[morph.suppliedEntry ?? ""];
+  const vern = defaultVern(state.ws);
+  const overridden = state.headwords?.[morph.entryId];
+  return (
+    <section className="vern-entry" aria-label="Added stem">
+      {stem ? (
+        <>
+          <div className="vern-entry-head">
+            <h3 className="vern-entry-headword">
+              <WsText ws={vern} id={vern?.id ?? ""}>
+                {stem.stem}
+              </WsText>
+            </h3>
+            <Chip>Added stem</Chip>
+          </div>
+          <dl className="vern-stem-facts">
+            <dt>Gloss</dt>
+            <dd>{stem.gloss || "none"}</dd>
+            <dt>Word class</dt>
+            <dd>{stem.classes.join(", ") || "none"}</dd>
+            <dt>File</dt>
+            <dd>{stem.file}</dd>
+          </dl>
+          {morph.entryId ? (
+            <p className="vern-panel-note">
+              Used instead of the FieldWorks entry{overridden ? ` ${overridden}` : ""}.
+            </p>
+          ) : null}
+          {onEditStems ? (
+            <Button variant="secondary" icon="edit" onClick={onEditStems}>
+              Edit the words added (for linguists)
+            </Button>
+          ) : null}
+        </>
+      ) : (
+        <p className="vern-panel-note">
+          This added stem is no longer among the words added to the grammar.
+        </p>
+      )}
+    </section>
+  );
+}
+
 function Detail({
   analysis,
   state,
   loadEntry,
   onCopyLink,
+  onEditStems,
 }: {
   analysis: WordAnalysis;
   state: PanelState;
   loadEntry: AnalysisPanelProps["loadEntry"];
   onCopyLink?: ((link: string) => void | Promise<void>) | undefined;
+  onEditStems?: (() => void) | undefined;
 }) {
   const tabs = useId();
   const [tab, setTab] = useState(0);
@@ -210,7 +267,8 @@ function Detail({
     setPickedAt(i);
     setEntry(undefined);
     const id = m.entryId;
-    if (!id) return;
+    // An Added stem has its own card, also where it overrides an entry.
+    if (!id || m.suppliedEntry !== undefined) return;
     loadEntry(id).then(
       (value) => setEntry({ id, value }),
       () => setEntry({ id, value: undefined, failed: true }),
@@ -228,6 +286,7 @@ function Detail({
   const shownModel = models[at];
   // By position, not identity: every refresh brings fresh morph objects.
   const picked = pickedAt === undefined ? undefined : shown?.morphs[pickedAt];
+  const added = picked?.suppliedEntry !== undefined ? picked : undefined;
   const loaded = picked && entry?.id === picked.entryId ? entry.value : undefined;
   const failed = picked && entry?.id === picked.entryId && entry.failed;
   const missing = picked && entry?.id === picked.entryId && !entry.value && !entry.failed;
@@ -287,6 +346,7 @@ function Detail({
           {...(onCopyLink ? { onCopyLink } : {})}
         />
       ) : null}
+      {added ? <StemCard morph={added} state={state} onEditStems={onEditStems} /> : null}
       {failed ? <p role="alert">Could not load this entry.</p> : null}
       {missing ? <p className="vern-panel-note">This entry is not in the project.</p> : null}
       {analysis.grammarId ? (
@@ -299,7 +359,13 @@ function Detail({
 }
 
 /** The analysis view (#9) with the entry card (#10): follows the cursor word or a selection. */
-export function AnalysisPanel({ state, loadEntry, onShowWord, onCopyLink }: AnalysisPanelProps) {
+export function AnalysisPanel({
+  state,
+  loadEntry,
+  onShowWord,
+  onCopyLink,
+  onEditStems,
+}: AnalysisPanelProps) {
   return (
     <div className="vern-panel">
       {state.message ? <p role="alert">{state.message}</p> : null}
@@ -309,6 +375,7 @@ export function AnalysisPanel({ state, loadEntry, onShowWord, onCopyLink }: Anal
           state={state}
           loadEntry={loadEntry}
           onCopyLink={onCopyLink}
+          onEditStems={onEditStems}
         />
       ) : !state.message ? (
         <p className="vern-panel-note">

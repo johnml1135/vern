@@ -1,6 +1,7 @@
 import { basename } from "node:path";
 import {
   type CatalogProject,
+  type LexiconDocument,
   type PanGlossEngine,
   type RoutedWord,
   routedWordInExtraction,
@@ -19,6 +20,7 @@ import {
   type SelectionState,
 } from "@vern/ui/host";
 import * as vscode from "vscode";
+import { addedStemCards } from "../added-stems.ts";
 import { AnalysisController, caretOrigin, type Target } from "../analysis-controller.ts";
 import { loadCodeExtractors } from "../code-extractors.ts";
 import { hoverHtml, md } from "../hover-text.ts";
@@ -51,6 +53,10 @@ export interface AnalysisDeps {
   label(project: string): string;
   /** The same for a message that also reaches the log. */
   sharedLabel(project: string): string;
+  /** The added words of a project (the open one when none is named) and the file that holds them. */
+  addedWords(project?: string): { doc: LexiconDocument; file: string } | undefined;
+  /** Opens the file of the added words of a project (the open one when none is named). */
+  editAddedWords(project?: string): Promise<void>;
   /** A line for the Vern output channel. */
   log(line: string): void;
   /** Webview method names in call order, for the integration test. */
@@ -68,6 +74,8 @@ export interface AnalysisFeature {
   lastSelection(): SelectionState | undefined;
   /** Forget every computed result: the engine or its settings changed. */
   invalidate(): void;
+  /** PanGloss was sent other Added stems: the panel's word is analyzed again. */
+  lexiconChanged(): Promise<void>;
   /** The project was closed (#494): the panel is closed and the last results are forgotten. */
   close(): void;
   /** Whether `vern.analysis.documentSelector` matches the document: the documents Vern reads as vernacular. */
@@ -251,9 +259,14 @@ export function register(context: vscode.ExtensionContext, deps: AnalysisDeps): 
     const ws = index?.ws() ?? [];
     const headwords =
       c.analysis && index ? headwordsOf(c.analysis, (id) => index.entry(id), ws) : {};
+    const supplied = c.analysis?.analyses.some((x) => x.morphs.some((m) => m.suppliedEntry));
+    const added = supplied ? deps.addedWords(c.analysisProject) : undefined;
     return {
       ...(project ? { project } : {}),
       ws,
+      ...(c.analysis && supplied
+        ? { addedStems: addedStemCards(c.analysis, added?.doc, added?.file ?? "") }
+        : {}),
       ...(Object.keys(headwords).length > 0 ? { headwords } : {}),
       ...(c.analysis ? { analysis: c.analysis } : {}),
       ...(c.selection
@@ -288,6 +301,10 @@ export function register(context: vscode.ExtensionContext, deps: AnalysisDeps): 
       },
       "link.copy": async ({ link }) => {
         await vscode.env.clipboard.writeText(link);
+        return null;
+      },
+      "stems.edit": async () => {
+        await deps.editAddedWords(controller.state.analysisProject);
         return null;
       },
       "analysis.show": async ({ word, project }) => {
@@ -495,6 +512,7 @@ export function register(context: vscode.ExtensionContext, deps: AnalysisDeps): 
     isVernDocument: isVernDoc,
     lastAnalysis: () => last,
     lastSelection: () => controller.state.selection,
+    lexiconChanged: () => controller.lexiconChanged(),
     invalidate: () => {
       controller.invalidate();
       getOpenDocs()?.invalidate();

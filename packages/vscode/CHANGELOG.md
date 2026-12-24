@@ -2,6 +2,10 @@
 
 Releases are also listed, with generated notes, on the [GitHub releases page](https://github.com/johnml1135/vern/releases). Breaking changes (a renamed or removed setting or command) are called out under each version.
 
+## Unreleased
+
+- **The Analysis panel shows the stems you added as your own.** Clicking one opens a card with its form, gloss, word class and file, and a button to edit that file; before, the click did nothing ([#710](https://github.com/johnml1135/vern/issues/710)). A stem that replaces a FieldWorks entry shows its own headword, not the entry's ([#711](https://github.com/johnml1135/vern/issues/711)). After you add, edit or remove stems, the word in the panel is analyzed again.
+
 ## 0.7.0 (Preview)
 
 **Before you update:** Vern now also installs FieldWorks Markdown, which opens your `*.fw.md` files in its own editor, and there are no more updates for 32-bit ARM Linux or Alpine Linux. In a project with words you added as stems, Search now takes longer. Read the notes below.

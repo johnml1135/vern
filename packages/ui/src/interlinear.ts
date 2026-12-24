@@ -92,12 +92,19 @@ export function interlinearOf(
   ws: readonly WsInfo[],
   headwords: Headwords = {},
 ): InterlinearModel {
-  const morphs = a.morphs;
+  // A trace names no writing system for an Added stem's root: its form is the project's vernacular.
+  const vern = (
+    ws.find((w) => w.kind === "vern" && w.isDefault) ?? ws.find((w) => w.kind === "vern")
+  )?.id;
+  const morphs = a.morphs.map((m) =>
+    m.suppliedEntry !== undefined && m.formWs === "" ? { ...m, formWs: vern ?? "" } : m,
+  );
   const rows: InterlinearRow[] = [];
   const add = (key: RowKey, span: boolean, cells: InterlinearCell[]) =>
     rows.push({ key, label: LABELS[key], span, cells });
 
-  add("word", true, [{ text: word, ws: wordWs, rtl: rtlOf(ws, wordWs) }]);
+  const headWs = wordWs || (morphs[0]?.formWs ?? "");
+  add("word", true, [{ text: word, ws: headWs, rtl: rtlOf(ws, headWs) }]);
   if (morphs.length > 0) {
     add(
       "morphemes",
@@ -115,7 +122,8 @@ export function interlinearOf(
         "entries",
         false,
         morphs.map((m) => ({
-          text: headwords[m.entryId] ?? m.headword,
+          // An Added stem that overrides an entry keeps its own headword: the entry's is not what was parsed.
+          text: m.suppliedEntry === undefined ? (headwords[m.entryId] ?? m.headword) : m.headword,
           ws: m.formWs,
           rtl: rtlOf(ws, m.formWs),
         })),

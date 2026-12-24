@@ -65,7 +65,7 @@ import { ShownDocuments } from "./features/shown-documents.ts";
 import { register as registerSpellDictionaries } from "./features/spell-dictionaries.ts";
 import { register as registerSpellKeyboard } from "./features/spell-keyboard.ts";
 import { register as registerSpellStatus } from "./features/spell-status.ts";
-import { register as registerSpell } from "./features/spellcheck.ts";
+import { EDIT_ADDED_COMMAND, register as registerSpell } from "./features/spellcheck.ts";
 import { register as registerTextPolicy } from "./features/text-policy.ts";
 import { register as registerWordReport } from "./features/word-report.ts";
 import { register as registerWords } from "./features/words.ts";
@@ -964,6 +964,16 @@ export function activate(context: vscode.ExtensionContext): VernApi {
     quietEngine,
     routing: async () => ({ catalog: await currentCatalog(), ...defaultOf() }),
     grammar: grammarOf,
+    addedWords: (p) => {
+      const cached = p ?? cachedPath();
+      const path = cached ? rootsFileOf(cached) : undefined;
+      const doc = cached ? rootsOf(cached) : undefined;
+      return path && doc ? { doc, file: vscode.workspace.asRelativePath(path, false) } : undefined;
+    },
+    editAddedWords: async (p) => {
+      const cached = p ?? cachedPath();
+      if (cached) await vscode.commands.executeCommand(EDIT_ADDED_COMMAND, cached);
+    },
     log: (line) => output.appendLine(line),
     session,
     languages,
@@ -1556,6 +1566,7 @@ export function activate(context: vscode.ExtensionContext): VernApi {
   async function rootsTaken(): Promise<void> {
     spell.clearCaches();
     void spell.refreshAll();
+    await analysis?.lexiconChanged();
     await words.recheck();
   }
 

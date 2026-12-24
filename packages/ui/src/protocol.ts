@@ -40,12 +40,24 @@ export interface SelectionState {
 }
 
 /** Everything the analysis panel draws, as plain JSON. */
+/** A stem the person added, as the roots file holds it now. */
+export interface AddedStem {
+  stem: string;
+  gloss: string;
+  /** Its word classes, as the file labels them. */
+  classes: string[];
+  /** The roots file, from the workspace folder. */
+  file: string;
+}
+
 export interface PanelState {
   /** Project name, for `silfw:` links. */
   project?: string;
   ws: WsInfo[];
   /** The shown word's entries' FLEx headwords by entry guid (markers, homograph number), from the project index. */
   headwords?: Record<string, string>;
+  /** The shown word's Added stems by their id; one no longer in the roots file is absent. */
+  addedStems?: Record<string, AddedStem>;
   /** The word being shown, in full detail. */
   analysis?: WordAnalysis;
   selection?: SelectionState;
@@ -62,6 +74,8 @@ export interface Api {
   "entry.get": { params: { id: string }; result: Entry | undefined };
   /** Copy a `silfw:` link to the clipboard; the host owns the clipboard. */
   "link.copy": { params: { link: string }; result: null };
+  /** Open the roots file that holds the added words, for the shown word's project. */
+  "stems.edit": { params: undefined; result: null };
   /** Show one word of a selection in full. */
   "analysis.show": { params: { word: string; project?: string }; result: null };
   /** What the search view shows now. */

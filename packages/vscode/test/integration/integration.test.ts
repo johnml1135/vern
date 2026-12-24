@@ -3340,6 +3340,82 @@ suite("vern integration on the tam sample", () => {
       } finally {
         view.close();
       }
+
+      // In the Analysis panel the stem has a card of its own, which follows the roots file (vern#710, #711).
+      await vscode.commands.executeCommand("workbench.action.closeAllEditors");
+      await vscode.commands.executeCommand("vern.showAnalysis", { word: accusative });
+      const rootOf = () => api.lastAnalysis()?.analyses[0]?.morphs[0];
+      await until(
+        () => api.lastAnalysis()?.word === accusative && rootOf()?.suppliedEntry === id,
+        "the analysis of the accusative",
+        90_000,
+      );
+      // The panel opens once the answer is in, so its page may still be loading.
+      let opened: RichWindow | undefined;
+      for (let i = 0; !opened; i++) {
+        opened = await RichWindow.connect(
+          Number(process.env.VERN_INTEGRATION_CDP_PORT),
+          ".vern-panel table.vern-il",
+        ).catch((e: unknown) => {
+          if (i >= 150) throw e;
+          return undefined;
+        });
+        if (!opened) await sleep(200);
+      }
+      const panel = opened;
+      try {
+        const card = 'section[aria-label="Added stem"]';
+        const cardText = async () => (await panel.labels("editor", card))[0] ?? "";
+        const cardSays = async (part: string) => {
+          for (let i = 0; i < 150 && !(await cardText()).includes(part); i++) await sleep(200);
+          assert.ok((await cardText()).includes(part), `the card says ${await cardText()}`);
+        };
+        await panel.click(await panel.find("editor", ".vern-il-morphemes button", stem));
+        for (const part of [stem, "zzprobe", "Noun", ".pangloss/roots.ta.json"])
+          await cardSays(part);
+        await takeScreenshot("added-stem-card", { theme: "both", settleMs: 2000 });
+
+        // The stem is made to override மரம் and given another meaning, by hand in the file, the panel open.
+        const official = [...index.entryIds()].find((e) =>
+          Object.values(index.entry(e)?.headword ?? {}).includes("மரம்"),
+        );
+        assert.ok(official, "the sample has the entry மரம்");
+        const written = JSON.parse(readFileSync(rootsFile, "utf8"));
+        written.entries[0].gloss = "zzchanged";
+        // PanGloss takes an override only under the entry's own 128-bit identity.
+        const overriding = `pgl_${Buffer.from(official.replaceAll("-", ""), "hex").toString("base64url")}`;
+        written.entries[0].id = overriding;
+        written.entries[0].authority = {
+          suppliedOverride: { officialEntryId: official, note: null },
+        };
+        writeFileSync(rootsFile, JSON.stringify(written, null, 2));
+        await until(
+          () => rootOf()?.gloss === "zzchanged" && rootOf()?.entryId === official,
+          "the panel to take the edited, overriding stem",
+          90_000,
+        );
+        await cardSays("zzchanged");
+        await cardSays("Used instead of the FieldWorks entry மரம்.");
+        const [, entries] = await panel.labels(
+          "editor",
+          ".vern-il-entries th, .vern-il-entries td",
+        );
+        assert.strictEqual(entries, stem, "the Lex. Entries row has the stem, not மரம் (vern#711)");
+        await takeScreenshot("added-stem-override", { theme: "both", settleMs: 2000 });
+
+        // Removed: the word no longer parses, and no card is left of a stem that is gone.
+        rmSync(rootsFile);
+        await until(
+          () => api.lastAnalysis()?.word === accusative && !rootOf()?.suppliedEntry,
+          "the panel to drop the removed stem",
+          90_000,
+        );
+        for (let i = 0; i < 150 && (await cardText()) !== ""; i++) await sleep(200);
+        assert.strictEqual(await cardText(), "");
+      } finally {
+        panel.close();
+        await vscode.commands.executeCommand("workbench.action.closeAllEditors");
+      }
     } finally {
       rmSync(textFile, { force: true });
       if (before) writeFileSync(rootsFile, before);
