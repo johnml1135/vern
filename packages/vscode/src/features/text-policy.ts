@@ -65,7 +65,6 @@ export function register(context: vscode.ExtensionContext, deps: TextPolicyDeps)
     loadedEngines: deps.loadedEngines,
     requestsFor: deps.requestsFor,
     warn: (message) => void vscode.window.showWarningMessage(message),
-    info: (message) => void vscode.window.showInformationMessage(message),
     log: deps.log,
     inputs: deps.inputs,
   });
@@ -316,6 +315,7 @@ export function register(context: vscode.ExtensionContext, deps: TextPolicyDeps)
             pick.value = "";
             void render();
           } else if (picker.view.kind === "ask") {
+            pick.value = "";
             void render();
           }
           return;

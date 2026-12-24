@@ -48,8 +48,9 @@ describe("dispatchReady", () => {
     ]);
   });
 
-  it("handles zero loading engines and single loading engine", async () => {
+  it("handles zero loading engines, single loading engine, and rejected loading sends", async () => {
     const late: [string, boolean][] = [];
+    const rejected: [unknown, boolean][] = [];
     const r = await dispatchReady(
       [{ id: "r", engine: fakeEngine("ready") }],
       async (e) => e.id,
@@ -58,16 +59,29 @@ describe("dispatchReady", () => {
     expect(r).toEqual(["r"]);
     expect(late).toEqual([]);
 
-    let done: (v: string) => void = () => {};
-    const onlyLoading = await dispatchReady(
-      [{ id: "l", engine: fakeEngine("loading") }],
-      () => new Promise<string>((ok) => (done = ok)),
+    let rejectLoading!: (err: Error) => void;
+    let resolveLoading!: (v: string) => void;
+    const answers = await dispatchReady(
+      [
+        { id: "bad", engine: fakeEngine("loading") },
+        { id: "good", engine: fakeEngine("loading") },
+      ],
+      (e) =>
+        new Promise<string>((ok, fail) => {
+          if (e.id === "bad") rejectLoading = fail;
+          else resolveLoading = ok;
+        }),
       (a, last) => late.push([a, last]),
+      (err, last) => rejected.push([err, last]),
     );
-    expect(onlyLoading).toEqual([]);
-    done("late");
+    expect(answers).toEqual([]);
+    const boom = new Error("load failed");
+    rejectLoading(boom);
     await Promise.resolve();
-    expect(late).toEqual([["late", true]]);
+    expect(rejected).toEqual([[boom, false]]);
+    resolveLoading("ok");
+    await Promise.resolve();
+    expect(late).toEqual([["ok", true]]);
   });
 });
 
@@ -99,22 +113,34 @@ describe("SerialCoalescer", () => {
     expect(results).toEqual([2, 2, 2]);
   });
 
-  it("runs independent keys concurrently and clears slot after a throw", async () => {
+  it("still runs a queued follow-up pass when pass 1 throws, and clears slot afterwards", async () => {
     const coalescer = new SerialCoalescer<string>();
+    let release!: () => void;
+    const gate = new Promise<void>((ok) => (release = ok));
     const order: string[] = [];
+    let attempt = 0;
+    const work = async () => {
+      attempt++;
+      order.push(`pass-${attempt}`);
+      if (attempt === 1) {
+        await gate;
+        throw new Error("pass-1 failed");
+      }
+      return "pass-2 ok";
+    };
+
+    const p1 = coalescer.run("k", work);
+    const p2 = coalescer.run("k", work);
+    release();
+    expect(await Promise.all([p1, p2])).toEqual(["pass-2 ok", "pass-2 ok"]);
+    expect(order).toEqual(["pass-1", "pass-2"]);
+
     await expect(
       coalescer.run("boom", async () => {
-        order.push("boom");
         throw new Error("fail");
       }),
     ).rejects.toThrow("fail");
-    expect(
-      await coalescer.run("boom", async () => {
-        order.push("retry");
-        return "ok";
-      }),
-    ).toBe("ok");
-    expect(order).toEqual(["boom", "retry"]);
+    expect(await coalescer.run("boom", async () => "ok")).toBe("ok");
   });
 });
 
@@ -149,44 +175,73 @@ describe("WorkspaceInputs", () => {
 
     inputs.noteListSent(listFile, "v1", "/p/ta");
     expect(inputs.sentValue("word-lists", listFile)).toBe("v1");
-    expect(inputs.listPathFor("v1")).toBe(listFile);
+    expect(inputs.listPathFor("v1", "/p/ta")).toBe(listFile);
     expect(inputs.isCurrent("word-lists", listFile, "v1")).toBe(true);
     expect(inputs.differs("word-lists", listFile, "v1")).toBe(false);
     expect(inputs.differs("word-lists", listFile, "v2")).toBe(true);
     expect(inputs.trackedKeys("word-lists")).toEqual([listFile]);
 
-    // ENOENT clears the forward entry so an unseen file triggers no spurious delete diff.
-    inputs.noteListSent(listFile, undefined);
+    // ENOENT clears the forward entry and detaches `/p/ta`'s reverse lookup.
+    inputs.noteListSent(listFile, undefined, "/p/ta");
     expect(inputs.sentValue("word-lists", listFile)).toBeUndefined();
+    expect(inputs.listPathFor("v1", "/p/ta")).toBeUndefined();
     expect(inputs.trackedKeys("word-lists")).toEqual([]);
     expect(inputs.differs("word-lists", listFile, undefined)).toBe(false);
   });
 
-  it("clears per-project records and notifies collaborators on clearProject", () => {
+  it("scopes listPathFor by project so reloading A never drops B's in-flight refusal lookup", () => {
+    const inputs = new WorkspaceInputs();
+    const taFile = "/ws/.pangloss/word-lists.ta.toml";
+    const swFile = "/ws/.pangloss/word-lists.sw.toml";
+    const sharedFile = "/ws/.pangloss/word-lists.en.toml";
+
+    inputs.noteListSent(taFile, "doc-ta", "/p/A");
+    inputs.noteListSent(swFile, "doc-sw", "/p/B");
+    inputs.noteListSent(sharedFile, "doc-shared", "/p/A");
+    inputs.noteListSent(sharedFile, "doc-shared", "/p/B");
+
+    inputs.clearProject("/p/A");
+
+    expect(inputs.trackedKeys("word-lists")).toEqual([]);
+    expect(inputs.listPathFor("doc-ta")).toBeUndefined();
+    expect(inputs.listPathFor("doc-sw", "/p/B")).toBe(swFile);
+    expect(inputs.listPathFor("doc-shared", "/p/B")).toBe(sharedFile);
+    expect(inputs.listPathFor("doc-shared", "/p/A")).toBeUndefined();
+
+    // Replacing B's document prunes the older one for B without touching another project's entry.
+    inputs.noteListSent(swFile, "doc-sw-v2", "/p/B");
+    expect(inputs.listPathFor("doc-sw", "/p/B")).toBeUndefined();
+    expect(inputs.listPathFor("doc-sw-v2", "/p/B")).toBe(swFile);
+
+    inputs.clearAll();
+    expect(inputs.listPathFor("doc-sw-v2")).toBeUndefined();
+    expect(inputs.listPathFor("doc-shared")).toBeUndefined();
+  });
+
+  it("clears per-project text-policy records and notifies collaborators on clearProject", () => {
     const rootsCache = { forget: vi.fn() };
     const listRefusals = { forget: vi.fn() };
     const lexiconNotices = { forget: vi.fn() };
-    const inputs = new WorkspaceInputs({ rootsCache, listRefusals, lexiconNotices });
+    const inputs = new WorkspaceInputs(() => ({ rootsCache, listRefusals, lexiconNotices }));
 
-    inputs.noteListSent("/ws/.pangloss/word-lists.ta.toml", "list-v1", "/p/old");
-    inputs.noteSent("roots", "/ws/.pangloss/roots.ta.json", "r-old", { project: "/p/old" });
-    inputs.noteSent("roots", "/ws/.pangloss/roots.sw.json", "r-other", { project: "/p/other" });
-    inputs.noteSent("text-policy", "ta|ta", "tp-old", { project: "/p/old", isPath: false });
-    inputs.noteSent("text-policy", "sw|sw", "tp-other", { project: "/p/other", isPath: false });
-    inputs.noteSent("text-policy", "shared|shared", "tp-untagged", { isPath: false });
+    inputs.noteSent("text-policy", "/p/old|ta|ta", "tp-old", { project: "/p/old", isPath: false });
+    inputs.noteSent("text-policy", "/p/other|sw|sw", "tp-other", {
+      project: "/p/other",
+      isPath: false,
+    });
+    inputs.noteSent("text-policy", "|shared|shared", "tp-untagged", { isPath: false });
 
     inputs.clearProject("/p/old");
 
-    expect(inputs.trackedKeys("word-lists")).toEqual([]);
-    expect(inputs.listPathFor("list-v1")).toBeUndefined();
-    expect(inputs.sentValue("roots", "/ws/.pangloss/roots.ta.json")).toBeUndefined();
-    expect(inputs.sentValue("roots", "/ws/.pangloss/roots.sw.json")).toBe("r-other");
-    expect(inputs.sentValue("text-policy", "ta|ta", false)).toBeUndefined();
-    expect(inputs.sentValue("text-policy", "shared|shared", false)).toBeUndefined();
-    expect(inputs.sentValue("text-policy", "sw|sw", false)).toBe("tp-other");
+    expect(inputs.sentValue("text-policy", "/p/old|ta|ta", false)).toBeUndefined();
+    expect(inputs.sentValue("text-policy", "|shared|shared", false)).toBeUndefined();
+    expect(inputs.sentValue("text-policy", "/p/other|sw|sw", false)).toBe("tp-other");
     expect(rootsCache.forget).toHaveBeenCalledWith("/p/old");
     expect(listRefusals.forget).toHaveBeenCalledWith("/p/old");
     expect(lexiconNotices.forget).toHaveBeenCalledWith("/p/old");
+
+    inputs.clearAll();
+    expect(inputs.sentValue("text-policy", "/p/other|sw|sw", false)).toBeUndefined();
   });
 
   it("builds watchPangloss options consistently for word-lists, text-policy, and roots", () => {
@@ -208,11 +263,11 @@ describe("WorkspaceInputs", () => {
 
     // text-policy
     let snap = "snap-v1";
-    inputs.noteSent("text-policy", "en|en", "snap-v1", { isPath: false });
+    inputs.noteSent("text-policy", "/p/en|en|en", "snap-v1", { project: "/p/en", isPath: false });
     const tpOpts = inputs.textPolicyWatchOptions({
       folder: () => root,
-      engines: () => [{ vernacular: ["en"], defaultTag: "en" }],
-      keyOf: (tags, def) => `${tags.join(",")}|${def}`,
+      engines: () => [{ project: "/p/en", vernacular: ["en"], defaultTag: "en" }],
+      keyOf: (tags, def, project) => `${project ?? ""}|${tags.join(",")}|${def}`,
       snapshotFor: () => snap,
     });
     expect(tpOpts.extraPaths?.()).toEqual([join(root, ".pangloss", "text-policy.en.toml")]);

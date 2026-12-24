@@ -320,14 +320,15 @@ export function activate(context: vscode.ExtensionContext): VernApi {
     folder: () => vscode.workspace.workspaceFolders?.[0]?.uri.fsPath,
     langOf: defaultTagOf,
   });
-  const workspaceInputs = new WorkspaceInputs();
+  const workspaceInputs = new WorkspaceInputs(() => ({
+    rootsCache,
+    lexiconNotices,
+    listRefusals,
+  }));
   const clearAnswersOf = (previousCachedPath: string) =>
     reloadGrammar(
       {
         engine: engineSession,
-        lexiconNotices,
-        listRefusals,
-        rootsCache,
         workspaceInputs,
         spell,
         search,
@@ -530,12 +531,12 @@ export function activate(context: vscode.ExtensionContext): VernApi {
     wordListsOf,
     onWordListsRefused: (project, request, error) => {
       if (!("document" in request) || !isListRefusal(error.code)) return;
-      const path = workspaceInputs.listPathFor(request.document);
+      const path = workspaceInputs.listPathFor(request.document, project);
       if (path) listRefusals.refused(path, project, request.document, error.message);
     },
     onWordListsTaken: (project, request) => {
       const path =
-        "document" in request ? workspaceInputs.listPathFor(request.document) : undefined;
+        "document" in request ? workspaceInputs.listPathFor(request.document, project) : undefined;
       if (path) listRefusals.taken(path, project);
     },
     // The workspace's text policy for the project's languages, read fresh at every start too.
@@ -827,7 +828,7 @@ export function activate(context: vscode.ExtensionContext): VernApi {
         return [{ document }];
       } catch (e) {
         if ((e as NodeJS.ErrnoException).code === "ENOENT")
-          workspaceInputs.noteListSent(path, undefined);
+          workspaceInputs.noteListSent(path, undefined, cached);
         else
           output.appendLine(`Vern: could not read the ${tag} word lists: ${(e as Error).message}`);
         return [];
@@ -1359,6 +1360,7 @@ export function activate(context: vscode.ExtensionContext): VernApi {
         for (const n of lexiconNotices.list()) lexiconNotices.forget(n.project);
         listRefusals.clear();
         rootsCache.invalidate();
+        workspaceInputs.clearAll();
         engineHint.recovered();
         await clearAnswersOf(closingCopy ?? "");
         analysis?.close();

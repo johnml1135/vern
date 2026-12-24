@@ -89,6 +89,13 @@ export interface PolicyEngineRef {
 export function createPolicySync(deps: {
   engines(): readonly PolicyEngineRef[];
   requestsFor(vernacular: readonly string[], defaultTag: string | undefined): TextPolicyRequest[];
+  /** Called with the requests read for a send (never for `markOtherLanguages` checks), so callers can track `lastSent` per project. */
+  onSent?(
+    project: string,
+    vernacular: readonly string[],
+    defaultTag: string | undefined,
+    requests: readonly TextPolicyRequest[],
+  ): void;
   log(line: string): void;
 }): (late?: (refused: Refusal[], last: boolean) => unknown) => Promise<Refusal[]> {
   const coalescer = new SerialCoalescer<Refusal[]>();
@@ -107,13 +114,9 @@ export function createPolicySync(deps: {
       // What PanGloss refused in the last pass: an older read's refusal is not the file's now.
       const refused: Refusal[] = [];
       try {
-        await syncTextPolicy(
-          ref.engine,
-          deps.requestsFor(ref.vernacular, ref.defaultTag),
-          deps.log,
-          ref.project,
-          refused,
-        );
+        const requests = deps.requestsFor(ref.vernacular, ref.defaultTag);
+        deps.onSent?.(ref.project, ref.vernacular, ref.defaultTag, requests);
+        await syncTextPolicy(ref.engine, requests, deps.log, ref.project, refused);
       } catch (e) {
         deps.log(
           `Vern text policy: could not send the text policy for ${ref.project}: ${(e as Error).message}`,

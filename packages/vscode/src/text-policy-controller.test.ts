@@ -44,7 +44,11 @@ describe("readPolicyFileState", () => {
     const root = tmp();
     expect(await readPolicyFileState(root, "swh")).toEqual({
       rules: {},
-      deltas: expect.objectContaining({}),
+      deltas: {
+        joiners: { add: [], remove: [] },
+        contactLanguages: { add: [], remove: [] },
+        equivalences: { add: [], remove: [] },
+      },
       has: false,
     });
     mkdirSync(join(root, ".pangloss"));
@@ -132,7 +136,7 @@ class RefusingEngine extends FakeEngine {
 }
 
 describe("TextPolicyController", () => {
-  it("rolls back a refused write, warns once, and shares lastSent via WorkspaceInputs", async () => {
+  it("rolls back a refused write, warns once, and records project-scoped lastSent via WorkspaceInputs", async () => {
     const root = tmp();
     const engine = new RefusingEngine("joiners");
     await engine.loadProject("/p");
@@ -143,7 +147,6 @@ describe("TextPolicyController", () => {
       loadedEngines: () => [{ project: "/p", engine, vernacular: ["swh"], defaultTag: "swh" }],
       requestsFor: (tags, def) => textPolicyRequests(root, tags, def, () => {}),
       warn: (m) => warnings.push(m),
-      info: () => {},
       log: () => {},
       inputs,
     });
@@ -154,7 +157,11 @@ describe("TextPolicyController", () => {
     expect(warnings[0]).toContain("PanGloss did not take that change: bad policy");
     expect(hooks.setBusy).toHaveBeenNthCalledWith(1, true);
     expect(hooks.setBusy).toHaveBeenLastCalledWith(false);
-    expect(inputs.has("text-policy", "swh|swh", false)).toBe(true);
+    expect(inputs.has("text-policy", "/p|swh|swh", false)).toBe(true);
+    inputs.clearProject("/other");
+    expect(inputs.has("text-policy", "/p|swh|swh", false)).toBe(true);
+    inputs.clearProject("/p");
+    expect(inputs.has("text-policy", "/p|swh|swh", false)).toBe(false);
   });
 
   it("deduplicates repeated refusals, forgets them after a fix, and watches swap-backs", async () => {
@@ -168,7 +175,6 @@ describe("TextPolicyController", () => {
       loadedEngines: () => [{ project: "/p", engine, vernacular: ["swh"], defaultTag: "swh" }],
       requestsFor: (tags, def) => textPolicyRequests(root, tags, def, () => {}),
       warn: (m) => warnings.push(m),
-      info: () => {},
       log: () => {},
       inputs,
     });
@@ -203,7 +209,6 @@ describe("TextPolicyController", () => {
       loadedEngines: () => [],
       requestsFor: () => [],
       warn: (m) => warnings.push(m),
-      info: () => {},
       log: () => {},
     });
     expect(await ctrl.readPolicy({} as unknown as FakeEngine)).toBeUndefined();
@@ -220,6 +225,7 @@ describe("TextPolicyController", () => {
     const root = tmp();
     const engine = new FakeEngine({ known: [], analyses: {}, heldLanguages: ["swh"] });
     await engine.loadProject("/p");
+    const inputs = new WorkspaceInputs();
     const warnings: string[] = [];
     const ctrl = new TextPolicyController({
       workspaceFolder: () => root,
@@ -228,8 +234,8 @@ describe("TextPolicyController", () => {
       ],
       requestsFor: (tags, def) => textPolicyRequests(root, tags, def, () => {}),
       warn: (m) => warnings.push(m),
-      info: () => {},
       log: () => {},
+      inputs,
     });
 
     ctrl.started();
@@ -241,5 +247,11 @@ describe("TextPolicyController", () => {
     ctrl.started();
     await ctrl.idle;
     expect(warnings).toEqual([]);
+    expect(engine.textPolicyCalls[0]).toMatchObject({
+      mode: "set",
+      document: expect.stringContaining('language = "ngq"'),
+    });
+    // `markOtherLanguages` must not pollute `lastSent` with an extra `${defaultTag}|${defaultTag}` entry.
+    expect(inputs.trackedKeys("text-policy")).toEqual(["/p|swh,ngq|swh"]);
   });
 });

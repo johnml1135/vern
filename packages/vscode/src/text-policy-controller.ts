@@ -56,8 +56,6 @@ export interface TextPolicyControllerDeps {
   requestsFor(vernacular: readonly string[], defaultTag: string | undefined): TextPolicyRequest[];
   /** Shows a warning message to the person. */
   warn(message: string): void;
-  /** Shows an informational message to the person. */
-  info(message: string): void;
   log(line: string): void;
   /** Shared workspace inputs coordinator; defaults to a private instance. */
   inputs?: WorkspaceInputs | undefined;
@@ -120,7 +118,8 @@ export function policyTagChoices(
   return [...new Set([defaultTag, ...vernaculars])].filter((t) => t !== "" && t !== "default");
 }
 
-const keyOf = (tags: readonly string[], def: string | undefined) => `${tags.join(",")}|${def}`;
+const keyOf = (tags: readonly string[], def: string | undefined, project?: string) =>
+  `${project ?? ""}|${tags.join(",")}|${def}`;
 
 /**
  * Pure/vscode-free state machine for a single open Text Policy picker session (`main` / `list` / `ask`).
@@ -273,12 +272,14 @@ export class TextPolicyController {
     this.#inputs = deps.inputs ?? new WorkspaceInputs();
     this.#syncAll = createPolicySync({
       engines: () => deps.loadedEngines(),
-      requestsFor: (tags, defaultTag) => {
-        const requests = deps.requestsFor(tags, defaultTag);
-        this.#inputs.noteSent("text-policy", keyOf(tags, defaultTag), JSON.stringify(requests), {
-          isPath: false,
-        });
-        return requests;
+      requestsFor: (tags, defaultTag) => deps.requestsFor(tags, defaultTag),
+      onSent: (project, tags, defaultTag, requests) => {
+        this.#inputs.noteSent(
+          "text-policy",
+          keyOf(tags, defaultTag, project),
+          JSON.stringify(requests),
+          { project, isPath: false },
+        );
       },
       log: (line) => deps.log(line),
     });

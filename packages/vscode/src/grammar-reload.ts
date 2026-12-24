@@ -5,11 +5,11 @@
 export interface ReloadTargets {
   /** Stops the serve of the old copy; its caching engine memo goes with it. */
   engine: { release(project: string): Promise<void> };
-  lexiconNotices: { forget(project: string): void };
-  listRefusals: { forget(project: string): void };
-  rootsCache?: { forget(project: string): void } | undefined;
-  workspaceInputs?: { clearProject(project: string): void } | undefined;
-  sentLists?: { clear(): void } | undefined;
+  /**
+   * Coordinates clearing per-project workspace inputs (`word-lists`, `text-policy`) and any attached
+   * `rootsCache`, `listRefusals`, and `lexiconNotices` collaborators.
+   */
+  workspaceInputs: { clearProject(project: string): void };
   spell: { clearCaches(): void };
   search: { reset(): void };
   analysis: { invalidate(): void } | undefined;
@@ -20,11 +20,7 @@ export interface ReloadTargets {
 
 export async function reloadGrammar(t: ReloadTargets, previousCachedPath: string): Promise<void> {
   await t.engine.release(previousCachedPath);
-  t.lexiconNotices.forget(previousCachedPath);
-  t.listRefusals.forget(previousCachedPath);
-  t.rootsCache?.forget(previousCachedPath);
-  t.workspaceInputs?.clearProject(previousCachedPath);
-  t.sentLists?.clear();
+  t.workspaceInputs.clearProject(previousCachedPath);
   t.spell.clearCaches();
   t.search.reset();
   t.analysis?.invalidate();
