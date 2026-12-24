@@ -1,11 +1,14 @@
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 import { describe, expect, it } from "vitest";
+import { markdownCuts } from "../src/blocks/scan-markdown.ts";
 import {
   blockFormatOf,
   fwmdExtractor,
+  LIMITS,
   markdownExtractor,
   plainTextExtractor,
+  RANGE_CHARS,
   readBlock,
   usfmExtractor,
 } from "../src/index.ts";
@@ -13,10 +16,12 @@ import {
   exact,
   firstDifference,
   genDoc,
+  measure,
   mulberry32,
   perChar,
   readByBlocks,
   scanString,
+  spySource,
 } from "./block-helpers.ts";
 
 const BOM = "\uFEFF";
@@ -270,6 +275,61 @@ describe("fwmd HTML blocks across ::: closers (#725) and list-ending ::: / {...}
       for (const [label, text] of cases) {
         expectSame(text, fwmdExtractor, label);
       }
+    },
+    SLOW,
+  );
+
+  it(
+    "keeps an open div when div_open itself enters uncuttableEnd (PR #730 P1)",
+    () => {
+      const blanks = "\n".repeat(33_000);
+      const cases: [string, string][] = [
+        [
+          "div_open + 33KB blanks + <div ::: <pre",
+          `::: {lang=ab}\n${blanks}<div\n:::\n<pre\n\nword\n\nmore`,
+        ],
+        [
+          "div_open + 33KB blanks + list + <div ::: <pre",
+          `::: {lang=ab}\n${blanks}- item\n<div\n:::\n<pre\n\nword\n\nmore`,
+        ],
+        [
+          "div_open + 33KB blanks + long <div ::: <pre",
+          `::: {lang=ab}\n${blanks}<div\n${"line\n".repeat(4000)}:::\n<pre\n\nword\n\nmore`,
+        ],
+        [
+          "div_open + 33KB blanks + long list + prose + <div ::: <pre",
+          `::: {lang=ab}\n${blanks}${"- a\n".repeat(5000)}\nprose\n\n<div\n:::\n<pre\n\nword\n\nmore`,
+        ],
+      ];
+      for (const [label, text] of cases) {
+        expectSame(text, fwmdExtractor, label);
+      }
+    },
+    SLOW,
+  );
+
+  it(
+    "keeps reads and step sizes bounded when advancing open divs across a long blockquote (PR #730 P2)",
+    () => {
+      const stepChars = LIMITS.chunkChars * LIMITS.maxChunkGrowth + 2 * RANGE_CHARS;
+      const longLine = "x".repeat(100_001);
+      const withLongLine = `${"> a\n".repeat(9_000)}::: {lang=ef}\n${"> a\n".repeat(125_000)}${longLine}\n<div\n:::\nword`;
+      const spy = spySource(withLongLine);
+      const { result, stats } = measure(markdownCuts(spy.source, true, undefined), spy);
+      expect(result).toBeDefined();
+      // Only the single 100 KB line itself may exceed a range read; advanceOpenDivsSteps never reads [sound, n) whole.
+      expect(spy.sizes.filter((n) => n > RANGE_CHARS + 1024)).toEqual([longLine.length + 1]);
+      expect(stats.maxStepMs).toBeLessThan(250);
+
+      // Without a long line, every read and every step stays strictly bounded, and equivalence holds.
+      const withoutLongLine = `${"> a\n".repeat(9_000)}::: {lang=ef}\n${"> a\n".repeat(20_000)}\n<div\n:::\n<pre\n\nword\n\nmore`;
+      const spy2 = spySource(withoutLongLine);
+      const m2 = measure(markdownCuts(spy2.source, true, undefined), spy2);
+      expect(m2.result).toBeDefined();
+      expect(spy2.longest).toBeLessThanOrEqual(RANGE_CHARS + 1024);
+      expect(m2.stats.maxStepChars).toBeLessThanOrEqual(stepChars);
+      expect(m2.stats.maxStepMs).toBeLessThan(250);
+      expectSame(withoutLongLine, fwmdExtractor, "P2 long blockquote after :::");
     },
     SLOW,
   );

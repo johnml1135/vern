@@ -117,30 +117,87 @@ function parseChunk(
   return { tops, divStacks, openAtEnd };
 }
 
-/** The open top-level FWMD div fence lengths after lines `[from, to)`, given `openDivs` before `from`. */
-function advanceOpenDivs(
+/**
+ * The open top-level FWMD div fence lengths after lines `[from, to)`, given `openDivs` before `from`. Reads in
+ * `chunkChars` slices and yields between them so a long stretch without a cut point never joins or parses whole.
+ */
+function* advanceOpenDivsSteps(
   source: TextSource,
   from: number,
   to: number,
   openDivs: readonly number[],
-): number[] {
-  if (from >= to) return openDivs.slice();
-  const prefixLines = openDivs.length;
-  const totalLines = prefixLines + (to - from);
-  const text = divPrefix(openDivs) + source.text(from, to).replace(/^\uFEFF/, "");
-  const stack: number[] = [];
-  let others = 0;
-  for (const t of mdFwmd.parse(text, {})) {
-    if (t.type === "div_open") {
-      const meta = t.meta as { fence: number; closed: boolean };
-      if (others === 0 && !meta.closed && t.map && t.map[1] === totalLines) stack.push(meta.fence);
-    } else if (t.type === "div_close") {
-      // Only unclosed divs reaching `totalLines` remain open.
-    } else if (t.nesting === 1) {
-      others++;
-    } else if (t.nesting === -1) {
-      others--;
+  signal: AbortSignal | undefined,
+): Generator<void, number[] | undefined> {
+  let stack = openDivs.slice();
+  let pos = from;
+  while (pos < to) {
+    if (signal?.aborted) return undefined;
+    const limit = source.offsetAt(pos) + LIMITS.chunkChars;
+    let end = to;
+    if (limit < source.offsetAt(to)) {
+      const at = source.lineAt(limit);
+      end = at >= pos ? Math.min(at + 1, to) : Math.min(pos + 1, to);
     }
+    if (end <= pos) end = pos + 1;
+    // Never hand a line over `longLineChars` to markdown-it; long lines do not change open divs.
+    if (source.offsetAt(pos + 1) - source.offsetAt(pos) > LIMITS.longLineChars) {
+      pos++;
+      yield;
+      continue;
+    }
+    if (end > pos + 1 && source.offsetAt(end) - source.offsetAt(end - 1) > LIMITS.longLineChars) {
+      end--;
+    }
+    const prefixLines = stack.length;
+    const totalLines = prefixLines + (end - pos);
+    const text = divPrefix(stack) + source.text(pos, end).replace(/^\uFEFF/, "");
+    const nextStack: number[] = [];
+    const active: number[] = [];
+    let others = 0;
+    let trailingRaw: { line: number; type: "fence" | "html_block"; divs: number[] } | undefined;
+    for (const t of mdFwmd.parse(text, {})) {
+      if (t.type === "div_open") {
+        const meta = t.meta as { fence: number; closed: boolean };
+        if (others === 0 && !meta.closed && t.map && t.map[1] === totalLines)
+          nextStack.push(meta.fence);
+        active.push(meta.fence);
+      } else if (t.type === "div_close") {
+        active.pop();
+      } else if (t.nesting === 1) {
+        others++;
+      } else if (t.nesting === -1) {
+        others--;
+      } else if (
+        end < to &&
+        others === 0 &&
+        (t.type === "fence" || t.type === "html_block") &&
+        t.map &&
+        t.map[0] >= prefixLines &&
+        t.map[1] === totalLines
+      ) {
+        trailingRaw = {
+          line: pos + t.map[0] - prefixLines,
+          type: t.type,
+          divs: active.slice(),
+        };
+      }
+    }
+    yield;
+    if (signal?.aborted) return undefined;
+    if (trailingRaw !== undefined) {
+      const minDiv = trailingRaw.divs.length > 0 ? Math.min(...trailingRaw.divs) : 0;
+      const afterRaw =
+        trailingRaw.type === "fence"
+          ? yield* fenceEnd(source, trailingRaw.line, signal, minDiv)
+          : yield* htmlEnd(source, trailingRaw.line, signal, minDiv);
+      if (afterRaw === undefined) return undefined;
+      if (afterRaw >= to) return trailingRaw.divs;
+      stack = trailingRaw.divs;
+      pos = afterRaw;
+      continue;
+    }
+    stack = nextStack;
+    pos = end;
   }
   return stack;
 }
@@ -338,6 +395,7 @@ function* uncuttableEnd(
   cuttable: (line: number, from: number, lines: string) => boolean,
   fwmd: boolean,
   openDivs: readonly number[],
+  startIsDiv: boolean,
   signal: AbortSignal | undefined,
 ): Generator<void, { endLine: number; openDivs: number[] } | undefined> {
   let afterBlank = false;
@@ -347,7 +405,9 @@ function* uncuttableEnd(
    */
   let sound = startLine;
   let soundDivs = openDivs.slice();
-  let sawDiv = false;
+  // Track the line of the last `:::` seen (including `startLine` when it opens a div) so advancing `sound` knows
+  // whether any div marker still lies in `[sound, n)`.
+  let lastDivLine = fwmd && startIsDiv ? startLine : -1;
   /** The line before is text at column 0 that is no list item: a paragraph may go on here. */
   let afterText = false;
   let raw = new Map<number, number>();
@@ -355,11 +415,11 @@ function* uncuttableEnd(
   let parsedTo = 0;
   /** The line after the fence or HTML block being passed over. */
   let inside = 0;
-  let endDivs = soundDivs;
   for (const [a, b] of lineRanges(source, startLine + 1, source.lineCount)) {
     const chunk = source.text(a, b);
     let n = a;
     let end = -1;
+    let pendingSound = -1;
     eachLine(chunk, (s, e) => {
       const blank = isBlank(chunk, s, e);
       let i = s;
@@ -400,7 +460,6 @@ function* uncuttableEnd(
       }
       if (stop) {
         end = n;
-        endDivs = fwmd && sawDiv ? advanceOpenDivs(source, sound, n, soundDivs) : soundDivs;
         return true;
       }
       if (
@@ -410,17 +469,13 @@ function* uncuttableEnd(
         chunk.charCodeAt(i + 1) === 58 &&
         chunk.charCodeAt(i + 2) === 58
       )
-        sawDiv = true;
+        lastDivLine = n;
       ITEM.lastIndex = s;
       const marker = n >= inside ? ITEM.exec(chunk) : null;
       const item = marker !== null && (!afterText || (marker[1] ?? "1") === "1");
       if (candidate || item) {
-        if (fwmd && sawDiv) {
-          if (source.offsetAt(n) - source.offsetAt(sound) >= LIMITS.chunkChars) {
-            soundDivs = advanceOpenDivs(source, sound, n, soundDivs);
-            sound = n;
-            sawDiv = false;
-          }
+        if (fwmd && lastDivLine >= sound) {
+          if (source.offsetAt(n) - source.offsetAt(sound) >= LIMITS.chunkChars) pendingSound = n;
         } else {
           sound = n;
         }
@@ -430,9 +485,22 @@ function* uncuttableEnd(
       n++;
       return false;
     });
-    if (end >= 0) return { endLine: end, openDivs: endDivs };
+    if (end >= 0) {
+      const endDivs =
+        fwmd && lastDivLine >= sound
+          ? yield* advanceOpenDivsSteps(source, sound, end, soundDivs, signal)
+          : soundDivs;
+      if (endDivs === undefined) return undefined;
+      return { endLine: end, openDivs: endDivs };
+    }
     yield;
     if (signal?.aborted) return undefined;
+    if (pendingSound >= 0) {
+      const nextDivs = yield* advanceOpenDivsSteps(source, sound, pendingSound, soundDivs, signal);
+      if (nextDivs === undefined) return undefined;
+      soundDivs = nextDivs;
+      sound = pendingSound;
+    }
   }
   return { endLine: source.lineCount, openDivs: [] };
 }
@@ -582,7 +650,15 @@ export function* markdownCuts(
       growth = g * 2;
       continue;
     }
-    const e = yield* uncuttableEnd(source, big.line, cuttable, fwmd, openDivs, signal);
+    const e = yield* uncuttableEnd(
+      source,
+      big.line,
+      cuttable,
+      fwmd,
+      openDivs,
+      big.type === "div_open",
+      signal,
+    );
     if (e === undefined) return undefined;
     cutBefore(e.endLine < total ? e.endLine : from);
     line = e.endLine;
