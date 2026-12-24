@@ -74,6 +74,15 @@ describe("ProjectNames (#677)", () => {
     expect(names.label("/s/1/tam.fwdata")).toBe("tam (tam)");
   });
 
+  it("numbers two alike the same way whichever is the main project", () => {
+    const [a, b] = [{ source: "/a/tam/tam.fwdata" }, { source: "/b/tam/tam.fwdata" }];
+    let open = [a, b];
+    const names = new ProjectNames(() => open);
+    const first = [names.shared(a.source), names.shared(b.source)];
+    open = [b, a];
+    expect([names.shared(a.source), names.shared(b.source)]).toEqual(first);
+  });
+
   it("never gives a whole path to copied text or reports", () => {
     const twins = [{ source: "/home/ana/tam/tam.fwdata" }, { source: "/home/ben/tam/tam.fwdata" }];
     const names = new ProjectNames(() => twins);

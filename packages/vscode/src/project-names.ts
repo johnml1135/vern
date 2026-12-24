@@ -92,7 +92,8 @@ export class ProjectNames {
   }
 
   #named(sources: ReadonlySet<string>): Map<string, Names> {
-    const list = [...sources].map((source) => ({ name: stemOf(source), source }));
+    // By path, so that numbers do not move when another project is made the main one.
+    const list = [...sources].sort().map((source) => ({ name: stemOf(source), source }));
     const shown = toldApart(list);
     const shared = toldApart(list, true);
     return new Map(
