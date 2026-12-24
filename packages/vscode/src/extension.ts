@@ -1318,7 +1318,7 @@ export function activate(context: vscode.ExtensionContext): VernApi {
   async function addProject(arg?: { path?: string }): Promise<string | undefined> {
     return addAnotherProject(
       {
-        isChosen,
+        isChosen: () => registry.isChosen(),
         chosen: project,
         pickProject: () =>
           vscode.commands.executeCommand<string | undefined>("vern.pickProject", arg),
@@ -1521,7 +1521,7 @@ export function activate(context: vscode.ExtensionContext): VernApi {
         detail?: string;
         value?: unknown;
         command?: string;
-      }[] = [...pickerRows(projects, cur), ...chosenRows(isChosen())];
+      }[] = [...pickerRows(projects, cur), ...chosenRows(registry.isChosen())];
       const item = await vscode.window.showQuickPick(rows, {
         placeHolder: "Pick a FieldWorks project (read only)",
       });
@@ -1600,7 +1600,7 @@ export function activate(context: vscode.ExtensionContext): VernApi {
   const words = registerWords(context, {
     editors,
     addRoots: roots.addMany,
-    chosen: isChosen,
+    chosen: () => registry.isChosen(),
     search,
     languages,
     catalog: currentCatalog,

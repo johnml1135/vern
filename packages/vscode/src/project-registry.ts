@@ -146,6 +146,8 @@ export class ProjectRegistry implements Stoppable {
   /** Captured in `close()` before `primary.close()` clears the active handle. */
   #closingCopy: string | undefined;
   #closingSource: string | undefined;
+  /** Reflects live chosen state during an in-flight `openPrimary`/`close` emit before persistence settles. */
+  #chosenOverride: boolean | undefined;
   /** Collects extras dropped during an active `#syncExtras()` run, flushed after `#extras` updates. */
   #pendingRemoved: { oldCopy: string; source?: string; release: Promise<void> }[] = [];
 
@@ -198,6 +200,7 @@ export class ProjectRegistry implements Stoppable {
           const oldSource = this.#closingSource;
           deps.primary.close();
           this.#extras = [];
+          this.#chosenOverride = false;
           // Emit immediately when live state clears so listeners never observe half-closed state mid-await.
           this.#emit({
             kind: "closed",
@@ -228,6 +231,7 @@ export class ProjectRegistry implements Stoppable {
           for (const fn of this.#invalidators) {
             await fn({ reason: "close", ...(oldCopy !== undefined ? { oldCopy } : {}) });
           }
+          this.#chosenOverride = undefined;
         },
       },
       () => deps.state.isChosen(),
@@ -259,6 +263,14 @@ export class ProjectRegistry implements Stoppable {
     const chosen = this.#deps.state.isChosen();
     this.scoped.update(chosen);
     this.#deps.onScopedChanged?.({ chosen, started: this.scoped.running && !wasRunning });
+  }
+
+  /**
+   * Live chosen state: reflects an in-flight `openPrimary`/`close` transition immediately while events emit,
+   * falling back to persisted workspace state otherwise (#482, #494).
+   */
+  isChosen(): boolean {
+    return this.#chosenOverride ?? this.#deps.state.isChosen();
   }
 
   /** The primary project's cached copy, or undefined when none is open. */
@@ -386,6 +398,7 @@ export class ProjectRegistry implements Stoppable {
       if (wasClosed) this.#pickingDepth++;
       try {
         if (!(await this.#deps.primary.open(source))) return false;
+        this.#chosenOverride = true;
         const next = this.#deps.primary.project;
         const nextIndex = this.#deps.primary.index;
         // Emit immediately after primary state mutates, before awaiting workspaceState persistence.
@@ -402,6 +415,7 @@ export class ProjectRegistry implements Stoppable {
         await this.#deps.state.rememberOpen(source);
         if (wasClosed) this.#extrasSynced = false;
       } finally {
+        this.#chosenOverride = undefined;
         if (wasClosed) this.#pickingDepth--;
       }
       this.syncScoped();

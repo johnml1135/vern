@@ -566,6 +566,39 @@ describe("ProjectRegistry eviction and close contract (#327, #336, #697, #494)",
     expect(disposeSpy).toHaveBeenCalledTimes(1);
   });
 
+  it("reports live isChosen() inside opened (while rememberOpen is pending) and closed listeners", async () => {
+    const r = makeRig({
+      files: {
+        [tam]: { copyPrefix: "/cache/tam", tags: ["ta"] },
+        [swh]: { copyPrefix: "/cache/swh", tags: ["sw"] },
+      },
+    });
+    await r.registry.openPrimary(tam);
+    const seen: [ProjectEvent["kind"], boolean][] = [];
+    r.registry.onEvent((e) => {
+      seen.push([e.kind, r.registry.isChosen()]);
+    });
+
+    await r.registry.close();
+    let releaseRemember!: () => void;
+    r.setOnRememberOpen(
+      () =>
+        new Promise<void>((resolve) => {
+          releaseRemember = resolve;
+        }),
+    );
+    const reopening = r.registry.openPrimary(swh);
+    await vi.waitFor(() => expect(releaseRemember).toBeDefined());
+    expect(seen).toEqual([
+      ["closed", false],
+      ["opened", true],
+    ]);
+    expect(r.registry.isChosen()).toBe(true);
+    releaseRemember();
+    expect(await reopening).toBe(true);
+    expect(r.registry.isChosen()).toBe(true);
+  });
+
   it("emits opened immediately before rememberOpen resolves so listeners never see half-mutated state", async () => {
     const r = makeRig({
       files: { [tam]: { copyPrefix: "/cache/tam", tags: ["ta"] } },
