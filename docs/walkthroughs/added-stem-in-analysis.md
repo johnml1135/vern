@@ -16,7 +16,7 @@ Put the cursor in the word and run **Vern: Show Analysis**. Click your stem in t
 
 - The rows show your stem and your gloss.
 - A card marked **Added stem**, with the stem, its gloss, its word class and the file that holds it.
-- **Edit the words added (for linguists)** opens that file, which is in JSON. When you save it, the word is analyzed again and the card follows.
+- **Edit the words added (for linguists)** opens that file, which is in JSON. When you save it while PanGloss is running, the word is analyzed again and the card follows. PanGloss stops after a while with nothing to do; the panel then changes when you next open the word.
 - A list of selected words that was analyzed before the change says so above the list. Select the words again to refresh it.
 
 **If it does not work**

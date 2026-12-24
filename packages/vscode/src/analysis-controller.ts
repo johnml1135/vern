@@ -107,7 +107,11 @@ export class AnalysisController {
   cursor(word: string | undefined, project?: string, since?: number, origin?: string): void {
     if (since !== undefined && (since !== this.#asked || this.#isEcho(origin))) return;
     this.clearTimer();
-    if (!word) return;
+    // The word waited for is not coming, so a repeat owed to the shown one is due.
+    if (!word) {
+      this.catchUp();
+      return;
+    }
     const hit = this.engines.get(project ?? "")?.analyzer?.peek?.(word, "full");
     if (hit) {
       this.supersede();

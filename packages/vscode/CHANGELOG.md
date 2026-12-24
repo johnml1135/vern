@@ -4,7 +4,7 @@ Releases are also listed, with generated notes, on the [GitHub releases page](ht
 
 ## Unreleased
 
-- **The Analysis panel shows the stems you added as your own.** Clicking one opens a card with its form, gloss, word class and file, and a button to edit that file; before, the click did nothing ([#710](https://github.com/johnml1135/vern/issues/710)). A stem that replaces a FieldWorks entry shows its own headword, not the entry's ([#711](https://github.com/johnml1135/vern/issues/711)). After you add, edit or remove stems, the word in the panel is analyzed again, and a list of selected words says it was analyzed before the change. If the file of added words cannot be read, the card says so and opens it.
+- **The Analysis panel shows the stems you added as your own.** Clicking one opens a card with its form, gloss, word class and file, and a button to edit that file; before, the click did nothing ([#710](https://github.com/johnml1135/vern/issues/710)). A stem that replaces a FieldWorks entry shows its own headword, not the entry's ([#711](https://github.com/johnml1135/vern/issues/711)). After you add, edit or remove stems, the word in the panel is analyzed again (after a hand edit of the file, only while PanGloss is running), and a list of selected words says it was analyzed before the change. If the file of added words cannot be read, the card says so and opens it.
 
 ## 0.7.0 (Preview)
 

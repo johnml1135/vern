@@ -684,6 +684,16 @@ describe("the added words changed under the panel (#710)", () => {
     expect(words(engine)).toEqual(["a", "a"]);
   });
 
+  it("asks again when the caret leaves words before a new word was asked for", async () => {
+    const { c, engine } = panel();
+    await c.showNow("a");
+    c.cursor("b");
+    engine.stemsChanged();
+    c.cursor(undefined);
+    await vi.advanceTimersByTimeAsync(200);
+    expect(words(engine)).toEqual(["a", "a"]);
+  });
+
   it("forgets what it owes when the panel is cleared", async () => {
     const { c, engine, view } = panel();
     await c.showNow("a");
