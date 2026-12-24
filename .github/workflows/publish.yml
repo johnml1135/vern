@@ -1,29 +1,37 @@
 name: publish
 # Publishes the per-platform vsix files of a published GitHub release to the Visual Studio Marketplace
-# (publisher johnml1135) with trusted publishing (OIDC, no token). release.yml builds the draft release on
-# a v* tag; a person publishes that draft, which triggers this workflow. The Marketplace policy names this
-# file (publish.yml) and the repository, so renaming it breaks publishing until the policy is changed.
+# (publisher johnml1135) and to Open VSX (namespace johnml1135) with trusted publishing (OIDC, no token).
+# release.yml builds the draft release on a v* tag; a person publishes that draft, which triggers this
+# workflow. The Marketplace and Open VSX trusted-publisher policies name this file (publish.yml) and the
+# repository, so renaming it breaks publishing until the policies are changed.
 #
 # Platforms come from pangloss.pin.json (one vsix per pinned PanGloss asset). A missing vsix fails the job
-# before anything is published. vsce reads each vsix's TargetPlatform, so no --target is passed.
+# before anything is published. vsce and ovsx read each vsix's TargetPlatform, so no --target is passed.
 #
-# Two jobs, split by privilege. Both download and verify through .github/actions/fetch-verify-vsix, so the
-# checks cannot drift between them.
-#   verify  (workflow_dispatch with dry_run on, the default): Actions > publish > Run workflow, give a
-#           release tag and leave dry_run on. It has contents: write, because a token with only
-#           contents: read cannot see a DRAFT release, and the dry run exists to check a draft before a
-#           person publishes it. It has no id-token permission and no vsce publish call, so it cannot publish.
-#   publish (release: published, or workflow_dispatch with dry_run off to retry after a failed platform):
-#           contents: read and id-token: write. Downloads, verifies, then publishes each platform;
-#           --skip-duplicate makes vsce skip a platform already published at this version, while any other
-#           error still fails the job. It never runs in dry-run mode (its `if` excludes it), and a published
-#           release is visible to a read-only token.
+# Three jobs, split by privilege and by registry. All download and verify through
+# .github/actions/fetch-verify-vsix, so the checks cannot drift between them.
+#   verify   (workflow_dispatch with dry_run on, the default): Actions > publish > Run workflow, give a
+#            release tag and leave dry_run on. It has contents: write, because a token with only
+#            contents: read cannot see a DRAFT release, and the dry run exists to check a draft before a
+#            person publishes it. It has no id-token permission and no publish call, so it cannot publish.
+#            It prints what each chosen target would be sent.
+#   publish  (release: published, or workflow_dispatch from main with dry_run off to retry after a failed
+#            platform; a dispatch from any other branch publishes nothing): contents: read and id-token: write.
+#            Downloads, verifies, then publishes each platform; --skip-duplicate makes vsce skip a platform
+#            already published at this version, while any other error still fails the job. It never runs in
+#            dry-run mode (its `if` excludes it), and a published release is visible to a read-only token.
+#   open-vsx (release: published when vars.OPEN_VSX_REGISTERED == 'true', or workflow_dispatch from main
+#            with dry_run off): same permissions as publish, publishing each platform sequentially with ovsx
+#            (--trusted-publishing --skip-duplicate) and polling open-vsx.org until every platform downloads.
+#            Neither publishing job needs the other, so a failure in one does not stop or fail the other.
+#            Open VSX registers a trusted publisher only for an extension that already exists there, so the
+#            first version is uploaded by hand (README.md).
+# A manual run can choose the target: all (default, and what a release does), marketplace or open-vsx.
 # The workflow's own ref supplies the action and the checker (ci/); the tag supplies pangloss.pin.json (tag/).
 # A change to this file takes effect for workflow_dispatch only once it is on the default branch.
-# The last step of publish polls the Marketplace (scripts/check-marketplace.mjs, every 60 s for 15 min) until every
-# platform downloads, and fails naming the missing ones: on 2026-12-14 the log said Published for 9 platforms but only
-# one was downloadable until a re-run with dry_run=false. The verify job never runs it.
-# Open VSX is not published yet.
+# The last step of each publishing job polls its registry (scripts/check-marketplace.mjs, every 60 s for 15 min)
+# until every platform downloads, and fails naming the missing ones: on 2026-12-14 the log said Published for
+# 9 platforms but only one was downloadable until a re-run with dry_run=false. The verify job never runs it.
 on:
   release:
     types: [published]
@@ -36,12 +44,19 @@ on:
         description: "Download and verify only; publish nothing"
         type: boolean
         default: true
+      target:
+        description: "Where to publish"
+        type: choice
+        options: [all, marketplace, open-vsx]
+        default: all
 
 permissions: {}
 
 env:
   # Pinned: --oidc together with --packagePath is confirmed in this version's out/publish.js.
   VSCE_VERSION: "4.1.1"
+  # Pinned: --trusted-publishing, --skip-duplicate and --packagePath are verified in this version's lib/publish.js.
+  OVSX_VERSION: "1.5.0"
   TAG: ${{ github.event_name == 'release' && github.event.release.tag_name || inputs.tag }}
 
 jobs:
@@ -50,7 +65,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
-      contents: write # read draft releases; no id-token, so no Marketplace publishing
+      contents: write # read draft releases; no id-token, so no publishing
     steps:
       - uses: actions/checkout@v7
         with:
@@ -69,13 +84,31 @@ jobs:
           tag: ${{ env.TAG }}
           token: ${{ github.token }}
       - name: Dry run, nothing published
+        if: inputs.target != 'open-vsx'
         working-directory: tag
         run: |
           ls -l out/
           echo "dry run: would publish $(ls out/vern-*.vsix | wc -l) vsix files for $TAG"
+      - name: Dry run for Open VSX, nothing sent
+        if: inputs.target != 'marketplace'
+        working-directory: tag
+        run: |
+          for f in out/vern-*.vsix; do
+            ls -l "$f"
+            sha256sum "$f"
+            echo "would run: ovsx@${OVSX_VERSION} publish --trusted-publishing --skip-duplicate --packagePath $f"
+          done
+          ver="${TAG#v}"
+          for p in $(node -p 'Object.keys(JSON.parse(require("fs").readFileSync("pangloss.pin.json", "utf8")).assets).join("\n")'); do
+            status=$(curl -s --max-time 15 -o /dev/null -w '%{http_code}' "https://open-vsx.org/api/johnml1135/vern/${p}/${ver}") || status="error"
+            echo "open-vsx.org answers $status for johnml1135.vern ${ver} (${p}) now (404: not there, 200: would be skipped)"
+          done
 
   publish:
-    if: github.event_name == 'release' || (github.event_name == 'workflow_dispatch' && !inputs.dry_run)
+    # inputs.target is empty on a release event, so a release publishes everywhere enabled.
+    if: >-
+      inputs.target != 'open-vsx' &&
+      (github.event_name == 'release' || (github.event_name == 'workflow_dispatch' && !inputs.dry_run && github.ref == 'refs/heads/main'))
     runs-on: ubuntu-latest
     timeout-minutes: 40
     permissions:
@@ -115,3 +148,48 @@ jobs:
         env:
           CHECKER: ${{ github.workspace }}/ci/scripts/check-marketplace.mjs
         run: node "$CHECKER" "${TAG#v}" 60 15
+
+  open-vsx:
+    # A release skips this until the repository variable OPEN_VSX_REGISTERED is true (README.md); a manual run does not.
+    if: >-
+      inputs.target != 'marketplace' &&
+      ((github.event_name == 'release' && vars.OPEN_VSX_REGISTERED == 'true') || (github.event_name == 'workflow_dispatch' && !inputs.dry_run && github.ref == 'refs/heads/main'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    permissions:
+      contents: read
+      id-token: write
+    concurrency:
+      group: publish-open-vsx
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          path: ci
+          persist-credentials: false
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ env.TAG }}
+          path: tag
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: ci/.nvmrc
+      - uses: ./ci/.github/actions/fetch-verify-vsix
+        with:
+          tag: ${{ env.TAG }}
+          token: ${{ github.token }}
+      - name: Publish each platform to Open VSX (a version already there is skipped)
+        working-directory: tag
+        run: |
+          set -euo pipefail
+          for f in out/vern-*.vsix; do
+            echo "::group::publish $f to Open VSX"
+            npx --yes "ovsx@${OVSX_VERSION}" publish --trusted-publishing --skip-duplicate --packagePath "$f"
+            echo "::endgroup::"
+          done
+      - name: Every platform is downloadable from Open VSX (the log saying Published is not proof)
+        working-directory: tag
+        env:
+          CHECKER: ${{ github.workspace }}/ci/scripts/check-marketplace.mjs
+        run: node "$CHECKER" "${TAG#v}" 60 15 open-vsx

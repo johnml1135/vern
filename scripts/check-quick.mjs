@@ -51,6 +51,11 @@ export const READERS = [
     when: /^\.github\/workflows\/ci\.yml$|^scripts\/ci-plan\.mjs$/,
     tests: ["scripts/ci-plan.test.ts"],
   },
+  {
+    // Spawns the checker script.
+    when: /^scripts\/check-marketplace\.mjs$/,
+    tests: ["scripts/check-marketplace.test.ts"],
+  },
   // A new or changed test file may read files: the table's own test looks.
   { when: /\.test\.tsx?$/, tests: ["scripts/check-quick.test.ts"] },
   {

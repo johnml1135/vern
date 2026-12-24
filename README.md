@@ -133,4 +133,16 @@ Vern is on the Visual Studio Marketplace as `johnml1135.vern`, marked Preview un
 
 1. Versions: a minor bump on every PanGloss pin change and for each batch of features, a patch for fixes. The version comes from the tag; `packages/vscode/package.json` stays `0.0.0` (do not commit the version `vsce package <version>` writes into it or the lockfile). Add the version's entry to `packages/vscode/CHANGELOG.md` first.
 2. Push a `v<version>` tag. `release.yml` runs the gate, builds one vsix per platform in `pangloss.pin.json`, install-tests the Windows one and creates a draft GitHub release.
-3. A person publishes the draft. That triggers `.github/workflows/publish.yml`, which verifies every platform vsix and publishes each with trusted publishing (no token). Dry run (works on the draft, before you publish it): Actions > publish > Run workflow with the tag and `dry_run` on.
+3. A person publishes the draft. That triggers `.github/workflows/publish.yml`, which verifies every platform vsix and publishes each with trusted publishing (no token). The `publish` job publishes to the Visual Studio Marketplace; a separate sibling job, `open-vsx`, publishes the same per-platform vsix files sequentially to Open VSX (`open-vsx.org`, namespace `johnml1135`) with `ovsx` (pinned at `1.5.0`) and `--trusted-publishing --skip-duplicate --packagePath`. Neither publishing job depends on the other, so a failure in one does not stop or fail the other. Each job polls its registry with `scripts/check-marketplace.mjs` until every platform downloads.
+4. Manual dispatch: Actions > publish > Run workflow takes `tag`, `dry_run` (default on, works on a draft before you publish it), and `target` (`all`, `marketplace`, or `open-vsx`). A publishing dispatch (`dry_run` off) runs only from `main`, so a branch dispatch cannot publish.
+
+### Open VSX one-time setup
+
+Releases skip the `open-vsx` job until the repository variable `OPEN_VSX_REGISTERED` is set to `true`. Do not rename `.github/workflows/publish.yml`; both the Marketplace and Open VSX trusted-publisher policies name it.
+
+1. Sign the Publisher Agreement on `open-vsx.org` if not signed yet (an Eclipse account whose GitHub Username matches your Open VSX GitHub account, then Profile > Log in with Eclipse > Show Publisher Agreement > Agree).
+2. Publish `johnml1135.fwmd` to Open VSX first, because Vern lists it in `extensionPack`.
+3. Upload the first release's per-platform `.vsix` files by hand at `https://open-vsx.org/publish` and wait until every platform is listed. Open VSX registers a trusted publisher only for an extension that already exists and is active there.
+4. At `https://open-vsx.org/user-settings/trusted-publishers`, register a trusted publisher: Namespace `johnml1135`, Publisher `GitHub`, Extension `vern`, Organization or User name `johnml1135`, Repository name `vern`, Workflow filename `publish.yml`, Environment name empty.
+5. Test it with a manual dispatch on `main`: `tag` = that release tag, `dry_run` off, `target` `open-vsx`. The token exchange must succeed and the already-published platforms are skipped.
+6. Enable releases: `gh variable set OPEN_VSX_REGISTERED --body true`.
