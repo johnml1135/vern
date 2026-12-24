@@ -175,6 +175,8 @@ export interface SpellFeature {
   ignoredWords(root: string, lang: string | undefined): Promise<ReadonlySet<string>>;
   /** Adds words to the ignored list of a workspace folder and language (the Root finder's Ignore words); false when not written. */
   ignoreWords(root: string, lang: string | undefined, words: readonly string[]): Promise<boolean>;
+  /** Adds words to the accepted list of a workspace folder and language (This word is fine); false when not written. */
+  addWords(root: string, lang: string | undefined, words: readonly string[]): Promise<boolean>;
   /** A word was added to a word list. */
   onIgnoreChanged: vscode.Event<string>;
   /** The accepted words of each finished check (O30), `undefined` counts when a document has none. */
@@ -1230,6 +1232,10 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
   const ignoreWords = (root: string, lang: string | undefined, words: readonly string[]) =>
     addToList(root, lang, "ignored", words);
 
+  /** Adds words to the accepted list of a folder and language: not flagged, and counted as known. */
+  const addWords = (root: string, lang: string | undefined, words: readonly string[]) =>
+    addToList(root, lang, "accepted", words);
+
   const ignoreWord = async (_uri: vscode.Uri, lang: string | undefined, word: string) => {
     const root = listsRoot();
     if (root) await ignoreWords(root, lang, [word]);
@@ -1704,6 +1710,7 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
     spellEngine,
     ignoredWords,
     ignoreWords,
+    addWords,
     onIgnoreChanged: ignoreChanged.event,
     onAccepted: acceptedShares.event,
     outcomeOf: (uri) => controller.outcomeOf(uri.toString()),

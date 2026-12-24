@@ -23,6 +23,7 @@ import { routingOf } from "../grammar-catalog.ts";
 import type { LanguageHost } from "../language-host.ts";
 import { openPlace } from "../open-place.ts";
 import type { ProjectNames } from "../project-names.ts";
+import { OPEN_A_FOLDER } from "../spell-wording.ts";
 import {
   inScope,
   type ProvenanceProject,
@@ -31,7 +32,7 @@ import {
   type ScanStamp,
   scopedScan,
 } from "../word-report.ts";
-import { unknownRows } from "../words-add-roots.ts";
+import { leftOutNotes, unknownRows } from "../words-add-roots.ts";
 import {
   ALL_LANGUAGES,
   bucketChoices,
@@ -59,6 +60,14 @@ import {
   type WordsDeps as WordsControllerDeps,
   type WordsFilter,
 } from "../words-controller.ts";
+import {
+  type DecisionItem,
+  type DecisionOutcome,
+  decisionSummary,
+  dedupeDecisionItems,
+  groupByLanguage,
+  type WordDecision,
+} from "../words-decide.ts";
 import { planFix, scriptFixOf } from "../words-fix.ts";
 import { guardClassify, type StampedClasses } from "../words-stamps.ts";
 import {
@@ -91,10 +100,12 @@ export interface WordsDeps {
   loadedEngine(project: string): PanGlossEngine | undefined;
   /** What to call a project: `label` on screen, `shared` in text that leaves the window or reaches the log. */
   names: Pick<ProjectNames, "label" | "shared">;
-  /** The spell engine of a project on the squiggles' shared cache, and the ignore lists. */
+  /** The spell engine of a project on the squiggles' shared cache, and the ignore/accepted lists. */
   spell: {
     spellEngine(project: string): Promise<SpellEngine | undefined>;
     ignoredWords(root: string, lang: string | undefined): Promise<ReadonlySet<string>>;
+    ignoreWords(root: string, lang: string | undefined, words: readonly string[]): Promise<boolean>;
+    addWords(root: string, lang: string | undefined, words: readonly string[]): Promise<boolean>;
     onIgnoreChanged: vscode.Event<string>;
   };
   /** Languages with an installed Hunspell pack, and whether the loaded PanGloss takes them. */
@@ -684,14 +695,122 @@ export function register(context: vscode.ExtensionContext, deps: WordsDeps): Wor
   }
 
   /** A quick fix from the tree: the same commands the squiggle's lightbulb runs, on one of the word's files. */
-  async function decide(node: Node | undefined, command: string): Promise<void> {
-    if (node?.kind !== "word" || !node.project) return;
+  async function decide(node: Node | undefined, command: string): Promise<boolean> {
+    if (node?.kind !== "word" || !node.project) return false;
     const found = controller.wordform(node.project, node.row.word);
     const path = found ? [...found.perFile.keys()][0] : undefined;
     const uri = path ? uris.get(path) : undefined;
-    if (!uri) return;
+    if (!uri) return false;
     const lang = (await deps.catalog()).find((c) => c.project === node.project)?.vernacular[0];
     await vscode.commands.executeCommand(command, uri, lang, node.row.word);
+    return true;
+  }
+
+  /** Lists the selected words for confirmation, all pre-ticked, matching Add Root's checklist (#541, #570). */
+  function confirmDecision(
+    items: readonly DecisionItem[],
+    decision: WordDecision,
+    leftOut: number,
+  ): Promise<DecisionItem[] | undefined> {
+    const notes = leftOutNotes(0, leftOut);
+    const multiProject = new Set(items.map((i) => i.project)).size > 1;
+    return new Promise((resolve) => {
+      const pick = vscode.window.createQuickPick<vscode.QuickPickItem & { item: DecisionItem }>();
+      const title = (n: number) =>
+        [
+          decision === "accepted"
+            ? `Vern: mark ${plural(n, "word")} as fine`
+            : `Vern: ignore ${plural(n, "word")}`,
+          ...notes,
+        ].join("; ");
+      pick.title = title(items.length);
+      pick.placeholder =
+        decision === "accepted"
+          ? "Untick to leave out. Enter marks as fine, Escape cancels."
+          : "Untick to leave out. Enter ignores, Escape cancels.";
+      pick.canSelectMany = true;
+      pick.ignoreFocusOut = true;
+      pick.items = items.map((item) => ({
+        label: item.word,
+        ...(multiProject ? { description: deps.names.label(item.project) } : {}),
+        item,
+      }));
+      pick.selectedItems = pick.items;
+      let done = false;
+      const finish = (v: DecisionItem[] | undefined) => {
+        if (done) return;
+        done = true;
+        pick.dispose();
+        resolve(v);
+      };
+      pick.onDidChangeSelection((s) => {
+        pick.title = title(s.length);
+      });
+      pick.onDidAccept(() => finish(pick.selectedItems.map((i) => i.item)));
+      pick.onDidHide(() => finish(undefined));
+      pick.show();
+    });
+  }
+
+  /** Ignore Word or This word is fine for one row (fast path) or many rows (checklist, one write per language) (#570). */
+  async function decideMany(
+    n: Node | undefined,
+    selection: Node[] | undefined,
+    decision: WordDecision,
+  ): Promise<DecisionOutcome | undefined> {
+    const nodes = selection?.length ? selection : n ? [n] : [];
+    const { rows, leftOut } = unknownRows(nodes);
+    if (rows.length === 0) return undefined;
+    const catalog = await deps.catalog();
+    const langOf = (project: string) => catalog.find((c) => c.project === project)?.vernacular[0];
+    const items = dedupeDecisionItems(rows, langOf);
+    const one = items[0];
+    if (items.length === 1 && one) {
+      const targetNode = nodes.find(
+        (x): x is Extract<Node, { kind: "word" }> =>
+          x.kind === "word" && x.project === one.project && x.row.word === one.word,
+      );
+      const command = decision === "accepted" ? "vern.spell.addWord" : "vern.spell.ignoreWord";
+      const ran = await decide(targetNode, command);
+      if (ran && leftOut > 0 && vscode.workspace.workspaceFolders?.[0]?.uri.fsPath) {
+        const verb = decision === "accepted" ? "marked" : "ignored";
+        const suffix = decision === "accepted" ? " as fine" : "";
+        void vscode.window.showInformationMessage(
+          `Vern: ${verb} "${one.word}"${suffix}; ${leftOutNotes(0, leftOut).join("; ")}.`,
+        );
+      }
+      return undefined;
+    }
+    const root = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
+    if (!root) {
+      if (decision === "accepted") {
+        const open = "Open Folder";
+        const pick = await vscode.window.showWarningMessage(`Vern: ${OPEN_A_FOLDER}`, open);
+        if (pick === open)
+          await vscode.commands.executeCommand("workbench.action.files.openFolder");
+      } else {
+        void vscode.window.showWarningMessage(
+          "Vern: open a workspace folder to keep ignored words (File > Open Folder), then try again.",
+        );
+      }
+      return undefined;
+    }
+    const picked = await confirmDecision(items, decision, leftOut);
+    if (!picked || picked.length === 0) return undefined;
+    const groups = groupByLanguage(picked);
+    const write = decision === "accepted" ? deps.spell.addWords : deps.spell.ignoreWords;
+    let written = 0;
+    const failed: string[] = [];
+    for (const g of groups) {
+      const ok = await write(root, g.lang, g.words);
+      if (ok) written += g.words.length;
+      else failed.push(g.lang ?? "default");
+    }
+    const message = decisionSummary(decision, written, picked.length, failed);
+    void (
+      failed.length > 0 ? vscode.window.showWarningMessage : vscode.window.showInformationMessage
+    )(message);
+    return { written, total: picked.length, failed };
   }
 
   let started = false;
@@ -834,11 +953,22 @@ export function register(context: vscode.ExtensionContext, deps: WordsDeps): Wor
     if (routed !== undefined && routingOf(catalog) !== routed) readAgain();
   };
 
+  // A batch write fires onIgnoreChanged synchronously per word; coalesce into one reclassify pass (#570).
+  let disposed = false;
+  const pendingReclassify = new Set<string>();
+  let reclassifyQueued = false;
+
   context.subscriptions.push(
     treeView,
     treeChanged,
     invalidated,
-    { dispose: () => invalidator.dispose() },
+    {
+      dispose: () => {
+        disposed = true;
+        pendingReclassify.clear();
+        invalidator.dispose();
+      },
+    },
     vscode.workspace.onDidSaveTextDocument((d) => invalidator.touch([d.uri.fsPath])),
     // A revert (or undo to the saved text) makes the editor's text the disk copy again without a save or a close.
     vscode.workspace.onDidChangeTextDocument((e) => {
@@ -892,7 +1022,16 @@ export function register(context: vscode.ExtensionContext, deps: WordsDeps): Wor
     deps.spell.onIgnoreChanged((word) => {
       // One word on a list moves the stamp but alters no other word's class: the next stamp is adopted.
       guarded.forget();
-      if (started) void controller.reclassify(word);
+      if (!started || disposed) return;
+      pendingReclassify.add(word);
+      if (reclassifyQueued) return;
+      reclassifyQueued = true;
+      queueMicrotask(() => {
+        reclassifyQueued = false;
+        const words = [...pendingReclassify];
+        pendingReclassify.clear();
+        if (!disposed && started && words.length > 0) void controller.reclassify(words);
+      });
     }),
     vscode.commands.registerCommand("vern.words.refresh", () => {
       started = true;
@@ -1002,11 +1141,11 @@ export function register(context: vscode.ExtensionContext, deps: WordsDeps): Wor
         }
       },
     ),
-    vscode.commands.registerCommand("vern.words.addWord", (n?: Node) =>
-      decide(n, "vern.spell.addWord"),
+    vscode.commands.registerCommand("vern.words.addWord", (n?: Node, selection?: Node[]) =>
+      decideMany(n, selection, "accepted"),
     ),
-    vscode.commands.registerCommand("vern.words.ignoreWord", (n?: Node) =>
-      decide(n, "vern.spell.ignoreWord"),
+    vscode.commands.registerCommand("vern.words.ignoreWord", (n?: Node, selection?: Node[]) =>
+      decideMany(n, selection, "ignored"),
     ),
     // VS Code passes the clicked row and, when it is part of a selection, every selected row.
     vscode.commands.registerCommand("vern.words.addRoot", async (n?: Node, selection?: Node[]) => {

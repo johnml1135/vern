@@ -1694,6 +1694,23 @@ describe("features/spellcheck severity, ignore, hold-back, degradation, and fix-
       );
     });
 
+    it("adds a batch of accepted words in one write and reports failures clearly (#570)", async () => {
+      const t = await setup();
+      h.state.root = "/ws";
+      const words = ["alpha", "beta", "gamma"];
+      expect(await t.feature.addWords("/ws", "en", words)).toBe(true);
+      expect(memLists.writes).toEqual([
+        { root: "/ws", lang: "en", kind: "accepted", words: ["alpha", "beta", "gamma"] },
+      ]);
+      expect(t.wordLists).toEqual([{ document: "accepted:alpha,beta,gamma|ignored:" }]);
+
+      memLists.failWrite = "EACCES: permission denied";
+      expect(await t.feature.addWords("/ws", "en", ["a", "b", "c", "d"])).toBe(false);
+      expect(h.state.warnings.at(-1)?.message).toBe(
+        'Vern: could not add "a", "b", "c" and 1 more to .pangloss/word-lists.en.toml: EACCES: permission denied',
+      );
+    });
+
     it("keeps the ignored list of a project-less span at the default file and sends it nowhere", async () => {
       const t = await setup();
       h.state.root = "/ws";

@@ -682,11 +682,12 @@ export class WordsController {
     return this.#start(this.#scan === undefined || stale, false);
   }
 
-  /** A word was added to an ignore list: only its class is read again (verdicts are cached), nothing is rescanned. */
-  reclassify(word: string): Promise<void> {
-    const w = word.normalize("NFC");
+  /** Words were added to or changed on a word list: only their classes are read again (verdicts are cached), nothing is rescanned. */
+  reclassify(word: string | readonly string[]): Promise<void> {
+    const list = typeof word === "string" ? [word] : word;
+    const wanted = new Set(list.map((w) => w.normalize("NFC")));
     for (const known of this.#classes.values())
-      for (const k of known.keys()) if (k.normalize("NFC") === w) known.delete(k);
+      for (const k of known.keys()) if (wanted.has(k.normalize("NFC"))) known.delete(k);
     return this.#start(false, false);
   }
 

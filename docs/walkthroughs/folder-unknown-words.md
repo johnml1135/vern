@@ -71,7 +71,7 @@ Point at a word in the list. Buttons appear (a word opens into its reason and it
 - **This word is fine** for a word that is correct (a name, a new word). It goes into the accepted words of `.pangloss/word-lists.<language>.toml` in your folder.
 - **Ignore Word** for a word you do not want listed (a code, a foreign name). It goes into the ignored words of `.pangloss/word-lists.<language>.toml`.
 
-Both are the same choices as in the spell check's quick fix menu, and the word leaves the Unknown group at once. A typo is fixed in the file instead: click its line, correct the word, save. The list updates for the files you saved.
+Both are the same choices as in the spell check's quick fix menu, and the word leaves the Unknown group at once. You can also select several unknown words (Shift-click or Ctrl-click) and run **This word is fine** or **Ignore Word** on all of them at once, with a list to untick any to leave out. A typo is fixed in the file instead: click its line, correct the word, save. The list updates for the files you saved.
 
 ![The same list in the dark theme](img/folder-unknown-words.dark.png)
 

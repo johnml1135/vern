@@ -253,6 +253,16 @@ describe("WordsController", () => {
     expect(asked).toEqual([["kitabu"]]);
     expect(scans()).toBe(1);
   });
+
+  it("reclassifies a batch of changed words in one pass, without a rescan (#570)", async () => {
+    const { c, asked, scans } = setup();
+    await c.refresh();
+    asked.length = 0;
+    await c.reclassify(["kitabu", "nyumba"]);
+    expect(asked).toHaveLength(1);
+    expect([...(asked[0] ?? [])].sort()).toEqual(["kitabu", "nyumba"]);
+    expect(scans()).toBe(1);
+  });
 });
 
 describe("SharedScan", () => {

@@ -19,6 +19,7 @@ import {
   classPickerFromIndex,
   exportSearch,
   extractFiles,
+  parseWordListsToml,
   ServeEngine,
   type SourceFile,
   utf8OffsetsToUtf16,
@@ -3427,6 +3428,100 @@ suite("vern integration on the tam sample", () => {
         viewIds: stepAside,
         destinationId: "workbench.view.extension.vern",
       });
+    }
+  });
+
+  test("Ignore Word and This word is fine on several words of Unknown: checklist, Escape cancels, and they leave Unknown (vern#570)", async function () {
+    this.timeout(900_000);
+    const ignoreWords = ["கொப்பிப", "தொப்பிப"];
+    const fineWords = ["மொப்பிப", "நொப்பிப"];
+    const allWords = [...ignoreWords, ...fineWords];
+    const dir = join(m.workspace, "bulk-570");
+    const listsFile = join(m.workspace, ".pangloss", "word-lists.ta.toml");
+    const before = existsSync(listsFile) ? readFileSync(listsFile) : undefined;
+    const readLists = () => {
+      if (!existsSync(listsFile)) return { accepted: [] as string[], ignored: [] as string[] };
+      const parsed = parseWordListsToml(readFileSync(listsFile, "utf8"));
+      return {
+        accepted: parsed.accepted.map((w) => w.normalize("NFC")),
+        ignored: parsed.ignored.map((w) => w.normalize("NFC")),
+      };
+    };
+    const unknown = () =>
+      api
+        .wordsView()
+        .languages.flatMap((l) =>
+          l.groups
+            .filter((g) => g.key === "unknown")
+            .flatMap((g) =>
+              g.words.map((row) => ({ kind: "word", project: l.project, group: g.key, row })),
+            ),
+        );
+    const nodeOf = (word: string) => unknown().find((n) => n.row.word === word);
+    try {
+      mkdirSync(dir, { recursive: true });
+      writeFileSync(
+        join(dir, "new-words.txt"),
+        allWords.map((w, i) => `${w} `.repeat(350 - i)).join("\n"),
+      );
+      await vscode.commands.executeCommand("workbench.action.closeAllEditors");
+      await vscode.commands.executeCommand("vern.words.refresh");
+      await until(
+        () => api.wordsScans().settled && allWords.every((w) => nodeOf(w) !== undefined),
+        "the new words to be listed under Unknown",
+        300_000,
+      );
+      const beforeLists = readLists();
+
+      const ignRows = ignoreWords.map((w) => nodeOf(w));
+      assert.ok(ignRows[0] && ignRows[1]);
+      // Escape at the checklist writes nothing.
+      const cancelled = vscode.commands.executeCommand(
+        "vern.words.ignoreWord",
+        ignRows[0],
+        ignRows,
+      );
+      await sleep(1000);
+      await vscode.commands.executeCommand("workbench.action.closeQuickOpen");
+      assert.strictEqual(await cancelled, undefined);
+      assert.deepStrictEqual(readLists(), beforeLists);
+
+      // Accept ignores both selected words in one write.
+      const ignoring = vscode.commands.executeCommand<{
+        written: number;
+        total: number;
+        failed: string[];
+      }>("vern.words.ignoreWord", ignRows[0], ignRows);
+      await sleep(1000);
+      await vscode.commands.executeCommand("workbench.action.acceptSelectedQuickOpenItem");
+      assert.deepStrictEqual(await ignoring, { written: 2, total: 2, failed: [] });
+      for (const w of ignoreWords)
+        assert.ok(readLists().ignored.includes(w.normalize("NFC")), `${w} is in ignored list`);
+
+      // Accept marks both selected words as fine in one write.
+      const fineRows = fineWords.map((w) => nodeOf(w));
+      assert.ok(fineRows[0] && fineRows[1]);
+      const adding = vscode.commands.executeCommand<{
+        written: number;
+        total: number;
+        failed: string[];
+      }>("vern.words.addWord", fineRows[0], fineRows);
+      await sleep(1000);
+      await vscode.commands.executeCommand("workbench.action.acceptSelectedQuickOpenItem");
+      assert.deepStrictEqual(await adding, { written: 2, total: 2, failed: [] });
+      for (const w of fineWords)
+        assert.ok(readLists().accepted.includes(w.normalize("NFC")), `${w} is in accepted list`);
+
+      await until(
+        () => api.wordsView().status === "done" && allWords.every((w) => nodeOf(w) === undefined),
+        "all four decided words to leave Unknown",
+        120_000,
+      );
+    } finally {
+      await vscode.commands.executeCommand("workbench.action.closeQuickOpen");
+      rmSync(dir, { recursive: true, force: true });
+      if (before) writeFileSync(listsFile, before);
+      else rmSync(listsFile, { force: true });
     }
   });
 

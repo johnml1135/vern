@@ -4,6 +4,8 @@ Releases are also listed, with generated notes, on the [GitHub releases page](ht
 
 ## Unreleased
 
+- **Ignore Word** and **This word is fine** in the Words view now work on all selected unknown rows, with the same untickable checklist and left-out row count as **Add Root**. Words are written once per language list and reclassified together ([#570](https://github.com/johnml1135/vern/issues/570)).
+
 - **The Root finder now says when a reload, close, or language switch clears your ticks or a half-typed Edit.** It shows a note counting the cleared ticks and naming the edited stem (and any gloss you typed), and clears that note once you run **Find roots** again, change the filter, tick a row, or start another edit ([#661](https://github.com/johnml1135/vern/issues/661)).
 
 - **Search keeps the found word readable in a narrow sidebar.** In Search result rows, the analysis now truncates before the found word (which keeps its natural width up to 70% of the row), icons and file count badges stay unclipped, and hovering a row shows both the full word and the full analysis ([#586](https://github.com/johnml1135/vern/issues/586)).

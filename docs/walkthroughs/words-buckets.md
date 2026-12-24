@@ -78,9 +78,13 @@ Point at a word in **Unknown** or **Not decided**:
 - **Ignore Word** puts it on the ignored words.
 - **Add Root** asks only for the part of speech, then saves the word as a root in `.pangloss/` and asks PanGloss to take it, the same as **Vern: Add Root**. The message says what PanGloss answered. Adding a stem you already added for that class changes nothing. It works on words of the project you picked; for another project's word Vern tells you to pick that project first.
 
-### Add many words as roots at once
+### Decide on many words at once
 
-After a new text comes in there may be dozens of roots of the same class. In **Unknown** (or **Not decided**), click the first word, then Shift-click the last (or Ctrl-click words one by one), right-click any of them and choose **Add Root**.
+After a new text comes in there may be dozens of names, loan words, or roots of the same class. In **Unknown** (or **Not decided**), click the first word, then Shift-click the last (or Ctrl-click words one by one), right-click any of them and choose **This word is fine**, **Ignore Word** or **Add Root**.
+
+For **This word is fine** and **Ignore Word**, Vern lists the words, all ticked, and its title says how many it will update. Untick any that do not belong and press Enter. Escape writes nothing. Words from different projects are shown with their project name and written once per language list (`.pangloss/word-lists.<language>.toml`). One message says how many words were updated, and the view rechecks them once.
+
+For **Add Root**, select several words:
 
 ![Four words selected in the Unknown group](img/words-add-roots-select.light.png)
 
@@ -113,8 +117,8 @@ Then Vern lists the words, all ticked, and its title says how many it will add a
 - "Saved, but PanGloss could not be asked ...": PanGloss stopped or took too long. Keep the root: PanGloss reads the roots file at its next start.
 - "Not added: ...": the roots file could not be written, for the reason given.
 - "nothing was added": PanGloss could not be started. Nothing was written.
-- Selected rows that are not in **Unknown** or **Not decided** are left out, and the list's title says how many (with only one such word selected, the class list says it). So are words of a project other than the one you picked.
-- Only **Add Root** works on all the selected rows. **This word is fine**, **Ignore Word**, **Copy**, the wrong-script fix and **Edit Policy Rule** act on the one row you clicked.
+- Selected rows that are not in **Unknown** or **Not decided** are left out, and the list's title says how many (with only one such word selected, the class list or message says it). For **Add Root**, words of a project other than the one you picked are also left out.
+- **This word is fine**, **Ignore Word** and **Add Root** work on all the selected rows. **Copy**, the wrong-script fix and **Edit Policy Rule** act on the one row you clicked.
 
 For a word a policy rule caught, **Edit Policy Rule** (the law-scales icon on the word or on its `Rule:` line) opens **Vern: Text Policy** with that rule's switch highlighted. Press Enter to flip it, or Escape to leave. Turning a rule off makes the words it caught go through the grammar again (the same recheck as after any Text Policy change, [Decide what counts as a word](text-policy.md)).
 
@@ -153,7 +157,7 @@ At the keyboard: a few drafts. `damaged text` and `look-alike letters` tell her 
 
 ### Linguist
 
-At the keyboard: checking what the grammar and policy do. The bucket and the letters are what she needs. With a new corpus she selects the new nouns and adds them in one step (gap 5); she would like to give glosses, and to decide on many words at once without adding them (gap 12). On a project with two vernaculars, the word report now gives one Reasons table per language under the total (vern#555). The raw rule id is not shown for script and near-miss reasons (it adds nothing to the bucket); Copy now puts the raw rule id and bucket id on the clipboard for filing an issue.
+At the keyboard: checking what the grammar and policy do. The bucket and the letters are what she needs. With a new corpus she selects the new nouns and adds them in one step (gap 5), and selects a batch of names or loan words to mark them fine or ignore them together (gap 12); she would like to give glosses when adding roots. On a project with two vernaculars, the word report now gives one Reasons table per language under the total (vern#555). The raw rule id is not shown for script and near-miss reasons (it adds nothing to the bucket); Copy now puts the raw rule id and bucket id on the clipboard for filing an issue.
 
 ### Academic
 
@@ -172,7 +176,7 @@ At the keyboard: counting and citing. She copies a word's reason and evidence, s
 9. The copied list has no header row and no word list of the files; a consultant who wants places must use the word report. The list is tab-separated only; there is no "copy as Markdown" or file save.
 10. ~~The word report's Markdown lists reasons over all languages together; a per-language reason table is not there (the TSV has the language column).~~ Done (vern#555): multi-language word reports keep the total `## Reasons` table and add one `### <Language>` table per language (a single-language report is unchanged).
 11. The copy button appears only with a reason filter on; a linguist who has not found the filter will not find it. Gap 6's count row would also help here.
-12. **This word is fine** and **Ignore Word** act on one row even when several are selected.
+12. ~~**This word is fine** and **Ignore Word** act on one row even when several are selected~~ Done (vern#570): select several words and untick any to leave out.
 13. Adding many words cannot be cancelled once the list is confirmed.
 14. If another project is picked while words are being added, the remaining words are not added and the reason given is wrong.
 15. There is no way in the Words view to take a batch back; the roots file is edited by hand.
