@@ -148,10 +148,31 @@ describe("generateWordReport", () => {
       }),
     });
     const text = r.ok ? r.value.markdown : "";
-    const section = text.split("## Reasons")[1]?.split("\n## ")[0] ?? "";
-    expect(section).toContain("### Swahili");
-    expect(section).toContain("### Tamil");
-    expect(section).toContain("| Another script | 1 | 2 |");
+    const section = (text.split("## Reasons")[1]?.split("\n## ")[0] ?? "").trim();
+    expect(section).toBe(
+      [
+        "PanGloss's reason for each word's place. The counts are words and tokens.",
+        "",
+        "| Reason | Words | Tokens |",
+        "| --- | ---: | ---: |",
+        "| Accepted | 1 | 3 |",
+        "| Another script | 1 | 2 |",
+        "| Unknown | 1 | 1 |",
+        "",
+        "### Swahili",
+        "",
+        "| Reason | Words | Tokens |",
+        "| --- | ---: | ---: |",
+        "| Accepted | 1 | 3 |",
+        "| Unknown | 1 | 1 |",
+        "",
+        "### Tamil",
+        "",
+        "| Reason | Words | Tokens |",
+        "| --- | ---: | ---: |",
+        "| Another script | 1 | 2 |",
+      ].join("\n"),
+    );
   });
 
   it("returns the scan's error as a value when check is unavailable", async () => {
