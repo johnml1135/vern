@@ -226,32 +226,74 @@ suite("vern follows FieldWorks Markdown's Rich Text Editor", () => {
         .filter((tab) => tab.label === "Vern: Analysis");
     assert.ok(await vscode.window.tabGroups.close(panels()), "the analysis panel closed");
     await until(() => panels().length === 0, "the analysis panel to be gone");
+    await until(() => {
+      const tab = vscode.window.tabGroups.activeTabGroup.activeTab;
+      return (
+        tab?.input instanceof vscode.TabInputCustom && tab.input.viewType === "fwmd.liveEditor"
+      );
+    }, "the Rich editor tab to be active again");
+    // Clear toasts before opening the menu so takeScreenshot does not run workbench commands while the menu is open.
+    await vscode.commands.executeCommand("notifications.clearAll");
+    await vscode.commands.executeCommand("notifications.hideToasts");
     const window = await RichWindow.connect(cdpPort);
     try {
-      // The editor takes the panel's room: click only once the word has stopped moving.
+      // The editor takes the panel's room: click only once the word has stopped moving and is hit-testable.
       let was = "";
       const at = await until(async () => {
         const now = await window.word("சென்றான்");
         const still = JSON.stringify(now) === was;
         was = JSON.stringify(now);
-        return still ? now : undefined;
+        return still && (await window.topAt(now)) !== "nothing" ? now : undefined;
       }, "the word to stay where it is drawn");
+      const menuSelector = ".context-view .action-label, .monaco-menu .action-label";
+      const readMenu = async () => window.contextMenuState();
+      const firstAttempt: { state?: Awaited<ReturnType<typeof readMenu>> } = {};
+      const waitForItems = async (ms: number) => {
+        const deadline = Date.now() + ms;
+        for (;;) {
+          const state = await readMenu();
+          if (state.items.length > 0) return state;
+          if (Date.now() >= deadline) return state;
+          await sleep(100);
+        }
+      };
       await window.click(at, "right");
-      await sleep(1500);
-      await takeScreenshot("fwmd-rich-context-menu", { settleMs: 500 });
-      const items = await window.labels(
-        "window",
-        ".context-view .action-label, .monaco-menu .action-label",
-      );
-      if (items.length === 0) {
-        const menus = await window.labels("window", ".context-view .monaco-menu");
-        assert.fail(menus.length ? "the context menu is empty" : "the context menu is missing");
+      let state = await waitForItems(5_000);
+      if (state.items.length === 0) {
+        firstAttempt.state = state;
+        console.log(
+          `[integration] context menu was empty/missing on first right-click (#594): ${JSON.stringify(state)}`,
+        );
+        // The webview's focus/context keys may still have been settling after closing the Analysis panel; retry once.
+        await window.key("Escape", 27);
+        await until(
+          async () => (await readMenu()).menus === 0,
+          "the empty context menu to close before retrying",
+          5_000,
+        ).catch(() => undefined);
+        await window.click(at, "right");
+        state = await waitForItems(15_000);
       }
-      const item = await window.find(
-        "window",
-        ".context-view .action-label, .monaco-menu .action-label",
-        "Vern: Show Analysis",
-      );
+      if (state.items.length === 0) {
+        const diag = {
+          topAt: await window.topAt(at),
+          contextAt: await window.contextAt(at),
+          firstAttempt: firstAttempt.state,
+          finalAttempt: state,
+        };
+        const label = state.menus > 0 ? "the context menu is empty" : "the context menu is missing";
+        assert.fail(`${label} (#594); ${JSON.stringify(diag)}`);
+      }
+      if (!state.items.includes("Vern: Show Analysis")) {
+        const diag = {
+          topAt: await window.topAt(at),
+          contextAt: await window.contextAt(at),
+          state,
+        };
+        assert.fail(`the context menu lacks "Vern: Show Analysis" (#594); ${JSON.stringify(diag)}`);
+      }
+      await takeScreenshot("fwmd-rich-context-menu", { settleMs: 500, keepNotifications: true });
+      const item = await window.find("window", menuSelector, "Vern: Show Analysis");
       assert.strictEqual(api.lastAnalysis()?.word, "அவன்", "nothing was analysed before the item");
       await window.click(item);
       await until(() => api.lastAnalysis()?.word === "சென்றான்", "the right-clicked word", 20_000);

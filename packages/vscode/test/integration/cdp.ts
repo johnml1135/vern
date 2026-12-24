@@ -177,6 +177,45 @@ export class RichWindow {
     );
   }
 
+  /** The nearest `data-vscode-context` attribute around the element at a point of the window inside the editor (#594). */
+  async contextAt(at: Point): Promise<string | null> {
+    const o = await this.origin();
+    return this.frame.evaluate<string | null>(
+      `(() => { const f = document.getElementById('active-frame'); const r = f.getBoundingClientRect();
+        const e = f.contentDocument.elementFromPoint(${at.x - o.x} - r.x, ${at.y - o.y} - r.y);
+        return e?.closest?.('[data-vscode-context]')?.getAttribute('data-vscode-context') ?? null; })()`,
+    );
+  }
+
+  /** Observed DOM state of VS Code's context menu for timeout diagnostics (#594). */
+  async contextMenuState(): Promise<{
+    contextViews: number;
+    menus: number;
+    menuHtml: string[];
+    items: string[];
+    activeElement: string;
+  }> {
+    return this.page.evaluate(
+      `(() => {
+        const views = [...document.querySelectorAll('.context-view')];
+        const menus = [...document.querySelectorAll('.context-view .monaco-menu, .monaco-menu')];
+        const items = [...document.querySelectorAll('.context-view .action-label, .monaco-menu .action-label')]
+          .map((e) => e.textContent.trim());
+        const ae = document.activeElement;
+        const activeElement = ae
+          ? ae.tagName + (ae.className ? '.' + String(ae.className).trim().replace(/\\s+/g, '.') : '')
+          : 'none';
+        return {
+          contextViews: views.length,
+          menus: menus.length,
+          menuHtml: menus.map((m) => m.innerHTML.slice(0, 500)),
+          items,
+          activeElement,
+        };
+      })()`,
+    );
+  }
+
   /** Whether an element of the editor matching `selector` is drawn. */
   async shown(selector: string): Promise<boolean> {
     return this.frame.evaluate<boolean>(

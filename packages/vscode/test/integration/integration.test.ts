@@ -34,7 +34,7 @@ import { warmMedian } from "../fixtures/warm-median.ts";
 import { takeScreenshot } from "../suite/screenshot.ts";
 import { tracedHit } from "../suite/search-traced.ts";
 import { quietWindow, setSetting } from "../suite/settings.ts";
-import { RichWindow } from "./cdp.ts";
+import { RichWindow, Workbench } from "./cdp.ts";
 
 // The integration suite (#218, "definition of done" item 1): the real pinned PanGloss and the public tam sample
 // grammar on a generated real-sized workspace (thousands of files, tens of thousands of words, a 56,000-line word
@@ -874,45 +874,124 @@ suite("vern integration on the tam sample", () => {
 
   test("suggest refused: PanGloss answers bad_request, the lightbulb is empty and one warning says why (#301)", async function () {
     if (process.platform === "win32") return this.skip(); // the stand-in PanGloss is a node script with a shebang
+    const refusalText = "PanGloss refused the suggest request";
     const proxy = resolve(__dirname, "../../test/fixtures/refusing-suggest-pangloss.mjs");
     process.env.VERN_REAL_PANGLOSS = bin;
     await setSetting("pangloss.path", proxy);
+    const cdpPort = Number(process.env.VERN_INTEGRATION_CDP_PORT ?? 0);
+    let workbench: Workbench | undefined;
     try {
       const doc = await vscode.workspace.openTextDocument(file(m.story.file));
       const editor = await vscode.window.showTextDocument(doc);
+      const at = new vscode.Position(m.story.misspellingLine, m.story.misspellingColumn + 1);
+      // Wait for the stand-in PanGloss to reach ready (so its onReady refresh cannot cancel our suggest request),
+      // and for VS Code to hold the diagnostic at `at` (provideCodeActions only reads ctx.diagnostics).
       await until(
-        () => api.spellFindings(doc.uri).some((f) => f.word === m.wordList.misspelling),
-        "the misspelling to be marked by the stand-in PanGloss",
+        () =>
+          api.loadedProjects().some((p) => p.state.kind === "ready") &&
+          api.spellFindings(doc.uri).some((f) => f.word === m.wordList.misspelling) &&
+          vscode.languages
+            .getDiagnostics(doc.uri)
+            .some((d) => d.source === "Vern spell" && d.range.contains(at)) &&
+          vscode.window.activeTextEditor?.document.uri.toString() === doc.uri.toString(),
+        "the stand-in PanGloss to be ready and the misspelling diagnostic published",
         120_000,
       );
-      const at = new vscode.Position(m.story.misspellingLine, m.story.misspellingColumn + 1);
       editor.selection = new vscode.Selection(at, at);
-      await vscode.commands.executeCommand("editor.action.quickFix");
-      // The warning is shown and the same line logged in one step: the output trace proves the refusal was surfaced, and
-      // without the line neither happened. What Vern and the editor held then is in the message (#634).
       await until(
-        () => api.outputTrace().some((l) => l.includes("PanGloss refused the suggest request")),
-        "the refusal to be logged and shown",
-        30_000,
-      ).catch((e: Error) => {
-        const held = {
-          spell: api.spellStatusText(),
-          engines: api.loadedProjects().map((p) => p.state.kind),
-          diagnosticsAtCursor: vscode.languages
-            .getDiagnostics(doc.uri)
-            .filter((d) => d.range.contains(at))
-            .map((d) => d.message),
-          activeEditor: vscode.window.activeTextEditor?.document.uri.fsPath,
-          trace: api.outputTrace().slice(-15),
-        };
-        assert.fail(`${e.message}: neither the log line nor the warning; ${JSON.stringify(held)}`);
-      });
+        () => vscode.window.activeTextEditor?.selection.active.isEqual(at) === true,
+        "the cursor to move into the misspelling",
+        10_000,
+      );
+      await vscode.commands.executeCommand("notifications.clearAll");
+      await vscode.commands.executeCommand("notifications.hideToasts");
+      const diag = vscode.languages
+        .getDiagnostics(doc.uri)
+        .find((d) => d.source === "Vern spell" && d.range.contains(at));
+      assert.ok(diag, "the misspelling diagnostic at the cursor");
+      // Trigger code actions through executeCodeActionProvider so ctx.diagnostics comes straight from VS Code's
+      // diagnostic collection instead of racing renderer focus/selection updates in editor.action.quickFix (#634).
+      let actions: vscode.CodeAction[] =
+        (await vscode.commands.executeCommand<vscode.CodeAction[]>(
+          "vscode.executeCodeActionProvider",
+          doc.uri,
+          diag.range,
+          vscode.CodeActionKind.QuickFix.value,
+        )) ?? [];
+      if (cdpPort > 0) workbench = await Workbench.connect(cdpPort);
+      const deadline = Date.now() + 30_000;
+      let warnings: string[] = [];
+      let retried = false;
+      for (;;) {
+        const logSeen = api.outputTrace().some((l) => l.includes(refusalText));
+        warnings = workbench ? await workbench.texts(".notification-list-item-message") : [];
+        const warningSeen: boolean | "unavailable" = workbench
+          ? warnings.some((w) => w.includes(refusalText))
+          : "unavailable";
+        if (logSeen && warningSeen !== false) break;
+        // If a refresh or cancellation aborted the first code action request before logging, re-ask once.
+        if (!logSeen && !retried) {
+          retried = true;
+          console.log(
+            `[integration] refusal not logged after first executeCodeActionProvider (#634); actions=${JSON.stringify(actions.map((a) => a.title))}, retrying once`,
+          );
+          actions =
+            (await vscode.commands.executeCommand<vscode.CodeAction[]>(
+              "vscode.executeCodeActionProvider",
+              doc.uri,
+              diag.range,
+              vscode.CodeActionKind.QuickFix.value,
+            )) ?? [];
+          continue;
+        }
+        if (Date.now() >= deadline) {
+          const missing =
+            !logSeen && warningSeen === false
+              ? "both log line and warning"
+              : !logSeen
+                ? "log line"
+                : "warning";
+          const held = {
+            missing,
+            logSeen,
+            warningSeen,
+            warnings,
+            actions: actions.map((a) => a.title),
+            spell: api.spellStatusText(),
+            engines: api.loadedProjects().map((p) => p.state.kind),
+            diagnosticsAtCursor: vscode.languages
+              .getDiagnostics(doc.uri)
+              .filter((d) => d.range.contains(at))
+              .map((d) => d.message),
+            activeEditor: vscode.window.activeTextEditor?.document.uri.fsPath,
+            trace: api.outputTrace().slice(-15),
+          };
+          assert.fail(
+            `timed out after 30 s waiting for the refusal to be logged and shown (missing ${missing}); ${JSON.stringify(held)}`,
+          );
+        }
+        await sleep(100);
+      }
+      assert.ok(
+        !actions.some((a) => a.title.startsWith("Change to")),
+        `no suggestions when suggest is refused: ${JSON.stringify(actions.map((a) => a.title))}`,
+      );
+      if (workbench) {
+        const refusalWarnings = warnings.filter((w) => w.includes(refusalText));
+        assert.strictEqual(
+          refusalWarnings.length,
+          1,
+          `expected one refusal warning, saw ${JSON.stringify(refusalWarnings)}`,
+        );
+      }
+      await vscode.commands.executeCommand("editor.action.quickFix");
       await takeScreenshot("suggest-refused", {
         theme: "light",
         settleMs: 3000,
         keepNotifications: true,
       });
     } finally {
+      workbench?.close();
       await setSetting("pangloss.path", bin as string);
       await vscode.commands.executeCommand("workbench.action.closeAllEditors");
     }
