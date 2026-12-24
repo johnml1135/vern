@@ -2,13 +2,13 @@
 
 For someone who reads a `*.fw.md` file in FieldWorks Markdown's Rich Text Editor. At the end, Vern marks the words there, shows the analysis of the word at the cursor, and offers its fixes. The pictures use the public Tamil sample grammar and made-up words.
 
-> **Before you edit:** use FieldWorks Markdown 0.5.0 or later. Its Rich Text Editor saves a block you edit in one standard style, so a wrapped paragraph becomes one line: read [what changes in your file](fwmd-writing-systems.md#3-look-at-the-page).
+> **Before you edit:** use FieldWorks Markdown 0.5.1 or later. Its Rich Text Editor saves a block you edit in one standard style, so a wrapped paragraph becomes one line: read [what changes in your file](fwmd-writing-systems.md#3-look-at-the-page).
 
 To fill in an example's glosses from your dictionary there, see [Pick a gloss or a morpheme from your dictionary](fwmd-pickers.md).
 
 ## Before you start
 
-- You need FieldWorks Markdown **0.5.0 or later**, which installing Vern brings with it.
+- You need FieldWorks Markdown **0.5.1 or later**, which installing Vern brings with it.
 - Choose your project with **Vern: Pick FieldWorks Project**.
 - Say which language your words are in. In a `*.fw.md` file, text with no language is not checked. For example `[அவன் செல்வா]{lang=ta}`.
 
@@ -86,7 +86,7 @@ The coloured language underlines and the box round a look-alike letter are drawn
 ## Who this is for
 
 ### Writer
-You need FieldWorks Markdown, 0.5.0 or later, which installing Vern brings with it. Mark your language or nothing is checked. Do not type your only copy here.
+You need FieldWorks Markdown, 0.5.1 or later, which installing Vern brings with it. Mark your language or nothing is checked. Do not type your only copy here.
 
 ### Linguist
 The analysis follows the cursor as in a text file. Language underlines are missing ([#578](https://github.com/johnml1135/vern/issues/578)). Beside bold, some suggestions can be missing from the menu without a line saying so ([#693](https://github.com/johnml1135/vern/issues/693)).
