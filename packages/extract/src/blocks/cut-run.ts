@@ -74,12 +74,26 @@ const UNSAFE_EDIT = /[\r\n\0\t]|[^\S ]|[\\<>{}[\]()"`'~:=+\-*_#|?!/^]/;
 /** Characters that may not begin a line's content (after container markers) for a safe skip. */
 const UNSAFE_START = /[\s>`~#\-+*_=:{}[\]<|\\"'().!?]/;
 
+/**
+ * Sequences on the edited line (from `cs` to line end, checked on both old and new text) that disqualify the fast skip:
+ * `|` (table header/body cell counts), HTML block closers (`</`, `-->`, `?>`, `]]>`), and `]:` (link reference
+ * definition closure). Checking both old and new catches edits that delete a space or letter to assemble them.
+ */
+const UNSAFE_LINE = /\||<\/|-->|\?>|\]\]>|]:/;
+
 /** CommonMark caps link reference labels at 999 code points (`rawLabel.length > 1998` aborts in `reference.mjs`). */
 const MAX_REF_LABEL_SCAN = 2001;
 
 const isSpaceOrTab = (c: number): boolean => c === 32 || c === 9;
 const isDigit = (c: number): boolean => c >= 48 && c <= 57;
 const isLineBreak = (c: number): boolean => c === 10 || c === 13;
+
+/** Offset of the first non-space/non-tab character in `[lineStart, lineEnd)`, matching `state.isEmpty` / `tShift`. */
+function firstNonSpaceOf(text: string, lineStart: number, lineEnd: number): number {
+  let i = lineStart;
+  while (i < lineEnd && isSpaceOrTab(text.charCodeAt(i))) i++;
+  return i;
+}
 
 /**
  * Offset of a line's content after leading spaces, tabs, `>` blockquote markers, and list markers (`- `, `+ `, `* `,
@@ -171,9 +185,14 @@ function cannotIntroduceCuts(old: CutRun, run: RunAt, p: number, q: number): boo
     if (after === 46 /* . */ || after === 41 /* ) */) return false;
   }
 
-  // Editing letters inside a closing HTML tag (`</scrxpt>` <-> `</script>`) toggles an unclosed type-1 HTML block.
-  const closeTag = old.text.indexOf("</", cs);
-  if (closeTag >= 0 && closeTag < oldLineEnd) return false;
+  // Check both old and new line content so edits cannot alter table `|` cell counts or assemble/break HTML closers
+  // (`</`, `-->`, `?>`, `]]>`) or link reference closures (`]:`) by deleting an intervening space or letter.
+  const newLineEnd = oldLineEnd + (run.text.length - old.text.length);
+  if (
+    UNSAFE_LINE.test(old.text.slice(cs, oldLineEnd)) ||
+    UNSAFE_LINE.test(run.text.slice(cs, newLineEnd))
+  )
+    return false;
 
   // A closing quote or `)` before the edit could end a multi-line link reference title, letting trailing whitespace
   // become non-whitespace (or vice versa) and roll back the reference definition.
@@ -190,18 +209,31 @@ function cannotIntroduceCuts(old: CutRun, run: RunAt, p: number, q: number): boo
   }
 
   // An earlier line starting with `[` and no unescaped `]` within CommonMark's label limit may still be an open
-  // multi-line link reference label whose length or non-blankness this line decides.
+  // multi-line link reference label whose length or non-blankness this line decides. Stop only on whitespace-only
+  // lines (`state.isEmpty`), because 4+-space marker-only lines (`    - `, `    >`) are lazy continuations in
+  // `reference.mjs`, and count characters from `firstNonSpaceOf` (`tShift`) to match `rawLabel.length`.
   let labelChars = 0;
   while (prev !== undefined && labelChars <= MAX_REF_LABEL_SCAN) {
     const [ps, pe] = prev;
-    const pcs = contentStartOf(old.text, ps, pe);
-    if (pcs >= pe) break;
-    if (old.text.charCodeAt(pcs) === 91 /* [ */) {
+    const fns = firstNonSpaceOf(old.text, ps, pe);
+    if (fns >= pe) break;
+    let pcs = contentStartOf(old.text, ps, pe);
+    // Skip leading `[^fn]:` footnote markers so their `]` does not hide an unclosed `[` later on the same line.
+    while (
+      pcs + 1 < pe &&
+      old.text.charCodeAt(pcs) === 91 /* [ */ &&
+      old.text.charCodeAt(pcs + 1) === 94 /* ^ */
+    ) {
+      const noteClose = old.text.indexOf("]:", pcs + 2);
+      if (noteClose < 0 || noteClose >= pe || old.text.indexOf("]", pcs + 2) !== noteClose) break;
+      pcs = contentStartOf(old.text, noteClose + 2, pe);
+    }
+    if (pcs < pe && old.text.charCodeAt(pcs) === 91 /* [ */) {
       const rb = old.text.indexOf("]", pcs + 1);
       const esc = old.text.indexOf("\\]", pcs + 1);
       if (rb < 0 || rb >= pe || (esc >= 0 && esc < pe)) return false;
     }
-    labelChars += pe - pcs + 1;
+    labelChars += pe - fns + 1;
     prev = lineBefore(old.text, ps);
   }
 

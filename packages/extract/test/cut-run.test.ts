@@ -225,10 +225,196 @@ describe("soundness on boundary and dangerous edits (#662)", () => {
         "::: {lang=ab}\n| a b |\n| - | - |\n| c | d |\n",
         true,
       ],
+      // PR #734 P1 #1: trailing `|` header edits flip `columnCount` 1 -> 2
+      [
+        "table trailing pipe letter added",
+        "a|\n:---|:---\n| c | d |\n| e | f |\n",
+        "a|b\n:---|:---\n| c | d |\n| e | f |\n",
+        true,
+      ],
+      [
+        "table trailing pipe space+letter",
+        "a| \n:---|:---\n| c | d |\n| e | f |\n",
+        "a| b\n:---|:---\n| c | d |\n| e | f |\n",
+        true,
+      ],
+      [
+        "table trailing pipe inside div",
+        "::: {lang=ab}\na|\n:---|:---\n| c | d |\n| e | f |\n",
+        "::: {lang=ab}\na|b\n:---|:---\n| c | d |\n| e | f |\n",
+        true,
+      ],
+      // PR #734 P1 #2: deleting a space or letter assembles HTML closers
+      [
+        "html type-1 closer assembled from space",
+        "<script>\nfoo < /script>\n\n- a\n- b\n",
+        "<script>\nfoo </script>\n\n- a\n- b\n",
+        true,
+      ],
+      [
+        "html type-1 closer assembled from letter",
+        "<script>\nfoo <a/script>\n\n- a\n- b\n",
+        "<script>\nfoo </script>\n\n- a\n- b\n",
+        true,
+      ],
+      [
+        "html type-1 PRE closer assembled from letter",
+        "<pre>\nfoo <a/PRE>\n\n- a\n- b\n",
+        "<pre>\nfoo </PRE>\n\n- a\n- b\n",
+        true,
+      ],
+      [
+        "html type-1 closer assembled inside div",
+        "::: {lang=ab}\n<script>\nfoo < /script>\n\n- a\n- b\n",
+        "::: {lang=ab}\n<script>\nfoo </script>\n\n- a\n- b\n",
+        true,
+      ],
+      [
+        "html type-2 closer assembled from space",
+        "<!--\nfoo -- >\n\n- a\n- b\n",
+        "<!--\nfoo -->\n\n- a\n- b\n",
+        true,
+      ],
+      [
+        "html type-2 closer assembled from letter",
+        "<!--\nfoo -a->\n\n- a\n- b\n",
+        "<!--\nfoo -->\n\n- a\n- b\n",
+        true,
+      ],
+      [
+        "html type-2 closer assembled inside div",
+        "::: {lang=ab}\n<!--\nfoo -- >\n\n- a\n- b\n",
+        "::: {lang=ab}\n<!--\nfoo -->\n\n- a\n- b\n",
+        true,
+      ],
+      [
+        "html type-3 closer assembled from space",
+        "<?\nfoo ? >\n\n- a\n- b\n",
+        "<?\nfoo ?>\n\n- a\n- b\n",
+        true,
+      ],
+      [
+        "html type-3 closer assembled from letter",
+        "<?\nfoo ?a>\n\n- a\n- b\n",
+        "<?\nfoo ?>\n\n- a\n- b\n",
+        true,
+      ],
+      [
+        "html type-5 closer assembled from first space",
+        "<![CDATA[\nfoo ] ]>\n\n- a\n- b\n",
+        "<![CDATA[\nfoo ]]>\n\n- a\n- b\n",
+        true,
+      ],
+      [
+        "html type-5 closer assembled from second space",
+        "<![CDATA[\nfoo ]] >\n\n- a\n- b\n",
+        "<![CDATA[\nfoo ]]>\n\n- a\n- b\n",
+        true,
+      ],
+      [
+        "html type-5 closer assembled from letter",
+        "<![CDATA[\nfoo ]a]>\n\n- a\n- b\n",
+        "<![CDATA[\nfoo ]]>\n\n- a\n- b\n",
+        true,
+      ],
+      // PR #734 P1 #3: refdef label continuation across marker-only lines and `]a:`/`] :` assembly
+      [
+        "refdef closure assembled from letter",
+        "[a\n    - \nbar]a: http://u\n2. a\n2. b\n2. c\n",
+        "[a\n    - \nbar]: http://u\n2. a\n2. b\n2. c\n",
+        true,
+      ],
+      [
+        "refdef closure assembled from space",
+        "[a\n    - \nbar] : http://u\n2. a\n2. b\n2. c\n",
+        "[a\n    - \nbar]: http://u\n2. a\n2. b\n2. c\n",
+        true,
+      ],
+      [
+        "refdef closure broken by inserting letter",
+        "[a\n    - \nbar]: http://u\n2. a\n2. b\n2. c\n",
+        "[a\n    - \nbar]a: http://u\n2. a\n2. b\n2. c\n",
+        true,
+      ],
+      // PR #734 P3 hardening: `[^fn]: [a` must not treat footnote `]` as closing `[a`
+      [
+        "footnote line opening unclosed refdef label",
+        `[^fn]: [a\n${"x".repeat(995)}\n]: http://u\n{.note}\n\n- b\n- c\n`,
+        `[^fn]: [a\n${"x".repeat(996)}\n]: http://u\n{.note}\n\n- b\n- c\n`,
+        true,
+      ],
+      // PR #734 P3 hardening: `[^a] x]: y` must not be skipped as a footnote prefix
+      [
+        "bracket before late refdef closer",
+        "[a\n[^x] y]: z\nbar]a: http://u\n2. a\n2. b\n2. c\n",
+        "[a\n[^x] y]: z\nbar]: http://u\n2. a\n2. b\n2. c\n",
+        true,
+      ],
     ];
     for (const [label, oldText, newText, fwmd] of cases) {
       expectIncrementalMatchesFresh(oldText, newText, fwmd, label);
       expectIncrementalMatchesFresh(oldText, newText, false, `${label} (fwmd=false)`);
+    }
+  });
+
+  it("re-searches multi-line refdef labels across 4+-space marker-only continuations near 999 code points", () => {
+    const markers = [
+      "    - ",
+      "    + ",
+      "    * ",
+      "    1. ",
+      "    1) ",
+      "    >",
+      "    > >",
+      "    - - ",
+    ];
+    for (const m of markers) {
+      const oldTop = `[a\n${m}\n${"x".repeat(993)}\n]: http://u\n{.note}\n\n- b\n- c\n`;
+      const newTop = `[a\n${m}\n${"x".repeat(994)}\n]: http://u\n{.note}\n\n- b\n- c\n`;
+      expectIncrementalMatchesFresh(oldTop, newTop, true, `top-level marker ${JSON.stringify(m)}`);
+      expectIncrementalMatchesFresh(
+        oldTop,
+        newTop,
+        false,
+        `top-level marker ${JSON.stringify(m)} (md)`,
+      );
+    }
+    // Astral characters (2 UTF-16 units per code point) crossing 999 code points.
+    const oldAstral = `[a\n    - \n${"😀".repeat(496)}\n]: http://u\n{.note}\n\n- b\n- c\n`;
+    const newAstral = `[a\n    - \n${"😀".repeat(497)}\n]: http://u\n{.note}\n\n- b\n- c\n`;
+    expectIncrementalMatchesFresh(oldAstral, newAstral, true, "astral code points crossing 999");
+
+    // Inside a list item with 6-space marker-only continuation.
+    const oldList = `- [a\n      - \n  ${"x".repeat(993)}\n  ]: http://u\n  {.note}\n\n- b\n- c\n`;
+    const newList = `- [a\n      - \n  ${"x".repeat(994)}\n  ]: http://u\n  {.note}\n\n- b\n- c\n`;
+    expectIncrementalMatchesFresh(oldList, newList, true, "list marker-only refdef continuation");
+  });
+
+  it("matches fresh scanBlocks on >128 KB documents where a false skip produces oversize blocks", () => {
+    const format = blockFormatOf(fwmdExtractor);
+    const cases: [string, string, string][] = [
+      [
+        "135 KB trailing-pipe table header",
+        `a|\n:---|:---\n${"| kitabu changu | nyumba mtoto |\n".repeat(4100)}`,
+        `a|b\n:---|:---\n${"| kitabu changu | nyumba mtoto |\n".repeat(4100)}`,
+      ],
+      [
+        "140 KB list with marker-only refdef continuation",
+        `- [a\n      - \n  ${"x".repeat(993)}\n  ]: http://u\n  {.note}\n\n${"- kitabu changu nyumba mtoto\n".repeat(4800)}`,
+        `- [a\n      - \n  ${"x".repeat(994)}\n  ]: http://u\n  {.note}\n\n${"- kitabu changu nyumba mtoto\n".repeat(4800)}`,
+      ],
+    ];
+    for (const [label, oldText, newText] of cases) {
+      const prev = scanString(oldText, format).outline;
+      expect(prev.blocks.length, `${label} prev`).toBe(1);
+      expect(prev.blocks[0]?.oversize, `${label} prev oversize`).toBe("block");
+
+      const inc = scanString(newText, format, { previous: prev }).outline;
+      const fresh = scanString(newText, format).outline;
+      expect(fresh.blocks.length, `${label} fresh blocks`).toBeGreaterThan(1);
+      expect(inc.blocks.map((b) => [b.start, b.end, b.oversize])).toEqual(
+        fresh.blocks.map((b) => [b.start, b.end, b.oversize]),
+      );
     }
   });
 
@@ -318,15 +504,28 @@ describe("random edit fuzzer against fresh findCuts (#662)", () => {
     '[ref]:\nhttp://example.com\n"multi\nline title"\n\n- a\n- b\n',
     "[foo\nbar\nbaz]: http://example.com\n\n- a\n- b\n",
     "> | a | b |\n> | - | - |\n> | c | d |\n",
+    "a|\n:---|:---\n| c | d |\n| e | f |\n",
+    "a| \n:---|:---\n| c | d |\n| e | f |\n",
+    "<script>\nfoo < /script>\n\n- a\n- b\n",
+    "<script>\nfoo <a/script>\n\n- a\n- b\n",
+    "<pre>\nfoo <a/PRE>\n\n- a\n- b\n",
+    "<!--\nfoo -- >\n\n- a\n- b\n",
+    "<!--\nfoo -a->\n\n- a\n- b\n",
+    "<?\nfoo ? >\n\n- a\n- b\n",
+    "<![CDATA[\nfoo ] ]>\n\n- a\n- b\n",
+    "<![CDATA[\nfoo ]a]>\n\n- a\n- b\n",
+    `[a\n    - \n${"x".repeat(993)}\n]: http://u\n{.note}\n\n- b\n- c\n`,
+    "[a\n    - \nbar]a: http://u\n2. a\n2. b\n2. c\n",
+    "[a\n    - \nbar] : http://u\n2. a\n2. b\n2. c\n",
     "[^fn]: alpha beta\n  gamma delta\n\n  - a\n  - b\n",
   ];
 
-  it("matches fresh findCuts across 1,200 random edits (fwmd true and false)", () => {
+  it("matches fresh findCuts across 2,000 random edits (fwmd true and false)", () => {
     const r = mulberry32(662_2026);
     const pick = <T>(xs: readonly T[]): T => xs[Math.floor(r() * xs.length)] as T;
     let checked = 0;
     let skipped = 0;
-    for (let i = 0; i < 1200; i++) {
+    for (let i = 0; i < 2000; i++) {
       const fwmd = i % 2 === 0;
       const base = pick(TEMPLATES);
       const oldText = r() < 0.2 ? base.replace(/\n/g, "\r\n") : base;
@@ -339,7 +538,7 @@ describe("random edit fuzzer against fresh findCuts (#662)", () => {
       checked++;
       if (res.calls === 0 && oldText !== newText) skipped++;
     }
-    expect(checked).toBe(1200);
+    expect(checked).toBe(2000);
     // Ensure the fast-skip actually fires on benign edits during fuzzing too.
     expect(skipped).toBeGreaterThan(20);
   });
@@ -366,6 +565,12 @@ describe("random edit fuzzer against fresh findCuts (#662)", () => {
           ? ""
           : pick(["a", " ", "x", ".", ",", "\n", "-", "{.note}", ":::", "|", "`", "<", ">", "\\"]);
       const newText = editAt(oldText, at, del, ins);
+      const incScan = scanString(newText, format, { previous: prev }).outline;
+      const freshScan = scanString(newText, format).outline;
+      expect(
+        incScan.blocks.map((b) => [b.start, b.end, b.oversize]),
+        `block boundaries fuzz ${i} (${ex.id})`,
+      ).toEqual(freshScan.blocks.map((b) => [b.start, b.end, b.oversize]));
       const inc = readByBlocks(newText, format, { previous: prev });
       const fresh = readByBlocks(newText, format);
       const diff = firstDifference(exact(fresh), exact(inc));
