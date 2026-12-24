@@ -4,6 +4,8 @@ Releases are also listed, with generated notes, on the [GitHub releases page](ht
 
 ## Unreleased
 
+- **The Root finder now says when a reload, close, or language switch clears your ticks or a half-typed Edit.** It shows a note counting the cleared ticks and naming the edited stem (and any gloss you typed), and clears that note once you run **Find roots** again, change the filter, tick a row, or start another edit ([#661](https://github.com/johnml1135/vern/issues/661)).
+
 - **Search keeps the found word readable in a narrow sidebar.** In Search result rows, the analysis now truncates before the found word (which keeps its natural width up to 70% of the row), icons and file count badges stay unclipped, and hovering a row shows both the full word and the full analysis ([#586](https://github.com/johnml1135/vern/issues/586)).
 
 - **The hover now marks stems you added.** A word built on an added stem shows **(added)** beside the stem in **Lex. Entries** (or **Morphemes** when there is no **Lex. Entries** row), with a tooltip naming any FieldWorks entry it replaces, so you can tell added stems from dictionary entries without opening the Analysis panel ([#715](https://github.com/johnml1135/vern/issues/715)).

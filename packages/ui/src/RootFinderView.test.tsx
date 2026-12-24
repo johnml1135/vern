@@ -479,3 +479,181 @@ describe("ticks and drafts belong to the project they were made for (#654)", () 
     expect(p.onIgnore).toHaveBeenCalledWith("/q", ["k0"]);
   });
 });
+
+describe("RootFinderView notes dropped ticks and unfinished edits (#661)", () => {
+  const reloaded = (project: string, label = "Swahili"): RootFinderState =>
+    base({
+      project,
+      projects: [{ project, label }],
+      status: "idle",
+      rows: [],
+      notes: [`${label} was reloaded, so its candidate roots were dropped.`],
+    });
+  const two = [
+    { project: "/p", label: "Swahili" },
+    { project: "/q", label: "Digo" },
+  ];
+  const of = (project: string, over: Partial<RootFinderState> = {}) =>
+    base({ project, projects: two, ...over });
+  const notesText = () => screen.queryAllByRole("note").map((n) => n.textContent ?? "");
+
+  it("notes both dropped ticks and a half-typed edit (with stem and gloss) on reload", () => {
+    const p = props(base({ project: "/p", projects: [{ project: "/p", label: "Swahili" }] }));
+    const { rerender } = render(<RootFinderView {...p} />);
+    fireEvent.click(screen.getByLabelText("Select stem0"));
+    fireEvent.click(screen.getByLabelText("Select stem2"));
+    fireEvent.click(screen.getByRole("button", { name: "Edit root stem1" }));
+    fireEvent.change(screen.getByLabelText("Gloss"), { target: { value: "book" } });
+
+    rerender(<RootFinderView {...p} state={reloaded("/p-reloaded")} />);
+    expect(screen.queryByLabelText("Gloss")).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Accept \d/ })).toBeNull();
+    expect(notesText()).toContain(
+      'Cleared 2 ticks and your unfinished edit for stem1 (gloss "book").',
+    );
+  });
+
+  it("notes only ticks when only rows were ticked on reload", () => {
+    const p = props(base({ project: "/p", projects: [{ project: "/p", label: "Swahili" }] }));
+    const { rerender } = render(<RootFinderView {...p} />);
+    fireEvent.click(screen.getByLabelText("Select stem0"));
+
+    rerender(<RootFinderView {...p} state={reloaded("/p-reloaded")} />);
+    expect(notesText()).toContain("Cleared 1 tick.");
+  });
+
+  it("notes only an unfinished edit when only stem or class was changed on reload", () => {
+    const p = props(base({ project: "/p", projects: [{ project: "/p", label: "Swahili" }] }));
+    const { rerender } = render(<RootFinderView {...p} />);
+    fireEvent.click(screen.getByRole("button", { name: "Edit root stem0" }));
+    fireEvent.change(screen.getByLabelText("Class"), { target: { value: "sig_v" } });
+
+    rerender(<RootFinderView {...p} state={reloaded("/p-reloaded")} />);
+    expect(notesText()).toContain("Cleared your unfinished edit for stem0.");
+  });
+
+  it("shows no extra dropped note on reload when nothing was ticked or edited", () => {
+    const p = props(base({ project: "/p", projects: [{ project: "/p", label: "Swahili" }] }));
+    const { rerender } = render(<RootFinderView {...p} />);
+    // Opening Edit without changing any field does not count as lost typing.
+    fireEvent.click(screen.getByRole("button", { name: "Edit root stem0" }));
+
+    rerender(<RootFinderView {...p} state={reloaded("/p-reloaded")} />);
+    expect(notesText()).toEqual(["Swahili was reloaded, so its candidate roots were dropped."]);
+  });
+
+  it("shows no dropped note when accepting a ticked or edited row", () => {
+    const p = props(base());
+    render(<RootFinderView {...p} />);
+    fireEvent.click(screen.getByLabelText("Select stem0"));
+    fireEvent.click(screen.getByRole("button", { name: "Edit root stem1" }));
+    fireEvent.change(screen.getByLabelText("Gloss"), { target: { value: "book" } });
+    fireEvent.click(screen.getByRole("button", { name: "Accept edited root" }));
+    expect(p.onAccept).toHaveBeenCalledWith("/p", [
+      { key: "k1", stem: "stem1", classId: "sig_n", gloss: "book" },
+    ]);
+    expect(notesText()).toEqual([]);
+  });
+
+  it("does not count ticked rows that were already rejected before reload", () => {
+    const p = props(base({ project: "/p", projects: [{ project: "/p", label: "Swahili" }] }));
+    const { rerender } = render(<RootFinderView {...p} />);
+    fireEvent.click(screen.getByLabelText("Select stem0"));
+    fireEvent.click(screen.getByLabelText("Select stem1"));
+    // Host removes stem0 after Reject; selected still holds its key internally.
+    rerender(
+      <RootFinderView
+        {...p}
+        state={base({
+          project: "/p",
+          projects: [{ project: "/p", label: "Swahili" }],
+          rows: [row(1), row(2)],
+        })}
+      />,
+    );
+    rerender(<RootFinderView {...p} state={reloaded("/p-reloaded")} />);
+    expect(notesText()).toContain("Cleared 1 tick.");
+  });
+
+  it("notes dropped ticks and draft when switching language A -> B, and clears the note on B -> A", () => {
+    const p = props(of("/p"));
+    const { rerender } = render(<RootFinderView {...p} />);
+    fireEvent.click(screen.getByLabelText("Select stem0"));
+    fireEvent.click(screen.getByRole("button", { name: "Edit root stem0" }));
+    fireEvent.change(screen.getByLabelText("Gloss"), { target: { value: "for /p only" } });
+
+    rerender(<RootFinderView {...p} state={of("/q")} />);
+    expect(notesText()).toEqual([
+      'Cleared 1 tick and your unfinished edit for stem0 (gloss "for /p only") from Swahili.',
+    ]);
+
+    rerender(<RootFinderView {...p} state={of("/p")} />);
+    expect(notesText()).toEqual([]);
+  });
+
+  it("notes dropped ticks when the last open project closes", () => {
+    const p = props(base({ project: "/p", projects: [{ project: "/p", label: "Swahili" }] }));
+    const { rerender } = render(<RootFinderView {...p} />);
+    fireEvent.click(screen.getByLabelText("Select stem0"));
+
+    rerender(
+      <RootFinderView
+        {...p}
+        state={base({
+          project: undefined,
+          projects: [],
+          status: "idle",
+          rows: [],
+          notes: [],
+        })}
+      />,
+    );
+    expect(notesText()).toEqual(["Cleared 1 tick from Swahili."]);
+  });
+
+  it("clears the dropped note when starting a new run, filtering, ticking, or editing", () => {
+    vi.useFakeTimers();
+    const runReloadScenario = (after: (showRows: () => void) => void) => {
+      cleanup();
+      const p = props(base({ project: "/p", projects: [{ project: "/p", label: "Swahili" }] }));
+      const { rerender } = render(<RootFinderView {...p} />);
+      fireEvent.click(screen.getByLabelText("Select stem0"));
+      rerender(<RootFinderView {...p} state={reloaded("/p-new")} />);
+      expect(notesText()).toContain("Cleared 1 tick.");
+      const showRows = () =>
+        rerender(
+          <RootFinderView
+            {...p}
+            state={base({ project: "/p-new", projects: [{ project: "/p-new", label: "Swahili" }] })}
+          />,
+        );
+      after(showRows);
+      expect(notesText()).not.toContain("Cleared 1 tick.");
+    };
+
+    // 1. Find roots clears the note.
+    runReloadScenario(() => {
+      fireEvent.click(screen.getByRole("button", { name: "Find roots" }));
+    });
+
+    // 2. Ticking a new row clears the note.
+    runReloadScenario((showRows) => {
+      showRows();
+      fireEvent.click(screen.getByLabelText("Select stem1"));
+    });
+
+    // 3. Opening Edit clears the note.
+    runReloadScenario((showRows) => {
+      showRows();
+      fireEvent.click(screen.getByRole("button", { name: "Edit root stem1" }));
+    });
+
+    // 4. Changing the filter clears the note once sent.
+    runReloadScenario(() => {
+      fireEvent.change(screen.getByLabelText("Word filter (regular expression)"), {
+        target: { value: "^k" },
+      });
+      act(() => void vi.advanceTimersByTime(300));
+    });
+  });
+});

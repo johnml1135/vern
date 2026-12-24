@@ -106,6 +106,41 @@ interface Draft {
   gloss: string;
 }
 
+/** Whether an open editor's draft differs from the row's starting values. */
+function isDirtyDraft(draft: (Draft & { key: string }) | undefined, row: RootRowState): boolean {
+  return (
+    draft !== undefined &&
+    draft.key === row.key &&
+    (draft.stem !== row.stem || draft.classId !== row.classId || draft.gloss !== "")
+  );
+}
+
+/** Plain-English note for ticks and a half-typed edit cleared when the view moves to another project or reload. */
+function describeDropped(
+  rows: readonly RootRowState[],
+  selected: ReadonlySet<string>,
+  editing: string | undefined,
+  draft: (Draft & { key: string }) | undefined,
+  fromLabel?: string,
+): string | undefined {
+  const tickCount = rows.reduce((n, r) => n + (selected.has(r.key) ? 1 : 0), 0);
+  const editingRow = editing !== undefined ? rows.find((r) => r.key === editing) : undefined;
+  const dirty = editingRow !== undefined && isDirtyDraft(draft, editingRow);
+  const parts: string[] = [];
+  if (tickCount > 0) parts.push(plural(tickCount, "tick"));
+  if (dirty && editingRow && draft) {
+    const gloss = draft.gloss.trim();
+    parts.push(
+      gloss !== ""
+        ? `your unfinished edit for ${editingRow.stem} (gloss "${gloss}")`
+        : `your unfinished edit for ${editingRow.stem}`,
+    );
+  }
+  if (parts.length === 0) return undefined;
+  const where = fromLabel ? ` from ${fromLabel}` : "";
+  return `Cleared ${parts.join(" and ")}${where}.`;
+}
+
 /** A class as the Edit form lists it: its name, then up to three roots it holds (`class 9/10 (e.g. mtu, mti)`). */
 const classText = (c: { label: string; sampleRoots: string[] }): string =>
   c.sampleRoots.length > 0 ? `${c.label} (e.g. ${c.sampleRoots.join(", ")})` : c.label;
@@ -379,13 +414,24 @@ export function RootFinderView(props: RootFinderViewProps) {
 
   // Ticks, open rows and the draft belong to the project they were made for: the rows are keyed by stem alone, which
   // another project may propose too. Cleared while rendering, so no frame shows them on the other project's rows.
+  const currentLabel = state.projects.find((p) => p.project === shownFor)?.label;
   const [owner, setOwner] = useState(shownFor);
+  const [ownerLabel, setOwnerLabel] = useState(currentLabel);
+  const [prevRows, setPrevRows] = useState(state.rows);
+  const [droppedNote, setDroppedNote] = useState<string | undefined>();
   if (owner !== shownFor) {
+    const fromLabel = ownerLabel && ownerLabel !== currentLabel ? ownerLabel : undefined;
+    setDroppedNote(describeDropped(prevRows, selected, editing, draft, fromLabel));
     setOwner(shownFor);
+    setOwnerLabel(currentLabel);
+    setPrevRows(state.rows);
     setSelected(new Set());
     setOpen(new Set());
     setEditing(undefined);
     setDraft(undefined);
+  } else if (prevRows !== state.rows || ownerLabel !== currentLabel) {
+    if (prevRows !== state.rows) setPrevRows(state.rows);
+    if (ownerLabel !== currentLabel) setOwnerLabel(currentLabel);
   }
 
   // The filter goes to the host a moment after typing stops; the host recounts and clears the rows.
@@ -393,6 +439,7 @@ export function RootFinderView(props: RootFinderViewProps) {
     if (sent.current.pattern === pattern && sent.current.ci === ci) return;
     const t = setTimeout(() => {
       sent.current = { pattern, ci };
+      setDroppedNote(undefined);
       onFilter({ pattern, caseInsensitive: ci });
     }, FILTER_DEBOUNCE_MS);
     return () => clearTimeout(t);
@@ -401,9 +448,13 @@ export function RootFinderView(props: RootFinderViewProps) {
   // Stable for the life of the view, so the memoised rows are not re-rendered by it.
   const actions = useMemo<RowActions>(
     () => ({
-      toggleSelect: (key) => setSelected(flip(key)),
+      toggleSelect: (key) => {
+        setDroppedNote(undefined);
+        setSelected(flip(key));
+      },
       toggleOpen: (key) => setOpen(flip(key)),
       toggleEdit: (key) => {
+        setDroppedNote(undefined);
         setEditing((prev) => (prev === key ? undefined : key));
         setDraft(undefined);
         setOpen((prev) => (prev.has(key) ? prev : new Set(prev).add(key)));
@@ -416,7 +467,10 @@ export function RootFinderView(props: RootFinderViewProps) {
         setEditing((prev) => (taken(prev) ? undefined : prev));
         setDraft((prev) => (taken(prev?.key) ? undefined : prev));
       },
-      draft: (key, d) => setDraft({ key, ...d }),
+      draft: (key, d) => {
+        setDroppedNote(undefined);
+        setDraft({ key, ...d });
+      },
       reject: (keys) => latest.current.onReject(latest.current.shownFor, keys),
     }),
     [],
@@ -472,6 +526,10 @@ export function RootFinderView(props: RootFinderViewProps) {
   const busy = state.status === "running" || state.status === "scanning";
   const canRun = state.availability === "ready" && !busy && (state.matching ?? 0) > 0;
   const noStems = state.availability === "no-stems";
+  const run = () => {
+    setDroppedNote(undefined);
+    onRun();
+  };
 
   return (
     <div className="vern-roots">
@@ -495,7 +553,7 @@ export function RootFinderView(props: RootFinderViewProps) {
             value={pattern}
             placeholder="regular expression over the unknown words"
             onChange={setPattern}
-            onEnter={() => canRun && onRun()}
+            onEnter={() => canRun && run()}
             toggles={[
               { text: "Aa", label: "Match case", pressed: matchCase, onToggle: setMatchCase },
             ]}
@@ -504,7 +562,7 @@ export function RootFinderView(props: RootFinderViewProps) {
         </div>
         {busy ? <Button onClick={onCancel}>Cancel</Button> : null}
         {!busy ? (
-          <Button disabled={!canRun} onClick={onRun}>
+          <Button disabled={!canRun} onClick={run}>
             Find roots
           </Button>
         ) : null}
@@ -559,6 +617,11 @@ export function RootFinderView(props: RootFinderViewProps) {
           {n}
         </p>
       ))}
+      {droppedNote ? (
+        <p role="note" className="vern-muted">
+          {droppedNote}
+        </p>
+      ) : null}
       {state.rows.length > 0 ? (
         <p className="vern-roots-count vern-muted">
           {plural(state.rows.length, "candidate root")}

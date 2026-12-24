@@ -33,7 +33,7 @@ Press the check mark on a row to add the stem in its best class. To use another 
 **What you should see**
 
 - A note saying how many roots were added, and the words they explain leave the list once the grammar accepts them.
-- "Nothing was written: those candidate roots were for a project the Root finder no longer shows": the view changed to another project as you pressed. Ticks and a half-typed edit are dropped when that happens; find the roots again for the project you mean.
+- "Nothing was written: those candidate roots were for a project the Root finder no longer shows": the view changed to another project as you pressed. Ticks and a half-typed edit are dropped when that happens, and a note says which ticks and unfinished edit were cleared (naming the stem and any gloss you typed); find the roots again for the project you mean.
 - "Added 2 roots to Swahili, the project shown before": you changed the language while an **Accept** was still writing. The roots are in that project's file; the note also says if PanGloss could not use any. A failed write, and **Ignore**, say the same way which project they were for.
 
 ## Which class is which
