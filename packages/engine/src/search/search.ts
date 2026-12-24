@@ -146,7 +146,11 @@ export async function screenMorphemes(
   if (!screened.ok) return screened;
   const { rows, status } = screened.value;
   // An Added stem is absent from the screen's grammar, which then leaves words open for the parse (PanGloss#1582).
-  const open = status.state === "absent" && rows.some((r) => r.answer !== "no");
+  // A stem since removed is as absent as one never added: it fails like any other entry the grammar does not hold.
+  const removed = objects.some(
+    (o) => o.mayBeAbsent && deps.addedStems?.has(o.id as string) === false,
+  );
+  const open = status.state === "absent" && !removed && rows.some((r) => r.answer !== "no");
   if (status.state !== "followed" && !open) {
     const members = status.members
       .map((m) => `${m.kind} ${m.id ?? ""}: ${m.status}${m.code ? ` (${m.code})` : ""}`)

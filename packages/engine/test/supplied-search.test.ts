@@ -59,4 +59,12 @@ describe("an Added stem as the searched entry", () => {
     expect(morphMatches(traced, { kind: "root", id: "pgl_one" })).toBe(true);
     expect(morphMatches(traced, { kind: "root", id: "pgl_two" })).toBe(false);
   });
+
+  it("fails as a removed entry does when it names a stem that is no longer added, others still being", async () => {
+    const deps = { engine: screenOf("undecided"), addedStems: new Set(["pgl_two"]) };
+    const gone = await screenMorphemes(deps, query("entry:pgl_one"), ["a"]);
+    expect(!gone.ok && gone.error.code).toBe("query_absent");
+    const held = await screenMorphemes(deps, query("entry:pgl_two"), ["a"]);
+    expect(held.ok).toBe(true);
+  });
 });
