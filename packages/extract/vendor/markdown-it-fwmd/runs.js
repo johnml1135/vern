@@ -1,4 +1,4 @@
-// markdown-it-fwmd/runs of johnml1135/Fieldworks-Markdown at 8c0f3f1841295edd66d251537cfdb75aa82059c8. MIT; see LICENSE.
+// markdown-it-fwmd/runs of johnml1135/Fieldworks-Markdown at 793b98be68552e822cd94a8479d39216467b1db3. MIT; see LICENSE.
 // Built by scripts/vendor-fwmd-runs.mjs. Do not edit.
 var __create = Object.create;
 var __defProp = Object.defineProperty;
@@ -936,7 +936,12 @@ function spanBeforeLabel(md, name, bracket) {
 }
 function quietSpans(md) {
   const read = ruleOf(md.inline.ruler, "bracketed-spans");
-  md.inline.ruler.at("bracketed-spans", (state, silent) => !silent && read(state, silent));
+  md.inline.ruler.at("bracketed-spans", (state, silent) => {
+    if (silent || state.src.charCodeAt(state.pos) !== 91) return false;
+    const after = state.md.helpers.parseLinkLabel(state, state.pos, false) + 1;
+    if (after > 0 && after < state.posMax && state.src.charCodeAt(after) === 123 && !blockAt(state.src, after)) return false;
+    return read(state, silent);
+  });
 }
 function keepClosers(md) {
   const read = ruleOf(md.inline.ruler, "backticks");
@@ -1360,7 +1365,7 @@ function noteSyntax(md) {
   md.inline.ruler.before("link", "fwmd_note_ref", referenceRule);
   md.core.ruler.before("inline", "fwmd_note_owners", noteOwners);
   try {
-    md.core.ruler.after("fwmd_restore", "fwmd_nested_notes", nestedReferences);
+    md.core.ruler.after("fwmd_attrs", "fwmd_nested_notes", nestedReferences);
   } catch {
     md.core.ruler.after("inline", "fwmd_nested_notes", nestedReferences);
   }
@@ -1412,7 +1417,7 @@ function tierTag(ctx, t) {
   if (t.invalid) return void 0;
   return t.tag || ctx[FALLBACK[t.marker]];
 }
-var OPEN = /^(:{3,})\s*(?:\{(.*)\}|([^\s{}:][^\s{}]*))\s*$/;
+var OPEN = /^(:{3,})\s*(?:\{(.*)\}|([^\s{}:](?:[^\s{}]|(?<=[\])])\{)*))\s*$/;
 var CLOSE = /^:{3,}\s*$/;
 var CODE_FENCE = /^(?:(`{3,})(?![^`]*`)|(~{3,}))/;
 var LIST_MARKER = /^(?:[-+*]|\d{1,9}[.)])(?: {1,4}(?! )| |$)/;
@@ -1669,35 +1674,12 @@ function frontMatterRule(state) {
   state.src = body;
   state.env.fwmd = readMeta(meta, lines);
 }
-var HIDDEN = "";
-function hideMalformedAttrs(state) {
-  let close = -1;
-  state.src = state.src.replace(/([\])])\{/g, (m, c, at, src) => {
-    if (close >= 0 && close < at) close = -1;
-    if (close < 0) close = src.indexOf("}", at);
-    if (close < 0) close = src.length;
-    return close < src.length && blockAt(src, at + 1) ? m : c + HIDDEN;
-  });
-}
-function restoreHidden(state) {
-  const shown = (s) => s.split(HIDDEN).join("{");
-  const fix = (t) => {
-    t.content = shown(t.content);
-    for (const a of t.attrs || []) if (typeof a[1] === "string") a[1] = shown(a[1]);
-    const raw = t.meta?.fwmdRaw;
-    if (raw) t.meta = { ...t.meta, fwmdRaw: raw.map(shown) };
-    t.children?.forEach(fix);
-  };
-  state.tokens.forEach(fix);
-}
 function fwmdSyntax(md) {
   md.use(import_markdown_it_bracketed_spans.default);
   attrSyntax(md);
   md.block.ruler.before("fence", "fwmd_div", divRule, { alt: ["paragraph", "reference", "blockquote", "list"] });
   md.block.ruler.before("paragraph", "fwmd_hidden_openers", hiddenOpenersRule, { alt: ["paragraph", "reference", "blockquote", "list"] });
   md.core.ruler.before("normalize", "fwmd_front_matter", frontMatterRule);
-  md.core.ruler.before("block", "fwmd_hide_malformed", hideMalformedAttrs);
-  md.core.ruler.after("fwmd_attrs", "fwmd_restore", restoreHidden);
 }
 
 // src/cut.ts
@@ -2681,7 +2663,7 @@ function alignLine(where, from, content, line) {
     if (at >= 0 && at < line.text.length && same(content[i], line.text[at])) where[from + i] = line.start + at;
   }
 }
-var same = (content, source) => content === source || content === "�" && source === "\0" || content === "" && source === "{";
+var same = (content, source) => content === source || content === "�" && source === "\0";
 function placeLines(content, lines, first, atx) {
   const where = new Int32Array(content.length).fill(-1);
   if (atx) {
