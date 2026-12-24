@@ -268,7 +268,11 @@ export function activate(context: vscode.ExtensionContext): VernApi {
   };
   let analysis: AnalysisFeature | undefined;
   let buildWord: BuildWordFeature | undefined;
-  let openDocs: OpenDocuments<vscode.TextDocument> | undefined;
+  const openDocs = new OpenDocuments<vscode.TextDocument>({
+    log: (line) => output.appendLine(line),
+    source: textSourceOf,
+  });
+  context.subscriptions.push(openDocs);
 
   // A reload swaps the cached copy; the engine restarts on the new one at the next analysis.
   const indexOptions = { repositoryDir: repositoryDir() };
@@ -372,18 +376,12 @@ export function activate(context: vscode.ExtensionContext): VernApi {
       await restoring;
     },
     startScoped: (add) => {
-      const docs = new OpenDocuments<vscode.TextDocument>({
-        log: (line) => output.appendLine(line),
-        source: textSourceOf,
-      });
-      openDocs = docs;
       add({
         dispose: () => {
-          if (openDocs === docs) openDocs = undefined;
-          docs.dispose();
+          openDocs.clear();
         },
       });
-      add(connectOpenDocuments(docs, shown, (doc) => analysis?.isVernDocument(doc) ?? false));
+      add(connectOpenDocuments(openDocs, shown, (doc) => analysis?.isVernDocument(doc) ?? false));
       add(statusItems());
       add(pollExtras());
       for (const w of watchConfigFiles()) add(w);
@@ -440,7 +438,7 @@ export function activate(context: vscode.ExtensionContext): VernApi {
       spell.clearCaches();
       search.reset();
       analysis?.invalidate();
-      openDocs?.invalidate();
+      openDocs.invalidate();
       if (reason === "close") analysis?.close();
     }),
   );
@@ -1035,7 +1033,7 @@ export function activate(context: vscode.ExtensionContext): VernApi {
     rootsCache.invalidate();
     languages.invalidate();
     languagesChanged.fire();
-    openDocs?.invalidate();
+    openDocs.invalidate();
     void engineSession.configFilesChanged().then((reset) => reset && analysis?.invalidate());
   };
   const watchConfigFiles = (): vscode.Disposable[] => {
@@ -1079,7 +1077,7 @@ export function activate(context: vscode.ExtensionContext): VernApi {
     session,
     languages,
     rpcCalls,
-    openDocs: () => openDocs,
+    openDocs,
     onProjectEvent: (l) => registry.onEvent(l),
     label: names.label,
     sharedLabel: names.shared,
@@ -1157,7 +1155,7 @@ export function activate(context: vscode.ExtensionContext): VernApi {
     analysis: () => analysis,
     languages,
     routing: async () => ({ catalog: await currentCatalog(), ...defaultOf() }),
-    openDocs: () => openDocs,
+    openDocs,
     onLanguagesChange: languagesChanged.event,
     quietEngine,
     hasProject: () => session.project !== undefined && session.index !== undefined,
@@ -1185,7 +1183,7 @@ export function activate(context: vscode.ExtensionContext): VernApi {
     writingSystems: () => session.index?.ws() ?? [],
     onChange: languagesChanged.event,
     onAccepted: spell.onAccepted,
-    openDocs: () => openDocs,
+    openDocs,
   });
 
   // Restore the last project quietly; a failure shows once and the user can pick again.

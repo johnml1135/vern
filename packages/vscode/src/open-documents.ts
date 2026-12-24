@@ -5,10 +5,65 @@
 import {
   type BlockFormat,
   type BlockOutline,
+  type BlockReading,
   drive,
+  rangeText,
+  readBlockSteps,
+  type SlicePriority,
+  SliceScheduler,
   scanBlocks,
   type TextSource,
 } from "@vern/extract";
+
+/** Default lines expanded beyond each visible range so a short scroll finds blocks ready. */
+export const VISIBLE_MARGIN_LINES = 40;
+
+const FRONT_MATTER_HEAD_MAX = 256 * 1024;
+
+/** Expands zero-based inclusive `LineRange`s by `±margin` lines as `[startOffset, endOffset)` pairs on `source`. */
+export function visibleLineOffsetRanges(
+  source: Pick<TextSource, "lineCount" | "offsetAt">,
+  ranges: readonly LineRange[],
+  margin = VISIBLE_MARGIN_LINES,
+): [number, number][] {
+  const lastLine = Math.max(0, source.lineCount - 1);
+  const out: [number, number][] = [];
+  for (const r of ranges) {
+    const startLine = Math.max(0, r.start - margin);
+    const endLine = Math.min(lastLine, r.end + margin);
+    out.push([source.offsetAt(startLine), source.offsetAt(endLine + 1)]);
+  }
+  return out;
+}
+
+/** Sorted, deduplicated block indices intersecting any of `ranges` (empty for an empty document or empty ranges). */
+export function intersectingBlockIndices(
+  outline: BlockOutline,
+  ranges: readonly (readonly [number, number])[],
+): number[] {
+  const indices = new Set<number>();
+  for (const [startOffset, endOffset] of ranges) {
+    const first = outline.indexAt(startOffset);
+    if (first < 0) continue;
+    // Subtract 1 from non-empty endOffset so an end sitting on nextBlock.start does not pull in nextBlock.
+    const last = outline.indexAt(Math.max(startOffset, endOffset - 1));
+    if (last < 0) continue;
+    for (let i = first; i <= last; i++) indices.add(i);
+  }
+  return [...indices].sort((a, b) => a - b);
+}
+
+/** Reads the document's front-matter slice `[0, min(outline.frontMatterEnd, 256 KB))`, reusing `head` when sufficient. */
+export function headTextFor(
+  source: TextSource,
+  outline: BlockOutline,
+  head: string | undefined,
+): string {
+  if (outline.frontMatterEnd <= 0) return "";
+  const end = Math.min(outline.frontMatterEnd, FRONT_MATTER_HEAD_MAX);
+  if (head !== undefined && end <= head.length) return head.slice(0, end);
+  return rangeText(source, 0, end);
+}
 
 /** What the module needs of an editor document: no whole-document `getText()`. */
 export interface DocumentView {
@@ -107,8 +162,26 @@ export interface Doc<V extends DocumentView> {
   publish(version: number, fn: () => void): boolean;
   /** Line-range `TextSource` for the document's current version. */
   source(): TextSource;
-  /** Lazy, deduplicated, per-version `BlockOutline`. Caller `signal` only cancels this await. */
-  outline(format: BlockFormat, signal?: AbortSignal): Promise<BlockOutline | undefined>;
+  /** Front-matter slice `[0, min(outline.frontMatterEnd, 256 KB))`, reusing `head` when sufficient. */
+  headText(outline: BlockOutline, head?: string): string;
+  /** Sorted, deduplicated block indices intersecting `visibleRanges` (defaults to `doc.look.visible`) expanded by `±margin`. */
+  visibleBlocks(
+    outline: BlockOutline,
+    visibleRanges?: readonly LineRange[],
+    margin?: number,
+  ): number[];
+  /** Lazy, deduplicated, per-version `BlockOutline` run on the shared `SliceScheduler`. Caller `signal` only cancels this await. */
+  outline(
+    format: BlockFormat,
+    signal?: AbortSignal,
+    priority?: SlicePriority,
+  ): Promise<BlockOutline | undefined>;
+  /** Reads block `idx` on the shared `SliceScheduler`. Default priority follows `look.active || look.shown`. */
+  readBlock(
+    outline: BlockOutline,
+    idx: number,
+    options?: { signal?: AbortSignal; checkAnyway?: boolean; priority?: SlicePriority },
+  ): Promise<BlockReading | undefined>;
 }
 
 export interface OpenDocumentsOptions<V extends DocumentView> {
@@ -116,6 +189,8 @@ export interface OpenDocumentsOptions<V extends DocumentView> {
   log(line: string): void;
   /** Builds a line-range `TextSource` for `view`. */
   source(view: V): TextSource;
+  /** Optional shared slice scheduler; when omitted, `OpenDocuments` creates and owns one. */
+  scheduler?: SliceScheduler;
 }
 
 const errorText = (e: unknown): string => (e instanceof Error ? e.message : String(e));
@@ -148,6 +223,7 @@ function awaitWithAbort<T>(
 class Entry<V extends DocumentView> implements Doc<V> {
   log: (line: string) => void = () => {};
   readonly #makeSource: (view: V) => TextSource;
+  readonly #scheduler: SliceScheduler;
   readonly view: V;
   version: number;
   lineCount: number;
@@ -164,9 +240,10 @@ class Entry<V extends DocumentView> implements Doc<V> {
   #sourceVersion = -1;
   alive = true;
 
-  constructor(view: V, makeSource: (view: V) => TextSource) {
+  constructor(view: V, makeSource: (view: V) => TextSource, scheduler: SliceScheduler) {
     this.view = view;
     this.#makeSource = makeSource;
+    this.#scheduler = scheduler;
     this.key = view.uri.toString();
     this.version = view.version;
     this.lineCount = view.lineCount;
@@ -202,7 +279,32 @@ class Entry<V extends DocumentView> implements Doc<V> {
     return this.#source;
   }
 
-  outline(format: BlockFormat, signal?: AbortSignal): Promise<BlockOutline | undefined> {
+  headText(outline: BlockOutline, head?: string): string {
+    return headTextFor(this.source(), outline, head);
+  }
+
+  visibleBlocks(
+    outline: BlockOutline,
+    visibleRanges?: readonly LineRange[],
+    margin = VISIBLE_MARGIN_LINES,
+  ): number[] {
+    const ranges = visibleRanges ?? this.look.visible ?? [];
+    if (ranges.length === 0) return [];
+    return intersectingBlockIndices(
+      outline,
+      visibleLineOffsetRanges(this.source(), ranges, margin),
+    );
+  }
+
+  #defaultPriority(): SlicePriority {
+    return this.look.active || this.look.shown ? "interactive" : "background";
+  }
+
+  outline(
+    format: BlockFormat,
+    signal?: AbortSignal,
+    priority?: SlicePriority,
+  ): Promise<BlockOutline | undefined> {
     if (!this.alive || signal?.aborted) return Promise.resolve(undefined);
     if (this.view.version !== this.version) return Promise.resolve(undefined);
     const key = formatKey(format);
@@ -216,6 +318,8 @@ class Entry<V extends DocumentView> implements Doc<V> {
       const previous = this.#previous.get(key);
       shared = drive(scanBlocks(this.source(), format, { signal: scanSignal, previous }), {
         signal: scanSignal,
+        scheduler: this.#scheduler,
+        priority: priority ?? this.#defaultPriority(),
       }).then(
         (result) => {
           if (this.#scanning.get(key) === shared) this.#scanning.delete(key);
@@ -241,6 +345,29 @@ class Entry<V extends DocumentView> implements Doc<V> {
       this.#scanning.set(key, shared);
     }
     return signal ? awaitWithAbort(shared, signal) : shared;
+  }
+
+  readBlock(
+    outline: BlockOutline,
+    idx: number,
+    options: { signal?: AbortSignal; checkAnyway?: boolean; priority?: SlicePriority } = {},
+  ): Promise<BlockReading | undefined> {
+    if (!this.alive || options.signal?.aborted) return Promise.resolve(undefined);
+    if (this.view.version !== this.version) return Promise.resolve(undefined);
+    const readSignal = options.signal
+      ? AbortSignal.any([this.signal, options.signal])
+      : this.signal;
+    return drive(
+      readBlockSteps(this.source(), outline, idx, {
+        signal: readSignal,
+        ...(options.checkAnyway !== undefined ? { checkAnyway: options.checkAnyway } : {}),
+      }),
+      {
+        signal: readSignal,
+        scheduler: this.#scheduler,
+        priority: options.priority ?? this.#defaultPriority(),
+      },
+    );
   }
 
   clearOutlines(): void {
@@ -276,6 +403,8 @@ class Entry<V extends DocumentView> implements Doc<V> {
 
 export class OpenDocuments<V extends DocumentView> {
   readonly #opts: OpenDocumentsOptions<V>;
+  readonly #ownsScheduler: boolean;
+  readonly scheduler: SliceScheduler;
   readonly #records = new Map<string, Entry<V>>();
   readonly #closers = new Set<(doc: Doc<V>) => void>();
   readonly #changers = new Set<(doc: Doc<V>, changes: readonly TextChange[]) => void>();
@@ -284,6 +413,8 @@ export class OpenDocuments<V extends DocumentView> {
 
   constructor(opts: OpenDocumentsOptions<V>) {
     this.#opts = opts;
+    this.#ownsScheduler = opts.scheduler === undefined;
+    this.scheduler = opts.scheduler ?? new SliceScheduler();
   }
 
   // ---- events in (the adapter) ----
@@ -294,9 +425,24 @@ export class OpenDocuments<V extends DocumentView> {
     const key = view.uri.toString();
     const had = this.#records.get(key);
     if (had) this.#drop(had);
-    const rec = new Entry<V>(view, this.#opts.source);
+    const rec = new Entry<V>(view, this.#opts.source, this.scheduler);
     rec.log = this.#opts.log;
     this.#records.set(key, rec);
+  }
+
+  /**
+   * Returns the record for `view`, opening it if no record exists for its URI.
+   * Returns `undefined` if disposed or if a newer open of the same URI owns the record.
+   */
+  ensure(view: V): Doc<V> | undefined {
+    if (this.#disposed) return undefined;
+    const key = view.uri.toString();
+    const existing = this.#records.get(key);
+    if (existing) return existing.view === view ? existing : undefined;
+    const rec = new Entry<V>(view, this.#opts.source, this.scheduler);
+    rec.log = this.#opts.log;
+    this.#records.set(key, rec);
+    return rec;
   }
 
   /**
@@ -374,10 +520,16 @@ export class OpenDocuments<V extends DocumentView> {
     for (const fn of this.#invalidators) this.#guard("an invalidate handler", fn);
   }
 
+  /** Drops all open document records and notifies `onClose`, keeping the instance reusable (project close/reopen). */
+  clear(): void {
+    for (const rec of [...this.#records.values()]) this.#drop(rec);
+  }
+
   /** Aborts everything and forgets every document. */
   dispose(): void {
     this.#disposed = true;
-    for (const rec of [...this.#records.values()]) this.#drop(rec);
+    this.clear();
+    if (this.#ownsScheduler) this.scheduler.dispose();
     this.#invalidators.clear();
     this.#closers.clear();
     this.#changers.clear();

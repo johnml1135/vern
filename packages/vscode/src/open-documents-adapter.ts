@@ -3,19 +3,21 @@
 import {
   type BlockFormat,
   type BlockOutline,
+  type BlockReading,
   blockFormatOf,
   type CodeExtractors,
   type Extractor,
   formatFor,
   RANGE_CHARS,
-  rangeText,
+  type SlicePriority,
   type TextSource,
 } from "@vern/extract";
 import * as vscode from "vscode";
+import type { EditorView } from "./features/editors.ts";
 import type { ShownDocuments } from "./features/shown-documents.ts";
-import type { Look, OpenDocuments } from "./open-documents.ts";
+import type { Doc, LineRange, Look, OpenDocuments } from "./open-documents.ts";
+import { VISIBLE_MARGIN_LINES } from "./open-documents.ts";
 
-const FRONT_MATTER_HEAD_MAX = 256 * 1024;
 const FORMAT_HEAD_LINES = 200;
 
 /** Reads up to the first 200 lines / `RANGE_CHARS` to detect Markdown vs FWMD front matter without reading the body. */
@@ -27,18 +29,6 @@ export function headForFormat(source: TextSource): string {
   let to = Math.min(FORMAT_HEAD_LINES, source.lineCount, source.lineAt(cap) + 1);
   if (to > 1 && source.offsetAt(to) > RANGE_CHARS) to--;
   return source.text(0, to);
-}
-
-/** Reads the document's front-matter slice `[0, min(outline.frontMatterEnd, 256 KB))`, reusing `head` when sufficient. */
-export function headTextFor(
-  source: TextSource,
-  outline: BlockOutline,
-  head: string | undefined,
-): string {
-  if (outline.frontMatterEnd <= 0) return "";
-  const end = Math.min(outline.frontMatterEnd, FRONT_MATTER_HEAD_MAX);
-  if (head !== undefined && end <= head.length) return head.slice(0, end);
-  return rangeText(source, 0, end);
 }
 
 /** Resolves the `BlockFormat` (and any Markdown format-detection head read) for `doc` without reading the full file. */
@@ -63,6 +53,70 @@ export async function documentBlockFormat(
     }
   }
   return { format: blockFormatOf(extractor), head };
+}
+
+/** Prepared snapshot of a document's block outline, front-matter head, and scheduler-backed block reader. */
+export interface PreparedDocumentBlocks {
+  readonly rec: Doc<vscode.TextDocument>;
+  readonly version: number;
+  readonly source: TextSource;
+  readonly outline: BlockOutline;
+  readonly headText: string;
+  isCurrent(signal?: AbortSignal): boolean;
+  visibleBlocks(editors: readonly EditorView[], margin?: number): number[];
+  caretBlocks(editor: EditorView | undefined): number[];
+  readBlock(
+    idx: number,
+    options?: { signal?: AbortSignal; checkAnyway?: boolean; priority?: SlicePriority },
+  ): Promise<BlockReading | undefined>;
+}
+
+/**
+ * Prepares a document for block reading through `openDocs` (lazy `TextSource`, format detection,
+ * cached `BlockOutline` scanned on the shared `SliceScheduler`, and `headText`), returning `undefined`
+ * if the format is unsupported, the document changed/closed, or `signal` aborted.
+ */
+export async function prepareDocumentBlocks(
+  openDocs: OpenDocuments<vscode.TextDocument>,
+  doc: vscode.TextDocument,
+  code: CodeExtractors,
+  options: { signal?: AbortSignal; priority?: SlicePriority } = {},
+): Promise<PreparedDocumentBlocks | undefined> {
+  if (options.signal?.aborted || doc.isClosed) return undefined;
+  const rec = openDocs.ensure(doc);
+  if (!rec) return undefined;
+  const startVersion = doc.version;
+  const isCurrent = (extra?: AbortSignal) =>
+    !extra?.aborted && !options.signal?.aborted && rec.isCurrent(startVersion);
+  const source = rec.source();
+  const fmt = await documentBlockFormat(doc, source, code);
+  if (!fmt || !isCurrent()) return undefined;
+  const outline = await rec.outline(fmt.format, options.signal, options.priority);
+  if (!outline || !isCurrent()) return undefined;
+  const headText = rec.headText(outline, fmt.head);
+  return {
+    rec,
+    version: startVersion,
+    source,
+    outline,
+    headText,
+    isCurrent,
+    visibleBlocks(editors, margin = VISIBLE_MARGIN_LINES) {
+      const ranges: LineRange[] = editors.flatMap((e) =>
+        (e.visibleRanges ?? []).map((r) => ({ start: r.start.line, end: r.end.line })),
+      );
+      return rec.visibleBlocks(outline, ranges, margin);
+    },
+    caretBlocks(editor) {
+      if (!editor) return [];
+      return (editor.selections ?? [])
+        .map((s) => outline.indexAt(doc.offsetAt(s.active)))
+        .filter((idx) => idx >= 0);
+    },
+    readBlock(idx, readOpts) {
+      return rec.readBlock(outline, idx, readOpts);
+    },
+  };
 }
 
 /**

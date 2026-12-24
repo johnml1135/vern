@@ -18,7 +18,14 @@ import {
   UNCHECKED_NOTE,
   wordCharacters,
 } from "@vern/engine";
-import type { Block, BlockOutline, Oversize, TextSource } from "@vern/extract";
+import type {
+  Block,
+  BlockOutline,
+  Oversize,
+  SlicePriority,
+  SliceScheduler,
+  TextSource,
+} from "@vern/extract";
 import { LatestOnly } from "./latest-only.ts";
 import {
   type QuickFix,
@@ -157,11 +164,14 @@ export interface PreparedSpellDoc {
     idx: number,
     checkAnyway: boolean,
     signal: AbortSignal,
+    priority?: SlicePriority,
   ): Promise<Result<BlockWordsResult> | undefined>;
 }
 
 export interface SpellControllerDeps<D extends SpellDoc> {
   settings(): SpellSettings;
+  /** Shared extension-host slice scheduler (ADR 0005 §1); falls back to `setTimeout(0)` when omitted in isolated tests. */
+  scheduler?: SliceScheduler;
   /** The document is one Vern reads as vernacular, there is a project, and the scheme is checkable. */
   eligible(doc: D): boolean;
   /**
@@ -752,9 +762,14 @@ export class SpellController<D extends SpellDoc> {
     this.#deps.outcomeChanged?.(doc.key);
   }
 
-  /** Between slices the event loop gets a turn, so hover, typing and other documents are not starved. */
-  async #yield(doc: D, signal: AbortSignal): Promise<void> {
-    await new Promise((resolve) => setTimeout(resolve, 0));
+  /** Between slices yield through the shared scheduler (ADR 0005 §1) so interactive work preempts background scanning. */
+  async #yield(doc: D, lane: SlicePriority, signal: AbortSignal): Promise<void> {
+    if (this.#deps.scheduler) {
+      const admitted = await this.#deps.scheduler.nextTurn(lane, signal);
+      if (!admitted) return;
+    } else {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    }
     await this.#waitForActive(doc, signal);
   }
 
@@ -1314,13 +1329,16 @@ export class SpellController<D extends SpellDoc> {
 
       // Flush if transitioning from interactive to background blocks.
       if (currentBatch.length > 0 && currentBatch[0]?.interactive !== item.interactive) {
+        const batchLane: SlicePriority = currentBatch[0]?.interactive
+          ? "interactive"
+          : "background";
         const ok = await flushBatch(currentBatch);
         currentBatch = [];
         batchNewWords = 0;
         pendingKeys.clear();
         knownBatchWords.clear();
         if (!ok) return;
-        await this.#yield(doc, signal);
+        await this.#yield(doc, batchLane, signal);
         if (signal.aborted || doc.version !== version || !this.#runners.has(doc.key)) return;
         sliceStart = performance.now();
       }
@@ -1330,13 +1348,16 @@ export class SpellController<D extends SpellDoc> {
       const anyway = this.#isOversizeOptedIn(doc.key, block);
       // Of two too-long parts with the same text, only the chosen one is checked.
       const unchosen = block.oversize !== undefined && !anyway;
+      const itemLane: SlicePriority = item.interactive ? "interactive" : "background";
       if (runHit && (block.oversize === undefined || (runHit.oversize === undefined) === anyway)) {
         snapshot.blocks[item.idx] = runHit;
         dirty = true;
         wordsDone += runHit.wordCount;
         blocksDone += 1;
         totalWordsCount += runHit.wordCount;
-        if (performance.now() - sliceStart >= SLICE_MS) {
+        const preempt =
+          !item.interactive && this.#deps.scheduler?.hasPending("interactive") === true;
+        if (preempt || performance.now() - sliceStart >= SLICE_MS) {
           if (currentBatch.length > 0) {
             const ok = await flushBatch(currentBatch);
             currentBatch = [];
@@ -1345,7 +1366,7 @@ export class SpellController<D extends SpellDoc> {
             knownBatchWords.clear();
             if (!ok) return;
           }
-          await this.#yield(doc, signal);
+          await this.#yield(doc, itemLane, signal);
           if (signal.aborted || doc.version !== version || !this.#runners.has(doc.key)) return;
           sliceStart = performance.now();
         }
@@ -1358,7 +1379,7 @@ export class SpellController<D extends SpellDoc> {
         continue;
       }
 
-      const readRes = await prepared.readBlockWords(item.idx, anyway, signal);
+      const readRes = await prepared.readBlockWords(item.idx, anyway, signal, itemLane);
       if (signal.aborted || doc.version !== version || !this.#runners.has(doc.key)) return;
       if (!readRes) return;
       if (!readRes.ok) {
@@ -1466,10 +1487,12 @@ export class SpellController<D extends SpellDoc> {
       });
 
       const sliceElapsed = performance.now() - sliceStart >= SLICE_MS;
+      const preempt = !item.interactive && this.#deps.scheduler?.hasPending("interactive") === true;
       const shouldFlush = !item.interactive
         ? batchNewWords >= BACKGROUND_WORD_BATCH ||
           currentBatch.length >= BACKGROUND_BLOCK_BATCH ||
-          sliceElapsed
+          sliceElapsed ||
+          preempt
         : sliceElapsed;
 
       if (shouldFlush) {
@@ -1480,7 +1503,7 @@ export class SpellController<D extends SpellDoc> {
         knownBatchWords.clear();
         if (!ok) return;
         if (i + 1 < todo.length) {
-          await this.#yield(doc, signal);
+          await this.#yield(doc, itemLane, signal);
           if (signal.aborted || doc.version !== version || !this.#runners.has(doc.key)) return;
           sliceStart = performance.now();
         }

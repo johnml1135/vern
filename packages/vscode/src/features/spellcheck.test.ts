@@ -545,10 +545,8 @@ async function setup(
     }),
   } as unknown as PanGlossEngine;
 
-  const openDocs =
-    opts.useOpenDocs === false
-      ? undefined
-      : new OpenDocuments<vscode.TextDocument>({ log: () => {}, source: textSourceOf });
+  const openDocs = new OpenDocuments<vscode.TextDocument>({ log: () => {}, source: textSourceOf });
+  void opts.useOpenDocs;
 
   const languages: LanguageHost = {
     sourcesResolver: async () => () => ({ default: opts.defaultLang ?? "en" }),
@@ -581,7 +579,7 @@ async function setup(
       catalog: [{ project: "/p", vernacular: [opts.defaultLang ?? "en"] }],
       defaultProject: "/p",
     }),
-    openDocs: () => openDocs,
+    openDocs,
     onLanguagesChange: (fn: () => void) => {
       langChanged.push(fn);
       return { dispose: () => {} };
@@ -2345,12 +2343,13 @@ describe("features/spellcheck window for big documents (#283)", () => {
   });
 
   it("an edit keeps the old window until the recheck lands, and Next/Previous say so", async () => {
-    await setup();
+    const t = await setup();
     const a = bigDoc("a.txt");
     await open(a);
     const before = h.state.diagnostics.get("file:///a.txt");
     expect(before).toHaveLength(900);
     a.version = 2;
+    t.openDocs.change(a as never, []);
     fire("shown");
     await vi.advanceTimersByTimeAsync(300);
     const b = bigDoc("b.txt");
@@ -2367,6 +2366,7 @@ describe("features/spellcheck window for big documents (#283)", () => {
 
     a.text = `x ${a.text}`;
     a.version = 3;
+    t.openDocs.change(a as never, []);
     fire("change", {
       document: a,
       contentChanges: [{ rangeOffset: 0, rangeLength: 0, text: "x " }],

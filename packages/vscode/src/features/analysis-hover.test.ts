@@ -167,9 +167,8 @@ async function setupHover(
   await engine.loadProject("/c");
   const open = { project: { cachedPath: "/c" } as unknown, index: {} as unknown };
   const index = { ws: () => [], entry: () => undefined };
-  const openDocs = opts.withOpenDocs
-    ? new OpenDocuments<vscode.TextDocument>({ log: () => {}, source: textSourceOf })
-    : undefined;
+  const openDocs = new OpenDocuments<vscode.TextDocument>({ log: () => {}, source: textSourceOf });
+  void opts.withOpenDocs;
   const feature = register(
     { subscriptions: [], extensionPath: "/nonexistent" } as never,
     {
@@ -185,7 +184,7 @@ async function setupHover(
       editors: new Editors(),
       log: () => {},
       rpcCalls: [],
-      ...(openDocs ? { openDocs: () => openDocs } : {}),
+      openDocs,
     } as never,
   );
   const provider = h.providers.at(-1);

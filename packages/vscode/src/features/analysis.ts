@@ -10,7 +10,6 @@ import {
   type WordAnalysis,
   type WordRouting,
 } from "@vern/engine";
-import { drive, readBlockSteps, scanBlocks } from "@vern/extract";
 import type { ProjectIndex } from "@vern/fieldworks";
 import {
   type Api,
@@ -26,8 +25,8 @@ import { loadCodeExtractors } from "../code-extractors.ts";
 import { hoverHtml, md } from "../hover-text.ts";
 import type { LanguageHost } from "../language-host.ts";
 import { LatestOnly } from "../latest-only.ts";
-import { type OpenDocuments, scopeSignal } from "../open-documents.ts";
-import { documentBlockFormat, headTextFor, textSourceOf } from "../open-documents-adapter.ts";
+import type { OpenDocuments } from "../open-documents.ts";
+import { prepareDocumentBlocks } from "../open-documents-adapter.ts";
 import type { ProjectEvent } from "../project-registry.ts";
 import type { ProjectSession } from "../project-session.ts";
 import { isVernData } from "../scan-paths.ts";
@@ -66,10 +65,8 @@ export interface AnalysisDeps {
   rpcCalls: (keyof Api)[];
   /** Typed project lifecycle events from `ProjectRegistry`. */
   onProjectEvent?: (listener: (event: ProjectEvent) => void) => vscode.Disposable;
-  /** Open document records and cached outlines; falls back to transient line-range reads when absent. */
-  openDocs?:
-    | OpenDocuments<vscode.TextDocument>
-    | (() => OpenDocuments<vscode.TextDocument> | undefined);
+  /** Open document records, cached outlines, and the shared slice scheduler. */
+  openDocs: OpenDocuments<vscode.TextDocument>;
 }
 
 export interface AnalysisFeature {
@@ -97,7 +94,6 @@ const OPEN_DOCUMENT = "vern.showDocumentAnalysis";
 /** The analysis panel (#9), its entry card (#10) and the vernacular hover. */
 export function register(context: vscode.ExtensionContext, deps: AnalysisDeps): AnalysisFeature {
   const { session } = deps;
-  const getOpenDocs = () => (typeof deps.openDocs === "function" ? deps.openDocs() : deps.openDocs);
   let panel: vscode.WebviewPanel | undefined;
   let last: WordAnalysis | undefined;
   /** The cached copy an untargeted default-project engine listener was attached to (#718). */
@@ -205,6 +201,7 @@ export function register(context: vscode.ExtensionContext, deps: AnalysisDeps): 
       },
     };
   }
+  // Used only by explicit selection/document analysis commands: `routedWordsOfText` extracts full-file raw offsets before clipping to `range`.
   const sourceOf = (doc: vscode.TextDocument): SourceFile => ({
     path: doc.uri.fsPath,
     text: doc.getText(),
@@ -222,41 +219,32 @@ export function register(context: vscode.ExtensionContext, deps: AnalysisDeps): 
     { hit?: { word: string; project: string; range: vscode.Range }; unrouted?: true } | undefined
   > {
     if (how.signal?.aborted) return undefined;
-    const startVersion = doc.version;
-    const rec = getOpenDocs()?.of(doc);
-    const source = rec ? rec.source() : textSourceOf(doc);
-    const resolved = await documentBlockFormat(doc, source, code);
-    if (!resolved || how.signal?.aborted || doc.version !== startVersion) return undefined;
-    const { format, head } = resolved;
-    const outline = rec
-      ? await rec.outline(format, how.signal)
-      : await drive(scanBlocks(source, format, { signal: how.signal }), { signal: how.signal });
-    if (!outline || how.signal?.aborted || doc.version !== startVersion) return undefined;
+    const prepared = await prepareDocumentBlocks(deps.openDocs, doc, code, {
+      ...(how.signal ? { signal: how.signal } : {}),
+      priority: "interactive",
+    });
+    if (!prepared?.isCurrent(how.signal)) return undefined;
     const offset = doc.offsetAt(pos);
-    const idx = outline.indexAt(offset);
+    const idx = prepared.outline.indexAt(offset);
     if (idx < 0) return undefined;
-    const reading = await drive(
-      readBlockSteps(source, outline, idx, {
-        ...(how.signal ? { signal: how.signal } : {}),
-        checkAnyway: false,
-      }),
-      { signal: how.signal },
-    );
-    if (!reading || reading.skipped || how.signal?.aborted || doc.version !== startVersion)
-      return undefined;
-    const headText = headTextFor(source, outline, head);
+    const reading = await prepared.readBlock(idx, {
+      ...(how.signal ? { signal: how.signal } : {}),
+      checkAnyway: false,
+      priority: "interactive",
+    });
+    if (!reading || reading.skipped || !prepared.isCurrent(how.signal)) return undefined;
     const routing = await wordRouting(how.quiet);
-    if (!routing || how.signal?.aborted || doc.version !== startVersion) return undefined;
+    if (!routing || !prepared.isCurrent(how.signal)) return undefined;
     const r = await routedWordInExtraction(
       reading,
-      { path: doc.uri.fsPath, headText, languageId: doc.languageId },
+      { path: doc.uri.fsPath, headText: prepared.headText, languageId: doc.languageId },
       offset,
       {
         routing,
         ...(how.signal ? { signal: how.signal } : {}),
       },
     );
-    if (!r.ok || how.signal?.aborted || doc.version !== startVersion) return undefined;
+    if (!r.ok || !prepared.isCurrent(how.signal)) return undefined;
     const w = r.value.word;
     if (w) return { hit: { word: w.text, project: w.project, range: rangeOf(doc, w) } };
     return r.value.unrouted ? { unrouted: true } : undefined;
@@ -523,12 +511,13 @@ export function register(context: vscode.ExtensionContext, deps: AnalysisDeps): 
       async provideHover(doc, pos, token) {
         if (!hasProject()) return undefined;
         const startVersion = doc.version;
-        const rec = getOpenDocs()?.of(doc);
-        const scoped = rec ? rec.scope(token) : scopeSignal(undefined, token);
+        const rec = deps.openDocs.ensure(doc);
+        if (!rec) return undefined;
+        const scoped = rec.scope(token);
         try {
           const at = await wordAt(doc, pos, { quiet: true, signal: scoped.signal });
           if (!at?.hit || token.isCancellationRequested || scoped.signal.aborted) return undefined;
-          if (rec ? !rec.isCurrent(startVersion) : doc.version !== startVersion) return undefined;
+          if (!rec.isCurrent(startVersion)) return undefined;
           const { word, range, project } = at.hit;
           const r = await controller
             .lookup(word, "full", project, scoped.signal)
@@ -539,7 +528,7 @@ export function register(context: vscode.ExtensionContext, deps: AnalysisDeps): 
           // The project may have been closed while the answer was being read: nothing is drawn then (#494).
           if (!r || token.isCancellationRequested || scoped.signal.aborted || !hasProject())
             return undefined;
-          if (rec ? !rec.isCurrent(startVersion) : doc.version !== startVersion) return undefined;
+          if (!rec.isCurrent(startVersion)) return undefined;
           if (!r.ok)
             return new vscode.Hover(
               new vscode.MarkdownString(`Vern: ${md(r.error.message)}`),
@@ -584,7 +573,7 @@ export function register(context: vscode.ExtensionContext, deps: AnalysisDeps): 
     invalidate: () => {
       boundDefaultCopy = undefined;
       controller.invalidate();
-      getOpenDocs()?.invalidate();
+      deps.openDocs.invalidate();
     },
     close: () => {
       followLatest.cancel();
@@ -592,7 +581,7 @@ export function register(context: vscode.ExtensionContext, deps: AnalysisDeps): 
       last = undefined;
       boundDefaultCopy = undefined;
       controller.invalidate();
-      getOpenDocs()?.invalidate();
+      deps.openDocs.invalidate();
     },
     rootsChanged: (projects, opts) => {
       if (projects.length === 0) return;

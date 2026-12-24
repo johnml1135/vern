@@ -7,7 +7,13 @@ import {
   type TextSource,
 } from "@vern/extract";
 import { describe, expect, it, vi } from "vitest";
-import { type Doc, type DocumentView, OpenDocuments } from "./open-documents.ts";
+import {
+  type Doc,
+  type DocumentView,
+  intersectingBlockIndices,
+  OpenDocuments,
+  visibleLineOffsetRanges,
+} from "./open-documents.ts";
 
 class FakeDoc implements DocumentView {
   version = 1;
@@ -361,5 +367,74 @@ describe("OpenDocuments (slim ADR 0005 record)", () => {
       { start: { line: 0, character: 0 }, end: { line: 0, character: 3 }, text: "two" },
     ]);
     expect(heard).toEqual(["2:1"]);
+  });
+
+  it("computes visibleLineOffsetRanges, intersectingBlockIndices, and doc.visibleBlocks()", async () => {
+    const { docs } = setup();
+    const pad = "\n".repeat(45);
+    const doc = new FakeDoc("a", `alpha${pad}\nbeta${pad}\ngamma${pad}\ndelta`);
+    docs.open(doc);
+    const rec = docs.ensure(doc);
+    if (!rec) throw new Error("expected record");
+    const outline = await rec.outline(mdFormat);
+    if (!outline) throw new Error("expected outline");
+    expect(outline.blocks.length).toBeGreaterThanOrEqual(4);
+
+    // Explicit offset range touching only block 0.
+    const b0 = outline.blocks[0] as (typeof outline.blocks)[number];
+    expect(intersectingBlockIndices(outline, [[b0.start, b0.end]])).toEqual([0]);
+    // End sitting exactly on nextBlock.start must not pull in nextBlock.
+    const b1 = outline.blocks[1] as (typeof outline.blocks)[number];
+    expect(intersectingBlockIndices(outline, [[b0.start, b1.start]])).toEqual([0]);
+    // Deduplicates and sorts overlapping ranges.
+    expect(
+      intersectingBlockIndices(outline, [
+        [b1.start, b1.end],
+        [b0.start, b1.end],
+      ]),
+    ).toEqual([0, 1]);
+
+    // Default margin of 40 lines covers nearby lines without pulling in distant blocks.
+    const nearRanges = visibleLineOffsetRanges(rec.source(), [{ start: 0, end: 0 }], 5);
+    expect(intersectingBlockIndices(outline, nearRanges)).toEqual([0]);
+
+    docs.look("a", { shown: true, active: true, visible: [{ start: 0, end: 0 }] });
+    expect(rec.visibleBlocks(outline, undefined, 5)).toEqual([0]);
+  });
+
+  it("ensure() opens missing docs without replacing newer opens, and clear() keeps the instance reusable", () => {
+    const { docs, closed } = setup();
+    const first = new FakeDoc("a", "one");
+    const rec1 = docs.ensure(first);
+    expect(rec1).toBeDefined();
+    expect(docs.ensure(first)).toBe(rec1);
+
+    // Newer open replaces `first`; ensure(first) must NOT replace `second`.
+    const second = new FakeDoc("a", "two");
+    docs.open(second);
+    expect(docs.ensure(first)).toBeUndefined();
+    expect(docs.of(second)).toBeDefined();
+
+    // clear() drops records and fires onClose, while keeping OpenDocuments reusable.
+    docs.clear();
+    expect(docs.all()).toEqual([]);
+    expect(closed.length).toBe(2);
+
+    const third = new FakeDoc("b", "three");
+    const rec3 = docs.ensure(third);
+    expect(rec3).toBeDefined();
+    expect(docs.get("b")).toBe(rec3);
+  });
+
+  it("shares one SliceScheduler across outline() and readBlock()", async () => {
+    const { docs } = setup();
+    const doc = new FakeDoc("a", "alpha\n\nbeta\n\ngamma");
+    const rec = docs.ensure(doc);
+    if (!rec) throw new Error("expected record");
+    const outline = await rec.outline(mdFormat, undefined, "interactive");
+    if (!outline) throw new Error("expected outline");
+    const reading = await rec.readBlock(outline, 1, { checkAnyway: false, priority: "background" });
+    expect(reading).toBeDefined();
+    expect(reading?.skipped).toBeUndefined();
   });
 });

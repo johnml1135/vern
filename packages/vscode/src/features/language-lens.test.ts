@@ -373,7 +373,7 @@ function setup(
     ],
     onChange: onChange.event,
     onAccepted: onAccepted.event,
-    openDocs: () => openDocs,
+    openDocs,
   });
 
   const hoverProvider = h.hoverProviders.at(-1);

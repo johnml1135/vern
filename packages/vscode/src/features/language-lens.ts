@@ -8,13 +8,7 @@ import {
   sourceLabel,
   type VernacularAppearance,
 } from "@vern/engine";
-import {
-  type BlockOutline,
-  drive,
-  readBlockSteps,
-  scanBlocks,
-  type TextSource,
-} from "@vern/extract";
+import type { BlockOutline } from "@vern/extract";
 import * as vscode from "vscode";
 import { loadCodeExtractors } from "../code-extractors.ts";
 import type { LanguageHost } from "../language-host.ts";
@@ -28,8 +22,8 @@ import {
   VernacularPainter,
   type WritingSystemKinds,
 } from "../language-lens.ts";
-import { type OpenDocuments, scopeSignal } from "../open-documents.ts";
-import { documentBlockFormat, headTextFor, textSourceOf } from "../open-documents-adapter.ts";
+import { type OpenDocuments, VISIBLE_MARGIN_LINES } from "../open-documents.ts";
+import { type PreparedDocumentBlocks, prepareDocumentBlocks } from "../open-documents-adapter.ts";
 import type { AcceptedShare } from "../spell-controller.ts";
 import { languageStatus } from "../status.ts";
 import {
@@ -48,7 +42,6 @@ import {
   type VernacularMarks,
 } from "../vernacular-style.ts";
 import type { AnalysisFeature } from "./analysis.ts";
-import type { EditorView } from "./editors.ts";
 import type { ShownDocuments } from "./shown-documents.ts";
 
 export interface LanguageLensDeps {
@@ -66,10 +59,8 @@ export interface LanguageLensDeps {
     document: vscode.TextDocument;
     share: AcceptedShare | undefined;
   }>;
-  /** Open document records and cached outlines; falls back to transient line-range reads when absent. */
-  openDocs?:
-    | OpenDocuments<vscode.TextDocument>
-    | (() => OpenDocuments<vscode.TextDocument> | undefined);
+  /** Open document records, cached outlines, and the shared slice scheduler. */
+  openDocs: OpenDocuments<vscode.TextDocument>;
 }
 
 export const TOGGLE = "vern.languageLens.toggle";
@@ -97,9 +88,6 @@ const asDoc = (d: vscode.TextDocument): Doc => ({
   },
 });
 
-/** Lines drawn beyond the screen each way, so a short scroll finds them drawn. */
-const VISIBLE_MARGIN_LINES = 40;
-
 const settings = () => {
   const c = vscode.workspace.getConfiguration(SECTION);
   return {
@@ -115,40 +103,6 @@ const settings = () => {
 interface DocBlockCache {
   headText: string;
   blocks: Map<string, readonly LensSpan[]>;
-}
-
-/** Expands `editor.visibleRanges` by `±VISIBLE_MARGIN_LINES` as `[startOffset, endOffset)` pairs on `source`. */
-function visibleLineOffsetRanges(
-  source: Pick<TextSource, "lineCount" | "offsetAt">,
-  editors: readonly EditorView[],
-): [number, number][] {
-  const lastLine = Math.max(0, source.lineCount - 1);
-  const out: [number, number][] = [];
-  for (const editor of editors) {
-    for (const r of editor.visibleRanges) {
-      const startLine = Math.max(0, r.start.line - VISIBLE_MARGIN_LINES);
-      const endLine = Math.min(lastLine, r.end.line + VISIBLE_MARGIN_LINES);
-      out.push([source.offsetAt(startLine), source.offsetAt(endLine + 1)]);
-    }
-  }
-  return out;
-}
-
-/** Sorted, deduplicated block indices intersecting any of `ranges` (empty for an empty document or empty ranges). */
-function intersectingBlockIndices(
-  outline: BlockOutline,
-  ranges: readonly (readonly [number, number])[],
-): number[] {
-  const indices = new Set<number>();
-  for (const [startOffset, endOffset] of ranges) {
-    const first = outline.indexAt(startOffset);
-    if (first < 0) continue;
-    // Subtract 1 from non-empty endOffset so an end sitting on nextBlock.start does not pull in nextBlock.
-    const last = outline.indexAt(Math.max(startOffset, endOffset - 1));
-    if (last < 0) continue;
-    for (let i = first; i <= last; i++) indices.add(i);
-  }
-  return [...indices].sort((a, b) => a - b);
 }
 
 /**
@@ -215,30 +169,6 @@ export function register(
     projectLooks.clear();
   };
 
-  const getOpenDocs = () => (typeof deps.openDocs === "function" ? deps.openDocs() : deps.openDocs);
-  let attachedOpenDocs: OpenDocuments<vscode.TextDocument> | undefined;
-  let openDocsSubs: vscode.Disposable | undefined;
-  const ensureOpenDocs = () => {
-    const od = getOpenDocs();
-    if (od === attachedOpenDocs) return od;
-    openDocsSubs?.dispose();
-    openDocsSubs = undefined;
-    if (attachedOpenDocs !== undefined) clearCaches();
-    attachedOpenDocs = od;
-    if (od) {
-      openDocsSubs = vscode.Disposable.from(
-        od.onInvalidate(() => {
-          clearCaches();
-          refreshAll();
-        }),
-        od.onClose((rec) => {
-          blockCaches.delete(rec.key);
-        }),
-      );
-    }
-    return od;
-  };
-
   /** Prunes stale keys from `doc`'s block cache, or resets it if `headText` (front-matter sources) changed. */
   const docBlockCache = (
     key: string,
@@ -265,24 +195,24 @@ export function register(
 
   /**
    * Returns file-offset `LensSpan`s for block `idx`, reading from the block-relative cache on `Block.key` hit or
-   * parsing the block with `readBlockSteps(..., { checkAnyway: false })` in time slices on miss. Returns `undefined` when aborted.
+   * parsing the block through the shared `SliceScheduler` (`checkAnyway: false`) on miss. Returns `undefined` when aborted.
    */
   const readBlockSpans = async (
     cache: Map<string, readonly LensSpan[]>,
-    source: TextSource,
-    outline: BlockOutline,
+    blocks: PreparedDocumentBlocks,
     idx: number,
     sources: LanguageSources,
     signal: AbortSignal,
   ): Promise<LensSpan[] | undefined> => {
-    const block = outline.blocks[idx];
+    const block = blocks.outline.blocks[idx];
     if (!block) return [];
     let rel = cache.get(block.key);
     if (rel === undefined) {
-      const reading = await drive(
-        readBlockSteps(source, outline, idx, { signal, checkAnyway: false }),
-        { signal },
-      );
+      const reading = await blocks.readBlock(idx, {
+        signal,
+        checkAnyway: false,
+        priority: "interactive",
+      });
       if (!reading || signal.aborted) return undefined;
       const raw = reading.skipped ? [] : lensSpans(reading, sources);
       // Block.key excludes block.start, so cache block-relative offsets and shift by +block.start on read.
@@ -300,31 +230,19 @@ export function register(
     }));
   };
 
-  const prepareDocument = async (
-    textDoc: vscode.TextDocument,
-    startVersion: number,
-    signal: AbortSignal,
-  ) => {
-    const od = ensureOpenDocs();
-    const rec = od?.of(textDoc);
-    const isCurrent = () =>
-      deps.hasProject() &&
-      !signal.aborted &&
-      (rec ? rec.isCurrent(startVersion) : textDoc.version === startVersion && !textDoc.isClosed);
-
+  const prepareDocument = async (textDoc: vscode.TextDocument, signal: AbortSignal) => {
     const read = await deps.languages.sourcesResolver();
-    if (!read || !isCurrent()) return undefined;
-    const source = rec ? rec.source() : textSourceOf(textDoc);
-    const fmt = await documentBlockFormat(textDoc, source, code);
-    if (!fmt || !isCurrent()) return undefined;
-    const outline = rec
-      ? await rec.outline(fmt.format, signal)
-      : await drive(scanBlocks(source, fmt.format, { signal }), { signal });
-    if (!outline || !isCurrent()) return undefined;
-    const headText = headTextFor(source, outline, fmt.head);
-    const sources = read({ path: textDoc.uri.fsPath, text: headText });
-    const cache = docBlockCache(textDoc.uri.toString(), headText, outline);
-    return { rec, source, outline, headText, sources, cache, isCurrent };
+    if (!read || !deps.hasProject() || signal.aborted) return undefined;
+    const blocks = await prepareDocumentBlocks(deps.openDocs, textDoc, code, {
+      signal,
+      priority: "interactive",
+    });
+    if (!blocks || !deps.hasProject()) return undefined;
+    const isCurrent = () => deps.hasProject() && blocks.isCurrent(signal);
+    if (!isCurrent()) return undefined;
+    const sources = read({ path: textDoc.uri.fsPath, text: blocks.headText });
+    const cache = docBlockCache(textDoc.uri.toString(), blocks.headText, blocks.outline);
+    return { blocks, sources, cache, isCurrent };
   };
 
   /** Every layer's stored value of the marks, highest precedence first (project, workspace, user). */
@@ -373,30 +291,31 @@ export function register(
     async spans(doc, signal) {
       const textDoc = doc.textDoc;
       if (!deps.hasProject() || deps.shown.views(textDoc).length === 0) return undefined;
-      const prepared = await prepareDocument(textDoc, doc.version, signal);
+      const prepared = await prepareDocument(textDoc, signal);
       if (!prepared) return undefined;
       const editors = deps.shown.views(textDoc);
       if (editors.length === 0) return undefined;
       const project = await deps.languages.vernacularFor({
         path: textDoc.uri.fsPath,
-        text: prepared.headText,
+        text: prepared.blocks.headText,
       });
       if (!prepared.isCurrent()) return undefined;
       projectLooks.set(doc.key, {
         appearance: project?.appearance ?? {},
         // The file's own front-matter font beats the project's for the same writing system.
-        fonts: [frontMatterFonts(textDoc.uri.fsPath, prepared.headText), project?.fonts ?? {}],
+        fonts: [
+          frontMatterFonts(textDoc.uri.fsPath, prepared.blocks.headText),
+          project?.fonts ?? {},
+        ],
       });
-      const ranges = visibleLineOffsetRanges(prepared.source, editors);
-      const indices = intersectingBlockIndices(prepared.outline, ranges);
+      const indices = prepared.blocks.visibleBlocks(editors);
       if (indices.length === 0) return [];
       const out: LensSpan[] = [];
       for (const idx of indices) {
         if (signal.aborted) return undefined;
         const spans = await readBlockSpans(
           prepared.cache,
-          prepared.source,
-          prepared.outline,
+          prepared.blocks,
           idx,
           prepared.sources,
           signal,
@@ -611,19 +530,18 @@ export function register(
       async provideHover(doc, pos, token) {
         if (!settings().enabled || !deps.hasProject() || token.isCancellationRequested)
           return undefined;
-        const startVersion = doc.version;
-        const rec = ensureOpenDocs()?.of(doc);
-        const scoped = rec ? rec.scope(token) : scopeSignal(undefined, token);
+        const rec = deps.openDocs.ensure(doc);
+        if (!rec) return undefined;
+        const scoped = rec.scope(token);
         try {
-          const prepared = await prepareDocument(doc, startVersion, scoped.signal);
+          const prepared = await prepareDocument(doc, scoped.signal);
           if (!prepared || token.isCancellationRequested) return undefined;
           const offset = doc.offsetAt(pos);
-          const idx = prepared.outline.indexAt(offset);
+          const idx = prepared.blocks.outline.indexAt(offset);
           if (idx < 0) return undefined;
           const spans = await readBlockSpans(
             prepared.cache,
-            prepared.source,
-            prepared.outline,
+            prepared.blocks,
             idx,
             prepared.sources,
             scoped.signal,
@@ -665,7 +583,13 @@ export function register(
     item,
     codeLensChanged,
     { dispose: () => controller.dispose() },
-    { dispose: () => openDocsSubs?.dispose() },
+    deps.openDocs.onInvalidate(() => {
+      clearCaches();
+      refreshAll();
+    }),
+    deps.openDocs.onClose((rec) => {
+      blockCaches.delete(rec.key);
+    }),
     { dispose: () => hover?.dispose() },
     { dispose: () => lenses?.dispose() },
     {
@@ -679,7 +603,6 @@ export function register(
     vscode.commands.registerCommand(CONFIGURE, configure),
     deps.onChange(() => {
       clearCaches();
-      ensureOpenDocs();
       refreshAll();
     }),
     deps.onAccepted((e) => controller.setAccepted(asDoc(e.document), e.share)),
@@ -729,7 +652,6 @@ export function register(
       }
     }),
   );
-  ensureOpenDocs();
   refreshAll();
   return {
     statusText: () => (itemShown ? String(item.text) : ""),

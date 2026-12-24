@@ -124,6 +124,8 @@ vi.mock("vscode", () => {
 });
 
 import * as vscode from "vscode";
+import { OpenDocuments } from "../open-documents.ts";
+import { textSourceOf } from "../open-documents-adapter.ts";
 import { register } from "./analysis.ts";
 import type { Editors } from "./editors.ts";
 
@@ -269,6 +271,10 @@ async function setup(doc: MockTextDocument, initialSel?: ReturnType<typeof range
     index: { ws: () => [{ id: "swh", kind: "vern", isDefault: true }], entry: () => undefined },
   };
 
+  const openDocs = new OpenDocuments<vscode.TextDocument>({
+    log: () => {},
+    source: textSourceOf,
+  });
   const feature = register(
     {
       subscriptions: [],
@@ -299,6 +305,7 @@ async function setup(doc: MockTextDocument, initialSel?: ReturnType<typeof range
       editAddedWords: async () => {},
       log: () => {},
       rpcCalls: [],
+      openDocs,
     } as never,
   );
 
