@@ -1,6 +1,6 @@
 # Getting started
 
-Vern is a Preview release. These steps cover what works in 0.5.0; installing FieldWorks Markdown with Vern comes in the version after 0.6.0. The [README](../README.md) has screenshots and the list of what waits for PanGloss.
+Vern is a Preview release. The [README](../README.md) has screenshots and the list of what waits for PanGloss.
 
 ## Install
 

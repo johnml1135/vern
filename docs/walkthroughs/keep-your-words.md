@@ -1,10 +1,10 @@
 # Keep the words you accepted in version 0.4.0
 
-For someone who updates from Vern 0.4.0 and had accepted or ignored words. Version 0.4.0 kept them in `.pangloss/words.<language>.txt` and `.pangloss/ignore.<language>.txt`. Version 0.5.0 does not read those files, so the words are marked again until you move them. The pictures use the public Tamil sample grammar and made-up words.
+For someone who updates from Vern 0.4.0 and had accepted or ignored words. Version 0.4.0 kept them in `.pangloss/words.<language>.txt` and `.pangloss/ignore.<language>.txt`. Version 0.5.0 and later do not read those files, so the words are marked again until you move them. The pictures use the public Tamil sample grammar and made-up words.
 
 ## Before you start
 
-- Update to 0.5.0 and open the same folder as before.
+- Update to 0.5.0 or later and open the same folder as before.
 - Choose your project with **Vern: Pick FieldWorks Project**, if it is not already chosen.
 
 ## 1. Read the message

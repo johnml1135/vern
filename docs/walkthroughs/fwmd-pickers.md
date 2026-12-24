@@ -5,7 +5,6 @@ For someone writing interlinear text in FieldWorks Markdown's Rich Text Editor. 
 ## Before you start
 
 - You need FieldWorks Markdown **0.5.0 or later**, which installing Vern brings with it. Read [what editing there changes in your file](fwmd-writing-systems.md#3-look-at-the-page).
-- Opening on the recorded sense, and reading the project of the example's language on a gloss pick, need **0.4.0 or later**. With 0.3.0, the line you clicked decides the project.
 - Choose your project with **Vern: Pick FieldWorks Project**, and open your file in the Rich Text Editor. Until a project is chosen, the pick buttons do nothing or are not shown.
 - Say which languages your lines are in, on the line (`\mb-ta`, `\ge-en`) or once at the top of the file.
 
@@ -33,7 +32,7 @@ Click a morpheme or its gloss in an example, then the small **▾** beside it (*
 
 - **No FieldWorks project is chosen**: the project was closed. Pick it again.
 - **The grammar could not be loaded** or **The dictionary could not be searched**: the line says why.
-- You changed the morpheme while the list was open, or, with FieldWorks Markdown 0.3.0, waited more than two minutes: the pick is not written. Click **▾** again.
+- You changed the morpheme while the list was open: the pick is not written. Click **▾** again.
 
 When a sense is already recorded, the list opens on it:
 
@@ -78,7 +77,6 @@ Ana glosses examples from a project with 3,000 to 30,000 entries. She can reach 
 - A recorded sense that is not among the 50 rows shown is not highlighted ([#643](https://github.com/johnml1135/vern/issues/643)).
 - The gloss is not asked for in the line's analysis language ([#641](https://github.com/johnml1135/vern/issues/641)).
 - With two open projects that share the example's vernacular language, the chosen one is read. The title says which.
-- With FieldWorks Markdown 0.3.0, a pick made after two minutes is dropped without saying so.
 - There is no picker for a link to a dictionary entry.
 - From the message about a language she can pick another project, which replaces the chosen one; keeping both still takes the `vern.grammarProjects` setting ([#607](https://github.com/johnml1135/vern/issues/607)).
 
