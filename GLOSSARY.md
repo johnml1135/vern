@@ -62,3 +62,9 @@ Terms as docs/design uses them. Terms only, no implementation.
 **ignored word**: A word a person asks not to be flagged in a **word list**, with no claim that it belongs to the language (such as a foreign word or name) — omitted from suggestions and not counted as known. Avoid: "accepted word", "skipped word".
 
 **typing hold-back**: Hiding a **finding**'s mark while a person is actively editing that word, without discarding the underlying **finding**. Avoid: "caret suppression".
+
+**text policy**: A per-language file of rules for non-words, equivalent spellings, and mixed-in languages stored in the workspace and applied by the **engine** when checking and suggesting. Avoid: "policy file", "spell rules".
+
+**workspace inputs**: The workspace-local files (**.pangloss/** **Added stems**, **word lists**, and **text policy**) that a person or team keeps beside their documents and hands to the **engine** without modifying the **project**. Avoid: "workspace overrides", "config files".
+
+**project set**: The ordered list of open **projects** in a window, where the first **project** serves as the default for untagged text and the rest cover additional languages. Avoid: "primary plus extras", "open projects list".
