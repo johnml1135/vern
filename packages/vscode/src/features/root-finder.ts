@@ -152,10 +152,10 @@ export function register(
 
   let syncing: Promise<void> = Promise.resolve();
   const syncCatalog = () => {
-    if (!view || offered === undefined) return;
+    if (offered === undefined) return;
     // One update at a time so close projectChanged/grammarsChanged events compare against the state the prior one left.
     const next = syncing.then(async () => {
-      if (!view || offered === undefined) return;
+      if (offered === undefined) return;
       const before = offered;
       const beforeDefault = offeredDefault;
       const beforeSources = offeredSources;

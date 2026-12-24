@@ -102,7 +102,9 @@ async function setup() {
     onDidChangeVisibility: (f: () => void) => {
       shown = f;
     },
-    onDidDispose: () => {},
+    onDidDispose: (f: () => void) => {
+      disposed = f;
+    },
     webview: {
       options: {},
       postMessage: async () => {
@@ -112,6 +114,7 @@ async function setup() {
     },
   };
   let shown = () => {};
+  let disposed = () => {};
   const c = feature.controller;
   return {
     c,
@@ -126,6 +129,9 @@ async function setup() {
     open: async () => {
       h.provider?.resolveWebviewView(view);
       await settle();
+    },
+    disposeView: () => {
+      disposed();
     },
     openGrammars: async (...open: Open[]) => {
       catalog.now = catalogOf(open);
@@ -481,5 +487,50 @@ describe("the Root finder across project switches and reloads (#652)", () => {
     expect(t.stems()).toEqual(["kitab", "kit"]);
     expect(t.notes()).toEqual([]);
     expect(t.read).toHaveLength(reads);
+  });
+
+  it("handles a project change while the view is disposed so re-resolving does not keep a stale project", async () => {
+    const t = await setup();
+    t.sources.set("p", "A");
+    t.sources.set("c", "C");
+    await t.open();
+    await t.c.run();
+    expect(t.stems()).toEqual(["kitab", "kit"]);
+
+    t.disposeView();
+    const readsBefore = t.read.length;
+    await t.changeProject("c", C);
+    expect(t.read).toHaveLength(readsBefore);
+    expect(t.selected()).toBe("c");
+    expect(t.offered()).toEqual(["c"]);
+    expect(t.stems()).toEqual([]);
+    expect(t.notes()).toEqual(["A is no longer open, so its candidate roots were dropped."]);
+
+    await t.open();
+    expect(t.selected()).toBe("c");
+    expect(t.offered()).toEqual(["c"]);
+    expect(t.read.at(-1)).toBe("c");
+  });
+
+  it("drops stale rows without reading while hidden when the shown project reloads, then reads on show", async () => {
+    const t = await setup();
+    t.sources.set("p", "Swahili");
+    t.sources.set("p2", "Swahili");
+    await t.open();
+    await t.c.run();
+    expect(t.stems()).toEqual(["kitab", "kit"]);
+
+    await t.setVisible(false);
+    const readsBefore = t.read.length;
+    await t.changeProject("p2", ["p2", "sw"]);
+    expect(t.read).toHaveLength(readsBefore);
+    expect(t.selected()).toBe("p2");
+    expect(t.stems()).toEqual([]);
+    expect(t.notes()).toEqual(["Swahili was reloaded, so its candidate roots were dropped."]);
+
+    await t.setVisible(true);
+    expect(t.read).toHaveLength(readsBefore + 1);
+    expect(t.read.at(-1)).toBe("p2");
+    expect(t.notes()).toEqual(["Swahili was reloaded, so its candidate roots were dropped."]);
   });
 });
