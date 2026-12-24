@@ -4080,4 +4080,51 @@ suite("vern integration on the tam sample", () => {
     );
     await vscode.commands.executeCommand("workbench.action.closeAllEditors");
   });
+
+  test("analysis list reports words skipped for having no language in a *.fw.md file (#680)", async () => {
+    assert.ok(manifest, "manifest is loaded");
+    const ext = vscode.extensions.getExtension<VernApi>("johnml1135.vern");
+    assert.ok(ext, "extension is installed");
+    const api = await ext.activate();
+    const file = join(manifest.workspace, "skipped-no-lang-680.fw.md");
+    const mixedLine = "Plain English note [சென்றான்]{.v}";
+    const untaggedOnly = "Plain English note";
+    const content = `---\nfwmd: 1\nvernacular: "ta"\n---\n\n${mixedLine}\n`;
+    writeFileSync(file, content, "utf8");
+    try {
+      const doc = await vscode.workspace.openTextDocument(vscode.Uri.file(file));
+      const editor = await vscode.window.showTextDocument(doc);
+      const from = content.indexOf(mixedLine);
+      editor.selection = new vscode.Selection(
+        doc.positionAt(from),
+        doc.positionAt(from + mixedLine.length),
+      );
+      await vscode.commands.executeCommand("vern.showAnalysis");
+      await until(
+        () =>
+          api.lastSelection()?.skippedNoLanguage === 3 &&
+          api.lastSelection()?.items.some((i) => i.word === "சென்றான்") === true,
+        "the selection list with skippedNoLanguage === 3",
+        60_000,
+      );
+      assert.strictEqual(api.lastSelection()?.skippedNoLanguage, 3);
+      assert.deepStrictEqual(
+        api.lastSelection()?.items.map((i) => i.word),
+        ["சென்றான்"],
+      );
+      await takeScreenshot("analysis-skipped-no-lang-light", { theme: "light", settleMs: 1500 });
+      await takeScreenshot("analysis-skipped-no-lang-dark", { theme: "dark", settleMs: 1500 });
+
+      const uFrom = content.indexOf(untaggedOnly);
+      editor.selection = new vscode.Selection(
+        doc.positionAt(uFrom),
+        doc.positionAt(uFrom + untaggedOnly.length),
+      );
+      await vscode.commands.executeCommand("vern.showAnalysis");
+      assert.strictEqual(api.lastSelection()?.skippedNoLanguage, 3);
+    } finally {
+      await vscode.commands.executeCommand("workbench.action.closeAllEditors");
+      rmSync(file, { force: true });
+    }
+  });
 });

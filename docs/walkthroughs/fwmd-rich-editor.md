@@ -39,7 +39,7 @@ Right-click a word and choose **Vern: Show Analysis**. The panel then follows yo
 **What you should see**
 
 - The morphemes and glosses of the word at the cursor.
-- When you select words or analyze the whole file in FieldWorks Markdown (`fwmd: 1`), text with no language marked is skipped and the panel says how many words were skipped.
+- When you select words or analyze the whole `*.fw.md` file, text with no language marked is skipped and the panel says how many words were skipped. If you select only words with no language marked, Vern shows a message with that count instead of saying there are no vernacular words there.
 
 **If it does not work**
 

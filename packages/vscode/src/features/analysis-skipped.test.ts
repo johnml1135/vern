@@ -162,6 +162,36 @@ class MockTextDocument {
     return new vscode.Position(line, clamped - (starts[line] ?? 0));
   }
 
+  get lineCount(): number {
+    return this.lineStarts().length;
+  }
+
+  lineAt(line: number): {
+    text: string;
+    range: vscode.Range;
+    rangeIncludingLineBreak: vscode.Range;
+  } {
+    const starts = this.lineStarts();
+    const start = starts[line] ?? this.text.length;
+    const nextStart = starts[line + 1] ?? this.text.length;
+    const rawEnd =
+      nextStart < this.text.length || this.text.endsWith("\n") || this.text.endsWith("\r")
+        ? nextStart
+        : this.text.length;
+    const end =
+      rawEnd > start && (this.text[rawEnd - 1] === "\n" || this.text[rawEnd - 1] === "\r")
+        ? rawEnd - (rawEnd - 2 >= start && this.text[rawEnd - 2] === "\r" ? 2 : 1)
+        : rawEnd;
+    return {
+      text: this.text.slice(start, end),
+      range: new vscode.Range(new vscode.Position(line, 0), new vscode.Position(line, end - start)),
+      rangeIncludingLineBreak: new vscode.Range(
+        new vscode.Position(line, 0),
+        this.positionAt(nextStart),
+      ),
+    };
+  }
+
   getText(range?: vscode.Range): string {
     if (!range) return this.text;
     return this.text.slice(this.offsetAt(range.start), this.offsetAt(range.end));
@@ -364,6 +394,10 @@ describe("analysis skipped no-language words (#680)", () => {
 
   it("passes skippedNoLanguage when selection-following a mixed selection and clears it on a clean selection", async () => {
     vi.useFakeTimers();
+    const flush = async () => {
+      await vi.advanceTimersByTimeAsync(200);
+      for (let i = 0; i < 10; i++) await Promise.resolve();
+    };
     const md = '---\nfwmd: 1\nvernacular: "swh"\n---\n\nTwo words [kitabu]{.v} [ndugu]{.v}\n';
     const doc = new MockTextDocument("/ws/note.fw.md", md);
     const { feature, runCommand, moveSelection } = await setup(
@@ -375,18 +409,93 @@ describe("analysis skipped no-language words (#680)", () => {
 
     // Drag across untagged + 1 tagged word while panel is open.
     moveSelection(rangeOf(doc, "Two words [kitabu]{.v}"));
-    await vi.advanceTimersByTimeAsync(200);
-    await vi.waitFor(() => {
-      expect(feature.lastSelection()?.skippedNoLanguage).toBe(2);
-    });
+    await flush();
+    expect(feature.lastSelection()?.skippedNoLanguage).toBe(2);
     expect(feature.lastSelection()?.items.map((i) => i.word)).toEqual(["kitabu"]);
 
     // Subsequent clean multi-word selection clears skippedNoLanguage.
     moveSelection(rangeOf(doc, "[kitabu]{.v} [ndugu]{.v}"));
-    await vi.advanceTimersByTimeAsync(200);
-    await vi.waitFor(() => {
-      expect(feature.lastSelection()?.items.map((i) => i.word)).toEqual(["kitabu", "ndugu"]);
-    });
+    await flush();
+    expect(feature.lastSelection()?.items.map((i) => i.word)).toEqual(["kitabu", "ndugu"]);
     expect(feature.lastSelection()?.skippedNoLanguage).toBeUndefined();
+  });
+
+  it("does not report named-but-unrouted languages or plain files as having no language marked", async () => {
+    const fwmd = '---\nfwmd: 1\nvernacular: "swh"\n---\n\n[bonjour]{lang="fr"} [kitabu]{.v}\n';
+    const docFr = new MockTextDocument("/ws/fr.fw.md", fwmd);
+    const tFr = await setup(docFr, rangeOf(docFr, '[bonjour]{lang="fr"} [kitabu]{.v}'));
+    await tFr.runCommand("vern.showAnalysis");
+    expect(tFr.feature.lastSelection()).toBeUndefined();
+    expect(tFr.feature.lastAnalysis()?.word).toBe("kitabu");
+
+    const plainMd = new MockTextDocument("/ws/plain.md", "kitabu ndugu\n", "markdown");
+    const tMd = await setup(plainMd, rangeOf(plainMd, "kitabu ndugu"));
+    await tMd.runCommand("vern.showAnalysis");
+    expect(tMd.feature.lastSelection()?.skippedNoLanguage).toBeUndefined();
+
+    const plainTxt = new MockTextDocument("/ws/plain.txt", "kitabu ndugu\n", "plaintext");
+    const tTxt = await setup(plainTxt, rangeOf(plainTxt, "kitabu ndugu"));
+    await tTxt.runCommand("vern.showAnalysis");
+    expect(tTxt.feature.lastSelection()?.skippedNoLanguage).toBeUndefined();
+  });
+
+  it("clips partial and whitespace-only untagged selections and excludes touching boundaries", async () => {
+    const md =
+      '---\nfwmd: 1\nvernacular: "swh"\n---\n\none two three four five six seven eight nine ten\n';
+    const doc = new MockTextDocument("/ws/ten.fw.md", md);
+    const tPart = await setup(doc, rangeOf(doc, "two three"));
+    await tPart.runCommand("vern.showAnalysis");
+    expect(h.infoMessages).toEqual([
+      "Vern: 2 selected words have no language marked and were skipped.",
+    ]);
+
+    const spaceStart = md.indexOf("two") - 1;
+    const tSpace = await setup(doc, {
+      start: doc.positionAt(spaceStart),
+      end: doc.positionAt(spaceStart + 1),
+      active: doc.positionAt(spaceStart + 1),
+      isEmpty: false,
+    });
+    await tSpace.runCommand("vern.showAnalysis");
+    expect(h.infoMessages).toEqual(["Vern: no vernacular words there."]);
+
+    for (const body of ["Hello[kitabu]{.v}\n", "[kitabu]{.v}Hello\n"]) {
+      const touchDoc = new MockTextDocument(
+        "/ws/touch.fw.md",
+        `---\nfwmd: 1\nvernacular: "swh"\n---\n\n${body}`,
+      );
+      const tTouch = await setup(touchDoc, rangeOf(touchDoc, "[kitabu]{.v}"));
+      await tTouch.runCommand("vern.showAnalysis");
+      expect(tTouch.feature.lastSelection()).toBeUndefined();
+      expect(tTouch.feature.lastAnalysis()?.word).toBe("kitabu");
+    }
+  });
+
+  it("shows selection list for an unparsed single word with untagged words and for 1+N document scope", async () => {
+    const md = '---\nfwmd: 1\nvernacular: "swh"\n---\n\nPlain note [unknownword]{.v}\n';
+    const doc = new MockTextDocument("/ws/unk.fw.md", md);
+    const tSel = await setup(doc, rangeOf(doc, "Plain note [unknownword]{.v}"));
+    await tSel.runCommand("vern.showAnalysis");
+    expect(tSel.feature.lastSelection()?.items[0]?.word).toBe("unknownword");
+    expect(tSel.feature.lastSelection()?.items[0]?.analysis.status).toBe("no-parse");
+    expect(tSel.feature.lastSelection()?.skippedNoLanguage).toBe(2);
+
+    const tDoc = await setup(doc);
+    await tDoc.runCommand("vern.showDocumentAnalysis");
+    expect(tDoc.feature.lastSelection()?.scope).toBe("document");
+    expect(tDoc.feature.lastSelection()?.items.map((i) => i.word)).toEqual(["unknownword"]);
+    expect(tDoc.feature.lastSelection()?.skippedNoLanguage).toBe(2);
+  });
+
+  it("shows only one toast when cursor is in untagged FWMD text with an empty selection", async () => {
+    const md = '---\nfwmd: 1\nvernacular: "swh"\n---\n\nUntagged word\n';
+    const doc = new MockTextDocument("/ws/cursor.fw.md", md);
+    const at = doc.positionAt(md.indexOf("Untagged") + 2);
+    const t = await setup(doc, { start: at, end: at, active: at, isEmpty: true });
+    await t.runCommand("vern.showAnalysis");
+    expect(h.infoMessages).toHaveLength(1);
+    expect(h.infoMessages[0]).toBe(
+      "Vern: no Vern project matches the language of this text, so there is no analysis.",
+    );
   });
 });

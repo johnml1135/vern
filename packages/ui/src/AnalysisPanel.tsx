@@ -143,9 +143,9 @@ function Selection({
       {selection.stemsChanged ? (
         <p className="vern-panel-note">This list was analyzed before the added stems changed.</p>
       ) : null}
-      {selection.skippedNoLanguage ? (
+      {(selection.skippedNoLanguage ?? 0) > 0 ? (
         <p className="vern-panel-note">
-          {selection.skippedNoLanguage.toLocaleString("en")}{" "}
+          {(selection.skippedNoLanguage ?? 0).toLocaleString("en")}{" "}
           {selection.skippedNoLanguage === 1 ? "word" : "words"} with no language marked{" "}
           {selection.skippedNoLanguage === 1 ? "was" : "were"} skipped.
         </p>

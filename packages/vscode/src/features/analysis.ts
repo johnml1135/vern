@@ -347,17 +347,22 @@ export function register(context: vscode.ExtensionContext, deps: AnalysisDeps): 
     return p;
   }
 
-  async function wordAtCursor(): Promise<Target | undefined> {
+  async function wordAtCursor(): Promise<{ target: Target } | { unrouted: true } | undefined> {
     const editor = deps.editors.active();
     if (!editor) return undefined;
     const sel = editor.selection;
-    if (!sel.isEmpty) return (await selectionWords(editor.document, sel)).words[0];
+    if (!sel.isEmpty) {
+      const first = (await selectionWords(editor.document, sel)).words[0];
+      return first ? { target: first } : undefined;
+    }
     const at = await wordAt(editor.document, sel.active);
-    if (at?.unrouted)
+    if (at?.unrouted) {
       void vscode.window.showInformationMessage(
         "Vern: no Vern project matches the language of this text, so there is no analysis.",
       );
-    return at?.hit && { word: at.hit.word, project: at.hit.project };
+      return { unrouted: true };
+    }
+    return at?.hit ? { target: { word: at.hit.word, project: at.hit.project } } : undefined;
   }
 
   async function showAnalysis(arg?: { word?: string; project?: string }): Promise<void> {
@@ -368,13 +373,15 @@ export function register(context: vscode.ExtensionContext, deps: AnalysisDeps): 
         return;
       }
     }
-    const target: Target | undefined = arg?.word
-      ? { word: arg.word, ...(arg.project ? { project: arg.project } : {}) }
+    const found = arg?.word
+      ? { target: { word: arg.word, ...(arg.project ? { project: arg.project } : {}) } }
       : await wordAtCursor();
-    if (!target) {
+    if (!found) {
       void vscode.window.showInformationMessage("Vern: put the cursor in a word.");
       return;
     }
+    if ("unrouted" in found) return;
+    const { target } = found;
     if (!hasProject()) {
       void vscode.window.showWarningMessage("Vern: pick a FieldWorks project first.");
       return;
