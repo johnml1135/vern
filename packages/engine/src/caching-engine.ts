@@ -73,6 +73,9 @@ export class CachingEngine implements PanGlossEngine {
   readonly #screens = new Map<string, ScreenResult>();
   readonly #templates = new Map<string, TemplatesOutcome>();
   #grammar: string | undefined;
+  /** How many times PanGloss took new Added stems: an answer asked for before the latest is not remembered. */
+  #lexicons = 0;
+  readonly #lexiconListeners = new Set<() => void>();
 
   constructor(inner: PanGlossEngine, opts: { limit?: number } = {}) {
     this.#inner = inner;
@@ -227,8 +230,19 @@ export class CachingEngine implements PanGlossEngine {
       this.#cache.clear();
       this.#screens.clear();
       this.#inflight.clear();
+      this.#lexicons++;
+      for (const l of this.#lexiconListeners) l();
     }
     return r;
+  }
+
+  /**
+   * Heard each time PanGloss takes new Added stems through this engine: every save and every changed roots file goes
+   * through `lexicon`, so a view that shows an answer needs to listen only here.
+   */
+  onLexicon(listener: () => void): () => void {
+    this.#lexiconListeners.add(listener);
+    return () => this.#lexiconListeners.delete(listener);
   }
 
   check(words: string[], opts?: CheckOptions): Promise<Result<CheckVerdict[]>> {
@@ -329,13 +343,15 @@ export class CachingEngine implements PanGlossEngine {
     const flight = opts.lane === "background" ? `${key}\0background` : key;
     const shared = opts.signal ? undefined : this.#inflight.get(flight);
     if (shared) return shared;
+    const lexicons = this.#lexicons;
     const run = this.#inner.analyze(word, { ...opts, detail }).then((r) => {
-      // Only what the grammar in force at the start produced.
+      // Only what the grammar and Added stems in force at the start produced.
       if (
         r.ok &&
         !r.value.capped &&
         FINISHED.includes(r.value.status) &&
-        identity === this.#identity()
+        identity === this.#identity() &&
+        lexicons === this.#lexicons
       )
         this.#remember(key, r.value);
       return r;

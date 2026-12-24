@@ -1,5 +1,11 @@
 import { describe, expect, test } from "vitest";
-import { CachingEngine, type EngineState, FakeEngine, type WordAnalysis } from "../src/index.ts";
+import {
+  CachingEngine,
+  type EngineState,
+  emptyDocument,
+  FakeEngine,
+  type WordAnalysis,
+} from "../src/index.ts";
 
 const word = (w: string, over: Partial<WordAnalysis> = {}): WordAnalysis => ({
   word: w,
@@ -129,6 +135,51 @@ describe("CachingEngine", () => {
     expect(e.peek("a", "light")?.word).toBe("a");
     expect(inner.calls).toEqual(["full:a"]);
     inner.grammar = { grammarId: "g1", configHash: "h2", cacheable: true };
+    expect(e.peek("a")).toBeUndefined();
+  });
+});
+
+describe("CachingEngine and new Added stems (#710)", () => {
+  const stems = { a: [] };
+
+  test("says so once PanGloss took them, to whoever asked to hear", async () => {
+    const inner = new Counting({ analyses: {}, known: [], stems });
+    await inner.loadProject("/p");
+    const e = new CachingEngine(inner);
+    let heard = 0;
+    const stop = e.onLexicon(() => void heard++);
+    await e.lexicon(emptyDocument("g", "", null));
+    expect(heard).toBe(1);
+    stop();
+    await e.lexicon(emptyDocument("g", "", null));
+    expect(heard).toBe(1);
+  });
+
+  test("says nothing when PanGloss refused them", async () => {
+    const { e } = await setup();
+    let heard = 0;
+    e.onLexicon(() => void heard++);
+    await e.lexicon(emptyDocument("g", "", null));
+    expect(heard).toBe(0);
+  });
+
+  test("does not remember an answer asked for before them and given after", async () => {
+    let release = () => {};
+    const gate = new Promise<void>((r) => (release = r));
+    class Slow extends Counting {
+      override async analyze(w: string, o?: Parameters<FakeEngine["analyze"]>[1]) {
+        const r = await super.analyze(w, o);
+        await gate;
+        return r;
+      }
+    }
+    const inner = new Slow({ analyses: { a: word("a") }, known: [], stems });
+    await inner.loadProject("/p");
+    const e = new CachingEngine(inner);
+    const early = e.analyze("a");
+    await e.lexicon(emptyDocument("g", "", null));
+    release();
+    await early;
     expect(e.peek("a")).toBeUndefined();
   });
 });
