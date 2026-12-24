@@ -1,35 +1,20 @@
-import { fwmdFrontMatter, isFwmdFile } from "@vern/extract";
+import { fwmdFrontMatter, isFwmdFile, parseFrontMatter } from "@vern/extract";
 
-const FRONT_MATTER = /^---[ \t]*\r?\n([\s\S]*?)\r?\n(?:---|\.\.\.)[ \t]*(?:\r?\n|$)/;
-
-const unquote = (t: string): string => t.trim().replace(/^(["'])(.*)\1$/, "$2");
-
-/** `[a, b]`, `a, b` or `a`, with optional quotes; empty items dropped. */
-function inlineTags(value: string): string[] {
-  return value
-    .trim()
-    .replace(/^\[/, "")
-    .replace(/\]$/, "")
-    .split(",")
-    .map(unquote)
-    .filter((t) => t !== "");
-}
-
-/** The value of a top-level key: its inline text, else the `- item` lines under it (block list). */
-function keyTags(block: string, key: string): string[] {
-  const lines = block.split(/\r?\n/);
-  const at = lines.findIndex((l) => l.startsWith(`${key}:`));
-  if (at < 0) return [];
-  const inline = inlineTags(lines[at]?.slice(key.length + 1) ?? "");
-  if (inline.length > 0) return inline;
-  const out: string[] = [];
-  for (const l of lines.slice(at + 1)) {
-    const item = /^[ \t]*-[ \t]+(.*)$/.exec(l);
-    if (!item) break;
-    const t = unquote(item[1] ?? "");
-    if (t !== "") out.push(t);
+/** Normalizes a YAML front-matter `languages`/`lang` value (array, scalar, or comma-separated scalar). */
+function readTags(value: unknown): string[] {
+  if (Array.isArray(value)) {
+    return value
+      .filter((v): v is string => typeof v === "string")
+      .map((v) => v.trim())
+      .filter((v) => v !== "");
   }
-  return out;
+  if (typeof value === "string") {
+    return value
+      .split(",")
+      .map((v) => v.trim())
+      .filter((v) => v !== "");
+  }
+  return [];
 }
 
 /**
@@ -43,10 +28,10 @@ export function fileLanguages(path: string, text: string): readonly string[] | u
   const lower = path.toLowerCase();
   if (isFwmdFile(path, text)) return undefined;
   if (!lower.endsWith(".md") && !lower.endsWith(".markdown")) return undefined;
-  const block = FRONT_MATTER.exec(text)?.[1];
-  if (block === undefined) return undefined;
+  const fm = parseFrontMatter(text);
+  if (!fm) return undefined;
   for (const key of ["languages", "lang"]) {
-    const found = keyTags(block, key);
+    const found = readTags(fm[key]);
     if (found.length > 0) return found;
   }
   return undefined;
@@ -59,5 +44,5 @@ export function fileLanguages(path: string, text: string): readonly string[] | u
 export function frontMatterFonts(path: string, text: string): Record<string, string> {
   const out: Record<string, string> = Object.create(null);
   if (!isFwmdFile(path, text)) return out;
-  return fwmdFrontMatter(text.replace(/\r\n/g, "\n"))?.fonts ?? out;
+  return fwmdFrontMatter(text)?.fonts ?? out;
 }

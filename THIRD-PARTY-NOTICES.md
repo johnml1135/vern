@@ -1,6 +1,6 @@
 # Third-party notices
 
-The vern extension bundles or ships the components below. Each is MIT-licensed except saxes (ISC), entities (BSD-2-Clause), smol-toml (BSD-3-Clause) and Unicode CLDR (Unicode License v3). The licence texts follow the list. The WASM grammars are shipped as files in `dist/grammars/`; the JavaScript libraries are bundled into `dist/extension.cjs` when the extension imports `@vern/extract`.
+The vern extension bundles or ships the components below. Each is MIT-licensed except saxes (ISC), yaml (ISC), entities (BSD-2-Clause), smol-toml (BSD-3-Clause) and Unicode CLDR (Unicode License v3). The licence texts follow the list. The WASM grammars are shipped as files in `dist/grammars/`; the JavaScript libraries are bundled into `dist/extension.cjs` when the extension imports `@vern/extract` and `@vern/engine`.
 
 - web-tree-sitter 0.27.2 (the tree-sitter runtime, web-tree-sitter.wasm)
   Source: https://github.com/tree-sitter/tree-sitter
@@ -38,12 +38,15 @@ The vern extension bundles or ships the components below. Each is MIT-licensed e
 - Unicode CLDR 48.0 (the language-region entries of the same table; Unicode License v3, text below)
   Source: https://cldr.unicode.org
   Copyright © 1991-2026 Unicode, Inc.
-- USFM marker definitions: `markers-3.1.json` from paranext/usfm-tools, vendored in `packages/extract/vendor/usfm-tools/` (commit e33ce54d1d66564898369c0a250108894bcf060f); `usfm-markers.generated.ts` is generated from it
-  Source: https://github.com/paranext/usfm-tools
-  Copyright (c) 2025 SIL Global and United Bible Societies.
-- yauzl 3.4.0 (reads a FieldWorks backup, a zip, entry by entry), with pend 1.2.0 and buffer-crc32 0.2.13
-  Source: https://github.com/thejoshwolfe/yauzl, https://github.com/andrewrk/node-pend, https://github.com/brianloveswords/buffer-crc32
-  Copyright (c) 2014 Josh Wolfe; Copyright (c) 2014 Andrew Kelley; Copyright (c) 2013 Brian J. Brennan
+- @sillsdev/machine 3.0.3 (USFM tokenizer and stylesheet `usfm.sty` / `usfm_sb.sty` for block cutting and extraction in `packages/extract/src/usfm.ts` and `packages/extract/src/usfm-markers.ts`), with @sillsdev/scripture 2.1.0, fast-xml-parser 4.5.7 and mnemonist 0.39.8
+  Source: https://github.com/sillsdev/machine.js, https://github.com/sillsdev/scripture, https://github.com/NaturalIntelligence/fast-xml-parser, https://github.com/Yomguithereal/mnemonist
+  Copyright (c) 2019 SIL International (@sillsdev/machine); Copyright (c) SIL International (@sillsdev/scripture); Copyright (c) 2017 Amit Kumar Gupta (fast-xml-parser); Copyright (c) 2016 Guillaume Plique (mnemonist)
+- fflate 0.8.4 (streaming and in-memory DEFLATE decompression for ZIP archives in `packages/engine/src/zip.ts` and `packages/vscode/src/backup.ts`)
+  Source: https://github.com/101arrowz/fflate
+  Copyright (c) 2026 Arjun Barrett
+- yaml 2.9.1 (YAML front-matter parsing in `packages/extract/src/fwmd-file.ts` and `packages/engine/src/language/file.ts`; ISC, text below)
+  Source: https://github.com/eemeli/yaml
+  Copyright Eemeli Aro <eemeli@gmail.com>
 - saxes 6.0.0
   Source: https://github.com/lddubeau/saxes
   Copyright (c) Louis-Dominique Dubeau (ISC)
@@ -62,7 +65,7 @@ Two points it records matter for redistribution:
 
 ## MIT License
 
-Applies to every component above except saxes, entities, smol-toml and Unicode CLDR, each with its own copyright line listed above.
+Applies to every component above except saxes, yaml, entities, smol-toml and Unicode CLDR, each with its own copyright line listed above.
 
 Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:
 
@@ -70,7 +73,7 @@ The above copyright notice and this permission notice shall be included in all c
 
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
-## ISC License (saxes)
+## ISC License (saxes, yaml)
 
 Permission to use, copy, modify, and/or distribute this software for any purpose with or without fee is hereby granted, provided that the above copyright notice and this permission notice appear in all copies.
 

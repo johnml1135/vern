@@ -21,15 +21,28 @@ export function copyGrammars(dist) {
   return out;
 }
 
+const machineCorporaCjs = require.resolve("@sillsdev/machine/corpora");
+
+/** Copies `@sillsdev/machine`'s USFM stylesheets next to a CJS bundle (`usfm-stylesheet.cjs` resolves via `__filename`). */
+export function copyUsfmStylesheets(dir) {
+  mkdirSync(dir, { recursive: true });
+  const src = dirname(machineCorporaCjs);
+  for (const name of ["usfm.sty", "usfm_sb.sty"]) {
+    copyFileSync(join(src, name), join(dir, name));
+  }
+}
+
 /**
- * esbuild options that make @vern/extract bundle into the CJS extension. Two aliases, nothing
+ * esbuild options that make @vern/extract bundle into the CJS extension. Three aliases, nothing
  * bundle-wide: jsonc-parser's UMD "main" has dynamic requires, so point it at its ESM build;
  * web-tree-sitter's ESM entry uses import.meta.url, which is empty in CJS, so point it at its
- * CommonJS entry.
+ * CommonJS entry; @sillsdev/machine/corpora's ESM entry uses import.meta.url to locate usfm.sty,
+ * so point it at its CommonJS entry.
  */
 export const extractBundleOptions = {
   alias: {
     "jsonc-parser": require.resolve("jsonc-parser/lib/esm/main.js"),
     "web-tree-sitter": require.resolve("web-tree-sitter"),
+    "@sillsdev/machine/corpora": machineCorporaCjs,
   },
 };

@@ -30,6 +30,7 @@ export {
   scanBlocks,
   stringSource,
   type TextSource,
+  type UsfmBlockContext,
 } from "./blocks/index.ts";
 export {
   CODE_LANGUAGES,
@@ -57,7 +58,7 @@ export {
   type Reader,
   SEARCHABLE_EXTENSIONS,
 } from "./formats.ts";
-export { FWMD_EXTENSIONS, fwmdFrontMatter, isFwmdFile } from "./fwmd-file.ts";
+export { FWMD_EXTENSIONS, fwmdFrontMatter, isFwmdFile, parseFrontMatter } from "./fwmd-file.ts";
 export { jsonExtractor } from "./json.ts";
 export { fwmdExtractor, markdownExtractor } from "./markdown-extractors.ts";
 export {
@@ -77,7 +78,7 @@ export type {
   Span,
   SpanRole,
 } from "./types.ts";
-export { usfmExtractor } from "./usfm.ts";
+export { extractUsfmBlock, usfmExtractor } from "./usfm.ts";
 export {
   androidStringsExtractor,
   createXmlExtractor,

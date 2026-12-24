@@ -2,6 +2,7 @@ import { isGlossFenceLine } from "../../vendor/markdown-it-fwmd/runs.js";
 import { readPieceSteps } from "../markdown.ts";
 import { plainSpans } from "../plain.ts";
 import type { Diagnostic, Extraction } from "../types.ts";
+import { extractUsfmBlock } from "../usfm.ts";
 import { blockPieces, type TextSource } from "./source.ts";
 import type { Block, BlockOutline, Oversize } from "./types.ts";
 
@@ -88,6 +89,12 @@ export function* blockSteps(
       const text = joined(source, block.start, block.end, signal);
       result =
         text === undefined ? undefined : { spans: plainSpans(text, block.start), diagnostics: [] };
+      break;
+    }
+    case "usfm": {
+      const text = joined(source, block.start, block.end, signal);
+      result =
+        text === undefined ? undefined : extractUsfmBlock(text, block.start, block.usfmContext);
       break;
     }
     case "whole": {

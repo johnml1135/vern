@@ -152,10 +152,33 @@ describe("reading by blocks equals reading the whole file", () => {
     expectSame(text, markdownExtractor, "definition");
   });
 
-  it("USFM and other whole-file formats are one block that reads as it always did", () => {
-    const text = "\\id GEN\n\\c 1\n\\p\n\\v 1 Zorp blento quix.\n";
+  it("USFM is cut at paragraph, chapter, and book markers (never \\tr or \\v) with book/chapter/verse context", () => {
+    const text =
+      "\\id GEN\n\\c 1\n\\p\n\\v 1 Zorp blento.\n\\v 2 Quix glarn.\n\\tr \\th1 Head \\tc1 Cell\n\\q1 Poem line\\f + \\ft note\\f*\n\\c 2\n\\p\n\\v 1 Next chapter.\n";
     const { outline } = scanString(text, blockFormatOf(usfmExtractor));
-    expect(outline.blocks).toHaveLength(1);
+    // Cuts: \id GEN | \c 1 | \p (\v 1, \v 2, \tr stay in this block!) | \q1 | \c 2 | \p
+    expect(outline.blocks.length).toBeGreaterThanOrEqual(6);
+    expect(outline.blocks.map((b) => text.slice(b.start, b.start + 3))).toEqual([
+      "\\id",
+      "\\c ",
+      "\\p\n",
+      "\\q1",
+      "\\c ",
+      "\\p\n",
+    ]);
+    // Never cuts at \v or \tr:
+    for (const b of outline.blocks) {
+      expect(text.slice(b.start, b.start + 2)).not.toBe("\\v");
+      expect(text.slice(b.start, b.start + 3)).not.toBe("\\tr");
+    }
+    // Book, chapter, and verse context flow forward:
+    expect(outline.blocks[0]?.usfmContext).toEqual({ book: "GEN" });
+    expect(outline.blocks[1]?.usfmContext).toEqual({ book: "GEN", chapter: "1" });
+    expect(outline.blocks[2]?.usfmContext).toEqual({ book: "GEN", chapter: "1" });
+    expect(outline.blocks[3]?.usfmContext).toEqual({ book: "GEN", chapter: "1", verse: "2" });
+    expect(outline.blocks[4]?.usfmContext).toEqual({ book: "GEN", chapter: "2" });
+    expect(outline.blocks[5]?.usfmContext).toEqual({ book: "GEN", chapter: "2" });
+    // Block-by-block reading equals whole-file extraction:
     expect(exact(readByBlocks(text, blockFormatOf(usfmExtractor)))).toEqual(
       exact(usfmExtractor.extract(text)),
     );

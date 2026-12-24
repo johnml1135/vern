@@ -183,7 +183,6 @@ export function plan(git, exists, list) {
         ];
     const exclude = [...readers, ...(heavy ? [] : HEAVY_TESTS)];
     const commands = [
-      ["node", "scripts/gen-usfm-markers.mjs", "--check"],
       ["node", "scripts/gen-spell-dictionaries.mjs", "--check"],
       ...(lint.length ? [["npx", "biome", "ci", "--no-errors-on-unmatched", ...lint]] : []),
       ["npx", "tsc", "-b"],

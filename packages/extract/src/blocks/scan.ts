@@ -8,6 +8,7 @@ import {
   normalizeLabel,
   readDefinitions,
 } from "../../vendor/markdown-it-fwmd/runs.js";
+import { isBlockCutMarker, SKIP_LINE } from "../usfm-markers.ts";
 import { blockCuts, type CutRun, runCuts } from "./cut-run.ts";
 import { Hasher } from "./hash.ts";
 import { holdsGloss } from "./read.ts";
@@ -21,6 +22,7 @@ import {
   type BlockShape,
   LIMITS,
   type Oversize,
+  type UsfmBlockContext,
 } from "./types.ts";
 
 export interface ScanOptions {
@@ -39,9 +41,117 @@ export interface ScanOptions {
 }
 
 /** What the first pass leaves for the second, which names the blocks. */
-type Cuts = Omit<MarkdownCuts, "context"> & { readonly context?: DocContext | undefined };
+type Cuts = Omit<MarkdownCuts, "context"> & {
+  readonly context?: DocContext | undefined;
+  readonly usfmContexts?: ReadonlyMap<number, UsfmBlockContext>;
+};
 
 const NO_MAP: ReadonlyMap<number, never> = new Map<number, never>();
+
+const USFM_MARKER_AT = /^\\(\+?)([A-Za-z][A-Za-z0-9]*)(-[se])?(\*?)/;
+const USFM_ARG_AT = /^[ \t]+([^\s\\]+)/;
+
+/**
+ * USFM: cuts at markers SIL Machine's stylesheet classifies as paragraph, chapter (`\c`), or book
+ * (`\id`) markers — never `\tr` or `\v` (ADR 0005 §2). Reads line ranges without joining the file
+ * and records the active `{ book, chapter, verse }` context at every block start.
+ */
+function* usfmCuts(
+  source: TextSource,
+  signal: AbortSignal | undefined,
+): Generator<void, Cuts | undefined> {
+  const starts: number[] = [0];
+  const oversize = new Map<number, Oversize>();
+  const usfmContexts = new Map<number, UsfmBlockContext>();
+  let book: string | undefined;
+  let chapter: string | undefined;
+  let verse: string | undefined;
+  const snap = (): UsfmBlockContext => ({
+    ...(book !== undefined ? { book } : {}),
+    ...(chapter !== undefined ? { chapter } : {}),
+    ...(verse !== undefined ? { verse } : {}),
+  });
+  usfmContexts.set(0, snap());
+
+  const addCut = (offset: number): void => {
+    if (offset > (starts[starts.length - 1] as number) && offset < source.length) {
+      starts.push(offset);
+      usfmContexts.set(offset, snap());
+    }
+  };
+
+  for (const [a, b] of lineRanges(source, 0, source.lineCount)) {
+    if (signal?.aborted) return undefined;
+    const base = source.offsetAt(a);
+    if (b === a + 1 && source.offsetAt(b) - base > LIMITS.longLineChars) {
+      addCut(base);
+      oversize.set(base, "line");
+      addCut(source.offsetAt(b));
+      continue;
+    }
+    const chunk = source.text(a, b);
+    let skipToEol = false;
+    let pos = 0;
+    while (pos < chunk.length) {
+      const bs = chunk.indexOf("\\", pos);
+      if (bs < 0) break;
+      if (skipToEol) {
+        const nl = chunk.indexOf("\n", pos);
+        if (nl < 0 || nl > bs) {
+          if (nl < 0) break;
+          pos = nl + 1;
+          skipToEol = false;
+          continue;
+        }
+        skipToEol = false;
+        pos = nl + 1;
+        continue;
+      }
+      const m = USFM_MARKER_AT.exec(chunk.slice(bs, bs + 40));
+      if (!m) {
+        pos = bs + 1;
+        continue;
+      }
+      const nested = m[1] as string;
+      const name = m[2] as string;
+      const milestone = m[3] as string | undefined;
+      const closing = m[4] as string;
+      const afterMarker = bs + m[0].length;
+      if (closing === "*" || milestone !== undefined || nested !== "") {
+        pos = afterMarker;
+        continue;
+      }
+      if (isBlockCutMarker(name)) {
+        if (name === "id") {
+          const arg = USFM_ARG_AT.exec(chunk.slice(afterMarker, afterMarker + 32));
+          book = arg ? arg[1] : undefined;
+          chapter = undefined;
+          verse = undefined;
+        } else if (name === "c") {
+          const arg = USFM_ARG_AT.exec(chunk.slice(afterMarker, afterMarker + 32));
+          chapter = arg ? arg[1] : undefined;
+          verse = undefined;
+        }
+        const at = base + bs;
+        // Skip only an opening BOM before the very first marker so block 0 stays at offset 0.
+        if (at === 0 || (at === 1 && chunk.charCodeAt(0) === 0xfeff && base === 0)) {
+          usfmContexts.set(0, snap());
+        } else {
+          addCut(at);
+        }
+      } else if (name === "v") {
+        const arg = USFM_ARG_AT.exec(chunk.slice(afterMarker, afterMarker + 32));
+        if (arg) verse = arg[1];
+      }
+      if (SKIP_LINE.has(name)) {
+        skipToEol = true;
+      }
+      pos = afterMarker;
+    }
+    yield;
+  }
+  return { starts, oversize, shapes: NO_MAP, frontMatterEnd: 0, usfmContexts };
+}
 
 /**
  * Plain text: a block is a paragraph, the lines up to a blank line. One over `chunkChars` is cut again at lines and
@@ -374,9 +484,13 @@ function* identify(
     // front matter, the open divs, the definitions the block uses, and the caller's own context.
     const formatId =
       format.kind === "whole" ? `whole:${format.extractor.id}:${format.limit}` : format.kind;
+    const usfmContext = cuts.usfmContexts?.get(start);
+    const usfmMeta = usfmContext
+      ? `${usfmContext.book ?? ""}\u0001${usfmContext.chapter ?? ""}\u0001${usfmContext.verse ?? ""}`
+      : "";
     const key = new Hasher()
       .update(
-        `${formatId}\u0000${shape ?? ""}\u0000${context}\u0000${meta}\u0000${used.join("\u0001")}\u0000`,
+        `${formatId}\u0000${shape ?? ""}\u0000${context}\u0000${meta}\u0000${usfmMeta}\u0000${used.join("\u0001")}\u0000`,
       )
       .update(`${openDivs.map((d) => `${d.fence}:${d.lang ?? ""}`).join("\u0001")}\u0000`)
       .update(`${inside ? JSON.stringify(inside) : ""}\u0000${digest}`)
@@ -401,6 +515,7 @@ function* identify(
       definitions: used,
       openDivs,
       ...(inside ? { inside } : {}),
+      ...(usfmContext ? { usfmContext } : {}),
     });
     yield;
   }
@@ -426,6 +541,9 @@ export function* scanBlocks(
     case "markdown":
     case "fwmd":
       cuts = yield* markdownCuts(source, format.kind === "fwmd", signal);
+      break;
+    case "usfm":
+      cuts = yield* usfmCuts(source, signal);
       break;
     case "whole":
       cuts = {

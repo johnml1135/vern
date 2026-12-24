@@ -9,6 +9,8 @@
 !dist/webview/**
 !dist/bin/**
 !dist/grammars/*.wasm
+!dist/usfm.sty
+!dist/usfm_sb.sty
 !dist/THIRD-PARTY-NOTICES.md
 !dist/search/**
 !dist/roots/**

@@ -55,6 +55,9 @@ export {
   KEYBOARD_ZIP_LIMITS,
   KeyboardImportError,
   openZip,
+  openZipFile,
+  type StreamingZip,
+  type StreamingZipEntry,
   type ZipEntry,
   type ZipLimits,
 } from "./zip.ts";

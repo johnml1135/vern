@@ -8,7 +8,6 @@
       "!**/node_modules",
       "!packages/extract/vendor",
       "!packages/engine/vendor",
-      "!packages/extract/src/usfm-markers.generated.ts",
       "!**/.vscode-test",
       "!**/test-results",
       "!package-lock.json",

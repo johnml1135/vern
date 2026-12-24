@@ -2,11 +2,19 @@ import type { DivStack, DocContext, Inside } from "../../vendor/markdown-it-fwmd
 import type { Extractor } from "../types.ts";
 import type { CutRun } from "./cut-run.ts";
 
-/** How a text is cut into blocks and read. `whole` formats (XML, JSON, code, USFM) are one block. */
+/** Book, chapter, and verse active where a USFM block begins (ADR 0005 §2). */
+export interface UsfmBlockContext {
+  readonly book?: string | undefined;
+  readonly chapter?: string | undefined;
+  readonly verse?: string | undefined;
+}
+
+/** How a text is cut into blocks and read. `whole` formats (XML, JSON, code) are one block. */
 export type BlockFormat =
   | { readonly kind: "plain" }
   | { readonly kind: "markdown" }
   | { readonly kind: "fwmd" }
+  | { readonly kind: "usfm" }
   | {
       readonly kind: "whole";
       readonly extractor: Extractor;
@@ -43,6 +51,8 @@ export interface Block {
   readonly openDivs: DivStack;
   /** The list or table the block starts inside of (Markdown, fwmd): `inside` of a `findCuts` cut. */
   readonly inside?: Inside;
+  /** The active book, chapter, and verse where a USFM block starts (ADR 0005 §2). */
+  readonly usfmContext?: UsfmBlockContext;
 }
 
 /** What one scan of a text found. Immutable; a new scan makes a new one. */

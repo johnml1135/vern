@@ -16,14 +16,14 @@ import {
 import { basename, dirname, join, posix, resolve, sep, win32 } from "node:path";
 import { Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
-import yauzl from "yauzl";
+import { openZipFile, type StreamingZip, type StreamingZipEntry } from "@vern/engine";
 import type { ProjectEntry } from "./projects.ts";
 
 // "Vern: Pick FieldWorks Project" > "Open a FieldWorks backup..." (#307). A `.fwbackup` is a zip holding
 // `<name>.fwdata` and the project's other folders. Vern unpacks a COPY into its own storage, one folder per backup
 // named by its file name and a hash of its content, so the same backup opened again is reused. The backup itself
-// is only read: nothing is written next to it. The zip is streamed entry by entry (yauzl), never held in memory.
-// Pure of `vscode`: the host passes the progress and cancel seams.
+// is only read: nothing is written next to it. The zip is streamed entry by entry via `@vern/engine`'s fflate-backed
+// `openZipFile`, never held in memory. Pure of `vscode`: the host passes the progress and cancel seams.
 
 /** Names the manifest a finished unpack carries; a folder without it is a half-unpacked one and is ignored. */
 const MANIFEST = ".vern-backup.json";
@@ -118,33 +118,6 @@ async function sha256Of(file: string, signal?: AbortSignal): Promise<string> {
 
 const safeName = (s: string) => s.replace(/[^\p{L}\p{N}._ -]+/gu, "_").trim() || "backup";
 
-/** Opens the zip's directory (all entries, nothing read yet). Rejects with yauzl's message. */
-function openZip(
-  file: string,
-  maxEntries: number,
-): Promise<{ zip: yauzl.ZipFile; entries: yauzl.Entry[] }> {
-  return new Promise((ok, fail) => {
-    yauzl.open(file, { lazyEntries: true, autoClose: false }, (err, zip) => {
-      if (err || !zip) return fail(err ?? new Error("cannot open"));
-      if (zip.entryCount > maxEntries) {
-        zip.close();
-        return fail(new TooBig(`has ${zip.entryCount} entries, over the limit of ${maxEntries}`));
-      }
-      const entries: yauzl.Entry[] = [];
-      zip.on("error", (e) => {
-        zip.close();
-        fail(e);
-      });
-      zip.on("entry", (e: yauzl.Entry) => {
-        entries.push(e);
-        zip.readEntry();
-      });
-      zip.on("end", () => ok({ zip, entries }));
-      zip.readEntry();
-    });
-  });
-}
-
 /** A cap was passed: the reason is plain words, shown after the file name. */
 class TooBig extends Error {}
 
@@ -162,11 +135,7 @@ async function defaultFreeBytes(dir: string): Promise<number> {
   }
 }
 
-const UNSAFE = /invalid relative path|absolute path|invalid characters in fileName/;
-
-const isFolder = (e: yauzl.Entry) => e.fileName.endsWith("/");
-/** Unix mode of a link: the high half of the external attributes when the zip was made on Unix. */
-const isSymlink = (e: yauzl.Entry) => ((e.externalFileAttributes >>> 16) & 0o170000) === 0o120000;
+const UNSAFE = /unsafe entry name|duplicate entry|differ only in case/;
 
 export async function openBackup(input: OpenBackupInput): Promise<BackupResult> {
   const name = basename(input.file);
@@ -192,29 +161,37 @@ export async function openBackup(input: OpenBackupInput): Promise<BackupResult> 
     };
   }
 
-  let opened: Awaited<ReturnType<typeof openZip>>;
+  let zip: StreamingZip;
   try {
-    opened = await openZip(input.file, input.maxEntries ?? DEFAULT_MAX_ENTRIES);
+    zip = await openZipFile(input.file, {
+      maxEntries: input.maxEntries ?? DEFAULT_MAX_ENTRIES,
+      maxEntryBytes: Number.MAX_SAFE_INTEGER,
+      maxTotalBytes: Number.MAX_SAFE_INTEGER,
+      maxArchiveBytes: Number.MAX_SAFE_INTEGER,
+    });
   } catch (e) {
     const msg = (e as Error).message;
     if (UNSAFE.test(msg)) return refuse(unsafeMessage(name, msg));
+    const tooMany = /has (\d+ entries) \(limit (\d+)\)/.exec(msg);
+    if (tooMany) {
+      return refuse(
+        `Vern: "${name}" has ${tooMany[1]}, over the limit of ${tooMany[2]}; nothing was kept.`,
+      );
+    }
     return refuse(
       `Vern: "${name}" is not a FieldWorks backup (it is not a readable zip file: ${msg}).`,
     );
   }
-  const { zip, entries } = opened;
+  const { entries } = zip;
   const partial = join(input.root, `${folder}.partial-${randomBytes(4).toString("hex")}`);
   try {
-    const seen = new Set<string>();
     for (const e of entries) {
-      const key = e.fileName.toLowerCase();
-      if (isSymlink(e) || seen.has(key)) return refuse(unsafeMessage(name, e.fileName));
-      seen.add(key);
+      if (e.symlink) return refuse(unsafeMessage(name, e.name));
     }
-    const files = entries.filter((e) => !isFolder(e));
+    const files = entries.filter((e) => !e.isDirectory);
     const project = files
-      .filter((e) => e.fileName.toLowerCase().endsWith(".fwdata"))
-      .sort((a, b) => depth(a) - depth(b) || a.fileName.localeCompare(b.fileName))[0];
+      .filter((e) => e.name.toLowerCase().endsWith(".fwdata"))
+      .sort((a, b) => depth(a) - depth(b) || a.name.localeCompare(b.name))[0];
     if (!project) {
       return refuse(
         `Vern: "${name}" holds no .fwdata project file, so it is not a FieldWorks backup.`,
@@ -238,25 +215,21 @@ export async function openBackup(input: OpenBackupInput): Promise<BackupResult> 
     await mkdir(partial, { recursive: true });
     const base = resolve(partial) + sep;
     for (const e of entries) {
-      const target = resolve(partial, e.fileName);
-      // yauzl already refused `..` and absolute names; this is the check that nothing leaves the folder.
-      if (!target.startsWith(base)) return refuse(unsafeMessage(name, e.fileName));
-      if (isFolder(e)) {
+      const target = resolve(partial, e.name);
+      // openZipFile already refused `..`, backslash, drive, NUL, and absolute names; this is the last check.
+      if (!target.startsWith(base)) return refuse(unsafeMessage(name, e.name));
+      if (e.isDirectory) {
         await mkdir(target, { recursive: true });
         continue;
       }
       await mkdir(dirname(target), { recursive: true });
-      const stream = await new Promise<NodeJS.ReadableStream>((ok, fail) =>
-        zip.openReadStream(e, (err, s) =>
-          err || !s ? fail(err ?? new Error("cannot read")) : ok(s),
-        ),
-      );
+      const stream = await zip.openReadStream(e);
       await pipeline(
         stream,
         new Transform({
           transform(chunk: Buffer, _enc, cb) {
             done += chunk.length;
-            // Declared sizes are checked above and yauzl checks the real ones; this is the last stop.
+            // Declared sizes are checked above and openZipFile checks real ones; this is the last stop.
             if (done > cap) return cb(new TooBig(`unpacks past the limit of ${mb(cap)} MB`));
             input.onProgress?.(done, total);
             cb(null, chunk);
@@ -266,9 +239,9 @@ export async function openBackup(input: OpenBackupInput): Promise<BackupResult> 
         ...(input.signal ? [{ signal: input.signal }] : []),
       );
     }
-    const manifest: Manifest = { file: name, sha256: hash, fwdata: project.fileName };
+    const manifest: Manifest = { file: name, sha256: hash, fwdata: project.name };
     await writeFile(join(partial, MANIFEST), JSON.stringify(manifest));
-    zip.close();
+    await zip.close();
     try {
       await rename(partial, final);
     } catch (e) {
@@ -278,7 +251,7 @@ export async function openBackup(input: OpenBackupInput): Promise<BackupResult> 
     return {
       kind: "opened",
       dir: final,
-      fwdata: join(final, ...project.fileName.split("/")),
+      fwdata: join(final, ...project.name.split("/")),
       reused: false,
     };
   } catch (e) {
@@ -288,12 +261,12 @@ export async function openBackup(input: OpenBackupInput): Promise<BackupResult> 
     if (UNSAFE.test(msg)) return refuse(unsafeMessage(name, msg));
     return refuse(`Vern: "${name}" could not be unpacked: ${msg}.`);
   } finally {
-    zip.close();
+    await zip.close();
     await rm(partial, { recursive: true, force: true });
   }
 }
 
-const depth = (e: yauzl.Entry) => e.fileName.split("/").length;
+const depth = (e: StreamingZipEntry) => e.name.split("/").length;
 
 const unsafeMessage = (name: string, entry: string) =>
   `Vern: "${name}" holds an unsafe entry (${JSON.stringify(entry)}), so nothing was unpacked.`;

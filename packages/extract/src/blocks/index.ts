@@ -27,4 +27,5 @@ export {
   type BlockShape,
   LIMITS,
   type Oversize,
+  type UsfmBlockContext,
 } from "./types.ts";

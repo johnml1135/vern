@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { fwmdFrontMatter, hasFwmdExtension, isFwmdFile } from "./fwmd-file.ts";
+import { fwmdFrontMatter, hasFwmdExtension, isFwmdFile, parseFrontMatter } from "./fwmd-file.ts";
 
 describe("isFwmdFile", () => {
   it("knows a .fw.md file by its extension, in any case and with either separator", () => {
@@ -62,9 +62,19 @@ describe("fwmdFrontMatter", () => {
     expect(fm).toEqual({ fonts: {} });
   });
 
-  it("expects LF line ends: the caller normalises CRLF first", () => {
-    const text = "---\r\nfwmd: 1\r\nvernacular: ta\r\n---\r\n";
-    expect(fwmdFrontMatter(text)).toBeNull();
-    expect(fwmdFrontMatter(text.replace(/\r\n/g, "\n"))?.vernacular).toBe("ta");
+  it("handles CRLF line ends, BOM, and inline comments identically to LF", () => {
+    const text = "\uFEFF---\r\nfwmd: 1 # version\r\nvernacular: 'ta' # tamil\r\n---\r\n";
+    expect(fwmdFrontMatter(text)).toEqual({ vernacular: "ta", fonts: {} });
+    expect(
+      parseFrontMatter('---\r\nlanguages:\r\n  - "swh" # primary\r\n  - en\r\n---\r\n'),
+    ).toEqual({
+      languages: ["swh", "en"],
+    });
+  });
+
+  it("returns null for non-mapping or malformed YAML front matter", () => {
+    expect(parseFrontMatter("---\n- a\n- b\n---\n")).toBeNull();
+    expect(parseFrontMatter("---\nfoo: [unclosed\n---\n")).toBeNull();
+    expect(parseFrontMatter("---\n---\n")).toEqual({});
   });
 });

@@ -1,320 +1,547 @@
-import { bomLength, spanFromUnits, type Unit } from "./offset-map.ts";
-import type { Diagnostic, Extractor, Span, SpanRole } from "./types.ts";
 import {
+  UsfmPreserveWhitespaceMode,
+  UsfmTokenizer,
+  UsfmTokenType,
+} from "@sillsdev/machine/corpora";
+import type { UsfmBlockContext } from "./blocks/types.ts";
+import { bomLength, spanFromUnits, type Unit } from "./offset-map.ts";
+import type { Diagnostic, Extraction, Extractor, Span, SpanRole } from "./types.ts";
+import {
+  getUsfmStylesheet,
+  isBlockCutMarker,
   isCharacter,
+  isNoteMarker,
+  isSkipSpan,
   LABEL_SPAN,
-  NOTE_MARKERS,
   NOTE_REFERENCE_MARKERS,
   SKIP_LINE,
-  SKIP_SPAN,
 } from "./usfm-markers.ts";
 
 /**
- * USFM extractor: a small custom lexer, no word tokenizing. One span per paragraph-level block
- * (`\p`, `\q1`, `\s1`, `\mt1`, `\c`, ...); inline text, newlines and character markers stay in it.
+ * USFM extractor backed by `@sillsdev/machine/corpora`'s `UsfmTokenizer` and `UsfmStylesheet`.
+ * Produces one span per paragraph-level block (plus `label`, `caption`, and `note` spans in document
+ * order, with notes after the paragraph holding them) and exact UTF-16 offset maps back to raw text.
  *
- * Skipped syntax (never in a span, gaps in the offset map):
- * - every marker itself (`\w`, `\+nd`, `\nd*`, `\v`) and the single whitespace after it;
- * - verse and chapter numbers (`\v 1-2`, `\c 3`); a verse marker between two words leaves one space
- *   (mapped to the marker) so they do not glue;
- * - the optional line break `//`, only when whitespace or an edge touches it (`http://x` is kept);
- * - attribute lists in character markers (`\w word|lemma="x"\w*` keeps `word`);
- * - milestones (`\qt-s |sid="x"\*`, `\ts\*`) and `\zNamespace` markers (their text is kept).
- *
- * Marker categories come from the generated 3.1 table (see usfm-markers.ts).
- * Extracted as their own spans: `\h \toc1 \toc2 \cl` lines (role `label`) and `\fig` captions (role
- * `caption`; USFM 3: the text before the first `|`; legacy `DESC|file|size|loc|copy|CAP|ref`: field 6),
- * per the lead's decision on #24. Footnote and cross-reference bodies (`\f \fe \ef \efe \x \ex`) are
- * one span each with role `note`: the text without the caller and without `\fr \fv \fm \xo \xt`
- * style references. Spans come in document order; a note span follows the paragraph that holds it.
- * An unclosed note or figure still yields its span (it ends at the next verse, chapter or paragraph
- * marker) and a warning diagnostic.
- * Non-prose, dropped with their content (see SKIP_LINE and SKIP_SPAN):
- * - line markers to end of line: `\id \ide \usfm \sts \rem \toc3 \ib \r \mr \sr
- *   \periph \esbe \cp \restore \pubinfo \toca1-3 \ie`;
- * - enclosed references, to their closing marker: alternate numbers `\ca \va \vp`, quotation
- *   references `\rq`, `\ior`, and the note category `\cat`.
- *
- * `~` decodes to a no-break space (one unit, raw length 1). A marker not in the tables is a character
- * marker when its `\name*` closer appears before the next paragraph-level marker; otherwise it is a
- * paragraph break and dropped, so its text becomes its own span. `|` starts an attribute list only
- * inside an open character marker.
+ * Works both on a whole file (`usfmExtractor.extract`) and on a single block cut at paragraph, chapter,
+ * or book markers (`extractUsfmBlock(raw, offset, context)`).
  */
 
-const isSpace = (c: string | undefined) => c === " " || c === "\t" || c === "\n" || c === "\r";
-const inline = (name: string) => isCharacter(name) || SKIP_SPAN.has(name);
+const isSpace = (c: string | undefined): boolean =>
+  c === " " || c === "\t" || c === "\n" || c === "\r";
 
-/**
- * `raw.indexOf(needle, from)`, but looks no further than `end` and finds only a match that lies wholly
- * before it, so the cost is the size of the range and not of the rest of the file. `needle` starts with
- * a backslash.
- */
-function indexBefore(raw: string, needle: string, from: number, end: number): number {
-  const last = Math.min(end, raw.length) - needle.length;
-  for (let k = from; k <= last; k++) {
-    if (raw.charCodeAt(k) === 92 && raw.startsWith(needle, k)) return k;
+let cachedTokenizer: UsfmTokenizer | undefined;
+const getTokenizer = (): UsfmTokenizer => {
+  if (!cachedTokenizer) {
+    cachedTokenizer = new UsfmTokenizer(getUsfmStylesheet());
   }
-  return -1;
+  return cachedTokenizer;
+};
+
+/** Builds a 1-based line-number -> 0-based UTF-16 offset table in one O(N) pass. */
+function buildLineStarts(src: string): number[] {
+  const starts = [0];
+  for (let i = 0; i < src.length; i++) {
+    if (src.charCodeAt(i) === 10) starts.push(i + 1);
+  }
+  return starts;
 }
 
-/**
- * Scans forward from `from` for `\name*` (or `\+name*`). Stops without consuming at the next `\v`,
- * `\c` or paragraph-level marker. `end` is after the closer, or where the scan stopped.
- */
-function scan(raw: string, from: number, name: string): { end: number; closed: boolean } {
-  const re = /\\(\+?)([A-Za-z][A-Za-z0-9]*)(-[se])?(\*?)/g;
-  re.lastIndex = from;
-  for (let m = re.exec(raw); m; m = re.exec(raw)) {
-    const mn = m[2] as string;
-    if (m[4] === "*" && mn === name) return { end: m.index + m[0].length, closed: true };
-    if (m[4] === "*" || m[3] || m[1] || inline(mn)) continue;
-    return { end: m.index, closed: false }; // \v, \c or a paragraph-level marker
-  }
-  return { end: raw.length, closed: false };
-}
-
-/**
- * Pushes a `\fig` caption as its own span. `[from, end)` runs from after the marker to after the closer.
- * USFM 3: the text before the first `|`. Legacy `DESC|file|size|loc|copy|CAP|ref` (no `=`): field 6.
- */
-function figCaption(
-  raw: string,
-  from: number,
-  end: number,
-  push: (text: string, at: number) => void,
-  flush: (as?: SpanRole) => void,
-): void {
-  const back = raw.lastIndexOf("\\", end - 1);
-  const closed = back >= from && /^\\\+?fig\*$/.test(raw.slice(back, end));
-  const stop = closed ? back : end;
-  const body = raw.slice(from, stop);
-  const bars: number[] = [];
-  for (let k = body.indexOf("|"); k >= 0; k = body.indexOf("|", k + 1)) bars.push(k);
+const trimUnits = (units: Unit[]): Unit[] => {
   let a = 0;
-  let b = bars[0] ?? body.length;
-  if (!body.includes("=") && bars.length >= 5) {
-    a = (bars[4] as number) + 1;
-    b = bars[5] ?? body.length;
-  }
-  flush();
-  for (let k = a; k < b; k++) push(body[k] as string, from + k);
-  flush("caption");
-}
+  let b = units.length;
+  while (a < b && isSpace((units[a] as Unit).text)) a++;
+  while (b > a && isSpace((units[b - 1] as Unit).text)) b--;
+  return units.slice(a, b);
+};
 
 /**
- * The body of a note, `[from, end)` (after the marker, before the closer): drops the caller token and
- * the text of reference markers, keeps the rest. Returns its units; the caller builds the span.
+ * Finds the exact start of `text` in `src`, preferring the tokenizer's `(lineNumber, columnNumber)`
+ * offset and falling back to a short bounded scan from `cursor` (for `\ts\*` / `\id` where
+ * `UsfmTokenizer` misreports the following newline's column).
  */
-function noteUnits(raw: string, from: number, end: number): Unit[] {
-  const units: Unit[] = [];
-  let i = from;
-  while (i < end && isSpace(raw[i])) i++;
-  if (i < end && raw[i] !== "\\") while (i < end && !isSpace(raw[i])) i++; // the caller: `+`, `-` or a char
-  let skipping: string | undefined; // a reference marker whose text is dropped
-  const open: string[] = []; // character markers with a closer, for `|` attribute lists
-  let attrs = false;
-  let gap = false; // something was dropped since the last kept unit
-  while (i < end) {
-    const c = raw[i] as string;
-    if (c === "\\") {
-      if (raw[i + 1] === "*") {
-        i += 2; // a stray closer
-        continue;
-      }
-      const m = /^\\(\+?)([A-Za-z][A-Za-z0-9]*)(-[se])?(\*?)/.exec(
-        raw.slice(i, Math.min(end, i + 40)),
-      );
-      attrs = false;
-      gap = true;
-      if (!m) {
-        i++;
-        continue;
-      }
-      i += m[0].length;
-      const name = m[2] as string;
-      if (m[3]) {
-        const k = indexBefore(raw, "\\*", i, end);
-        i = k < 0 ? end : k + 2;
-        continue;
-      }
-      if (m[4] === "*") {
-        if (name === skipping) skipping = undefined;
-        const k = open.lastIndexOf(name);
-        if (k >= 0) open.length = k;
-        continue;
-      }
-      if (isSpace(raw[i])) i += raw[i] === "\r" && raw[i + 1] === "\n" ? 2 : 1;
-      skipping = NOTE_REFERENCE_MARKERS.has(name) || SKIP_SPAN.has(name) ? name : undefined;
-      if (indexBefore(raw, `\\${m[1]}${name}*`, i, end) >= 0) open.push(name);
-      continue;
-    }
-    if (c === "|" && open.length > 0) attrs = true;
-    if (skipping || attrs) {
-      gap = true;
-    } else if (
-      c === "/" &&
-      raw[i + 1] === "/" &&
-      (i === from || isSpace(raw[i - 1]) || i + 2 >= end || isSpace(raw[i + 2]))
-    ) {
-      i += 2; // the optional line break
-      gap = true;
-      continue;
-    } else if (!(gap && isSpace(c) && isSpace(units[units.length - 1]?.text))) {
-      units.push({ text: c === "~" ? "\u00A0" : c, raw: i, rawLength: 1 });
-      gap = false;
-    }
-    i++;
+function resolveTextOffset(src: string, text: string, guessed: number, cursor: number): number {
+  if (guessed >= 0 && guessed + text.length <= src.length && src.startsWith(text, guessed)) {
+    return guessed;
   }
-  return units;
+  const bound = Math.min(src.length, cursor + 64);
+  const last = bound - text.length;
+  for (let k = cursor; k <= last; k++) {
+    if (src.startsWith(text, k)) return k;
+  }
+  return guessed >= 0 ? guessed : cursor;
+}
+
+/** Finds the offset of `\marker` (e.g., `\p`, `\w`, `\+nd*`) near `guessed`/`cursor`. */
+function resolveMarkerOffset(
+  src: string,
+  rawMarker: string,
+  guessed: number,
+  cursor: number,
+): number {
+  const needle = `\\${rawMarker}`;
+  if (guessed >= 0 && src.startsWith(needle, guessed)) return guessed;
+  const bound = Math.min(src.length, cursor + 64);
+  for (let k = cursor; k < bound; k++) {
+    if (src.charCodeAt(k) === 92 && src.startsWith(needle, k)) return k;
+  }
+  return Math.max(cursor, guessed);
+}
+
+/** Length of the single separator whitespace immediately after a marker token (CRLF counts as 2). */
+const markerSpaceLen = (text: string): number =>
+  text[0] === "\r" && text[1] === "\n" ? 2 : isSpace(text[0]) ? 1 : 0;
+
+/** Base marker name without leading `+` (nesting prefix) or trailing `*` (closing suffix). */
+const baseName = (marker: string): string => {
+  let s = marker;
+  if (s.startsWith("+")) s = s.slice(1);
+  if (s.endsWith("*")) s = s.slice(0, -1);
+  return s;
+};
+
+/**
+ * Extracts spans and diagnostics from a USFM text chunk (either a full file or one block cut at a
+ * paragraph/chapter/book marker). `offset` shifts all returned `raw`, `map`, and diagnostic offsets
+ * into the containing file's UTF-16 coordinates.
+ */
+export function extractUsfmBlock(raw: string, offset = 0, _context?: UsfmBlockContext): Extraction {
+  const bom = bomLength(raw);
+  const src = bom > 0 ? raw.slice(bom) : raw;
+  const base = offset + bom;
+  if (src.length === 0) return { spans: [], diagnostics: [] };
+
+  const tokens = getTokenizer().tokenize(src, UsfmPreserveWhitespaceMode.All);
+  const lineStarts = buildLineStarts(src);
+  const tokGuess = (line: number, col: number): number =>
+    line >= 1 && line <= lineStarts.length && col >= 1
+      ? (lineStarts[line - 1] as number) + (col - 1)
+      : -1;
+
+  const spans: Span[] = [];
+  const diagnostics: Diagnostic[] = [];
+
+  let role: SpanRole = "prose";
+  let units: Unit[] = [];
+  let boundary: { raw: number; length: number } | undefined;
+
+  // Active note state (`\f`, `\fe`, `\ef`, `\efe`, `\x`, `\ex`).
+  let note:
+    | {
+        name: string;
+        start: number;
+        units: Unit[];
+        skipping: string | undefined;
+        gap: boolean;
+        sawCaller: boolean;
+        expectCaller: boolean;
+      }
+    | undefined;
+
+  // Active `\fig` state (caption extracted as its own span).
+  let fig:
+    | {
+        start: number;
+        parts: { text: string; at: number }[];
+        hasAttrs: boolean;
+      }
+    | undefined;
+
+  // Active non-prose enclosed span (`\ca`, `\va`, `\vp`, `\rq`, `\ior`, `\cat`).
+  let skipSpan: string | undefined;
+  let skipLine = false;
+  let pendingSpace = false;
+  let cursor = 0;
+
+  const pushUnit = (target: Unit[], text: string, at: number, len = 1, isBoundary = false) => {
+    if (isBoundary) {
+      target.push({ text, raw: at, rawLength: len });
+      return;
+    }
+    target.push({ text, raw: at, rawLength: len });
+  };
+
+  const pushProseChar = (c: string, at: number) => {
+    const last = units[units.length - 1];
+    if (boundary && last && !isSpace(last.text) && !isSpace(c)) {
+      pushUnit(units, " ", boundary.raw, boundary.length, true);
+    }
+    boundary = undefined;
+    pushUnit(units, c === "~" ? "\u00A0" : c, at);
+  };
+
+  const flushProse = (as: SpanRole = role) => {
+    const trimmed = trimUnits(units);
+    if (trimmed.length > 0) {
+      const { text, map, raw: r } = spanFromUnits(trimmed);
+      spans.push(as === "prose" ? { text, raw: r, map } : { text, raw: r, map, role: as });
+    }
+    units = [];
+    boundary = undefined;
+  };
+
+  const closeNote = (endOffset: number, closed: boolean) => {
+    if (!note) return;
+    const trimmed = trimUnits(note.units);
+    if (trimmed.length > 0) {
+      const { text, map, raw: r } = spanFromUnits(trimmed);
+      spans.push({ text, raw: r, map, role: "note" });
+    }
+    if (!closed) {
+      diagnostics.push({
+        severity: "warning",
+        code: "usfm.unclosed-note",
+        raw: [base + note.start, base + endOffset],
+        message: `\\${note.name} has no closing \\${note.name}*; it ends at the next verse, chapter or paragraph marker`,
+      });
+    }
+    note = undefined;
+  };
+
+  const closeFig = (endOffset: number, closed: boolean) => {
+    if (!fig) return;
+    if (!closed) {
+      diagnostics.push({
+        severity: "warning",
+        code: "usfm.unclosed-marker",
+        raw: [base + fig.start, base + endOffset],
+        message:
+          "\\fig has no closing \\fig*; it ends at the next verse, chapter or paragraph marker",
+      });
+    }
+    // Reconstruct raw fig body pieces with exact positions.
+    const bodyChars: { c: string; at: number }[] = [];
+    for (const part of fig.parts) {
+      for (let k = 0; k < part.text.length; k++) {
+        bodyChars.push({ c: part.text[k] as string, at: part.at + k });
+      }
+    }
+    const bars: number[] = [];
+    for (let k = 0; k < bodyChars.length; k++) {
+      if (bodyChars[k]?.c === "|") bars.push(k);
+    }
+    let a = 0;
+    let b = bars[0] ?? bodyChars.length;
+    if (!fig.hasAttrs && bars.length >= 5) {
+      const bodyStr = bodyChars.map((x) => x.c).join("");
+      if (!bodyStr.includes("=")) {
+        a = (bars[4] as number) + 1;
+        b = bars[5] ?? bodyChars.length;
+      }
+    }
+    flushProse();
+    const captionUnits: Unit[] = [];
+    for (let k = a; k < b; k++) {
+      const ch = bodyChars[k] as { c: string; at: number };
+      captionUnits.push({ text: ch.c === "~" ? "\u00A0" : ch.c, raw: base + ch.at, rawLength: 1 });
+    }
+    const trimmed = trimUnits(captionUnits);
+    if (trimmed.length > 0) {
+      const { text, map, raw: r } = spanFromUnits(trimmed);
+      spans.push({ text, raw: r, map, role: "caption" });
+    }
+    fig = undefined;
+  };
+
+  /** Consumes text characters, skipping optional line breaks `//` when touching whitespace/edge. */
+  const consumeProseText = (text: string, start: number) => {
+    for (let k = 0; k < text.length; k++) {
+      const c = text[k] as string;
+      const abs = start + k;
+      if (
+        c === "/" &&
+        text[k + 1] === "/" &&
+        (abs === 0 || isSpace(src[abs - 1]) || abs + 2 >= src.length || isSpace(src[abs + 2]))
+      ) {
+        k++;
+        continue;
+      }
+      pushProseChar(c, base + abs);
+    }
+  };
+
+  const consumeNoteText = (text: string, start: number) => {
+    if (!note) return;
+    let k = 0;
+    if (note.expectCaller && !note.sawCaller) {
+      while (k < text.length && isSpace(text[k])) k++;
+      if (k < text.length) {
+        while (k < text.length && !isSpace(text[k])) k++;
+        note.sawCaller = true;
+        note.expectCaller = false;
+      }
+    }
+    if (note.skipping) {
+      note.gap = true;
+      return;
+    }
+    for (; k < text.length; k++) {
+      const c = text[k] as string;
+      const abs = start + k;
+      if (
+        c === "/" &&
+        text[k + 1] === "/" &&
+        (abs === 0 || isSpace(src[abs - 1]) || abs + 2 >= src.length || isSpace(src[abs + 2]))
+      ) {
+        k++;
+        note.gap = true;
+        continue;
+      }
+      const prev = note.units[note.units.length - 1];
+      if (note.gap && isSpace(c) && prev && isSpace(prev.text)) continue;
+      note.units.push({ text: c === "~" ? "\u00A0" : c, raw: base + abs, rawLength: 1 });
+      note.gap = false;
+    }
+  };
+
+  const finishTokenEnd = (endPos: number) => {
+    if (endPos > cursor) cursor = endPos;
+  };
+
+  for (let i = 0; i < tokens.length; i++) {
+    const t = tokens[i] as (typeof tokens)[number];
+    const guess = tokGuess(t.lineNumber, t.columnNumber);
+
+    if (t.type === UsfmTokenType.Text) {
+      const text = t.text ?? "";
+      if (text.length === 0) continue;
+      const start = resolveTextOffset(src, text, guess, cursor);
+      finishTokenEnd(start + text.length);
+
+      let sliceStart = 0;
+      if (pendingSpace) {
+        sliceStart = markerSpaceLen(text);
+        pendingSpace = false;
+      }
+
+      if (skipLine) {
+        const nl = text.indexOf("\n", sliceStart);
+        const cr = text.indexOf("\r", sliceStart);
+        const eol = nl >= 0 && cr >= 0 ? Math.min(nl, cr) : nl >= 0 ? nl : cr >= 0 ? cr : -1;
+        if (eol < 0) continue;
+        skipLine = false;
+        const afterEol = text[eol] === "\r" && text[eol + 1] === "\n" ? eol + 2 : eol + 1;
+        if (afterEol >= text.length) continue;
+        sliceStart = afterEol;
+      }
+
+      const body = sliceStart > 0 ? text.slice(sliceStart) : text;
+      const bodyStart = start + sliceStart;
+      if (body.length === 0) continue;
+
+      if (skipSpan) continue;
+      if (fig) {
+        fig.parts.push({ text: body, at: bodyStart });
+        continue;
+      }
+      if (note) {
+        consumeNoteText(body, bodyStart);
+        continue;
+      }
+      consumeProseText(body, bodyStart);
+      continue;
+    }
+
+    if (t.type === UsfmTokenType.Attribute) {
+      pendingSpace = false;
+      if (fig) fig.hasAttrs = true;
+      continue;
+    }
+
+    const rawMarker = t.marker ?? "";
+    const tokStart = resolveMarkerOffset(src, rawMarker, guess, cursor);
+    const name = baseName(rawMarker);
+
+    if (t.type === UsfmTokenType.Milestone || t.type === UsfmTokenType.MilestoneEnd) {
+      pendingSpace = false;
+      const endStar = src.indexOf("\\*", tokStart);
+      const endPos = endStar >= 0 ? endStar + 2 : tokStart + rawMarker.length + 1;
+      finishTokenEnd(endPos);
+      if (note) note.gap = true;
+      continue;
+    }
+
+    if (t.type === UsfmTokenType.End) {
+      pendingSpace = false;
+      const endPos = tokStart + rawMarker.length + 1;
+      finishTokenEnd(endPos);
+      if (rawMarker === "*") {
+        // Stray `\*` (or `\ts\*` closer).
+        continue;
+      }
+      if (fig && name === "fig") {
+        closeFig(endPos, true);
+        continue;
+      }
+      if (skipSpan === name) {
+        skipSpan = undefined;
+        continue;
+      }
+      if (note) {
+        if (name === note.name) {
+          closeNote(endPos, true);
+        } else if (name === note.skipping) {
+          note.skipping = undefined;
+          note.gap = true;
+        }
+        continue;
+      }
+      continue;
+    }
+
+    // Any opening marker after a SKIP_LINE stays skipped until EOL (Wait: `\id GEN\n` moves skipLine off on `\n`).
+    if (skipLine) {
+      pendingSpace = false;
+      const nl = src.indexOf("\n", tokStart);
+      const cr = src.indexOf("\r", tokStart);
+      const eol = nl >= 0 && cr >= 0 ? Math.min(nl, cr) : nl >= 0 ? nl : cr >= 0 ? cr : src.length;
+      finishTokenEnd(eol);
+      continue;
+    }
+
+    const isVerse = t.type === UsfmTokenType.Verse || name === "v";
+    const isChapter = t.type === UsfmTokenType.Chapter || name === "c";
+    const isBook = t.type === UsfmTokenType.Book || name === "id";
+    const isParagraphBreak = isBlockCutMarker(name) && !rawMarker.startsWith("+");
+
+    // Inside a note or figure, `\v`, `\c`, `\id`, or any paragraph marker closes it as unclosed.
+    if (note && (isVerse || isChapter || isBook || isParagraphBreak)) {
+      closeNote(tokStart, false);
+    }
+    if (fig && (isVerse || isChapter || isBook || isParagraphBreak)) {
+      closeFig(tokStart, false);
+    }
+    if (skipSpan && (isVerse || isChapter || isBook || isParagraphBreak)) {
+      skipSpan = undefined;
+    }
+
+    // `\ts` milestone (not in usfm.sty): acts as a paragraph break.
+    if (name === "ts") {
+      pendingSpace = false;
+      flushProse();
+      role = "prose";
+      finishTokenEnd(tokStart + rawMarker.length + 1);
+      continue;
+    }
+
+    if (isVerse || isChapter) {
+      pendingSpace = true;
+      let endPos = tokStart + rawMarker.length + 1;
+      if (t.data) {
+        // Advance past the verse/chapter number (`\v 1-2` / `\c 3`).
+        const dataAt = src.indexOf(t.data, endPos);
+        if (dataAt >= endPos && dataAt <= endPos + 4) endPos = dataAt + t.data.length;
+      }
+      // Include one trailing space after `\v 1` for verse-boundary mapping (`\v 2 `).
+      const afterSpace = isSpace(src[endPos]) ? 1 : 0;
+      if (isChapter) {
+        flushProse();
+        role = "prose";
+      } else {
+        boundary = { raw: base + tokStart, length: endPos - tokStart + afterSpace };
+      }
+      finishTokenEnd(endPos);
+      continue;
+    }
+
+    if (SKIP_LINE.has(name)) {
+      flushProse();
+      role = "prose";
+      // Consume through end of line immediately (covers `\id GEN` where `data` is already read by tokenizer).
+      const eolN = src.indexOf("\n", tokStart);
+      const eolR = src.indexOf("\r", tokStart);
+      const eol =
+        eolN >= 0 && eolR >= 0 ? Math.min(eolN, eolR) : eolN >= 0 ? eolN : eolR >= 0 ? eolR : -1;
+      if (eol >= 0) {
+        skipLine = true;
+        pendingSpace = false;
+      } else {
+        skipLine = true;
+        pendingSpace = false;
+      }
+      finishTokenEnd(tokStart + rawMarker.length + 1);
+      continue;
+    }
+
+    if (name === "fig") {
+      pendingSpace = true;
+      fig = { start: tokStart, parts: [], hasAttrs: false };
+      finishTokenEnd(tokStart + rawMarker.length + 1);
+      continue;
+    }
+
+    if (isNoteMarker(name)) {
+      pendingSpace = true;
+      const caller = t.data ?? "";
+      note = {
+        name,
+        start: tokStart,
+        units: [],
+        skipping: undefined,
+        gap: false,
+        sawCaller: caller.length > 0,
+        expectCaller: caller.length === 0,
+      };
+      let endPos = tokStart + rawMarker.length + 1;
+      if (caller.length > 0) {
+        const at = src.indexOf(caller, endPos);
+        if (at >= endPos && at <= endPos + 4) endPos = at + caller.length;
+      }
+      finishTokenEnd(endPos);
+      continue;
+    }
+
+    if (note) {
+      pendingSpace = true;
+      note.expectCaller = false;
+      if (NOTE_REFERENCE_MARKERS.has(name) || isSkipSpan(name)) {
+        note.skipping = name;
+      } else {
+        note.skipping = undefined;
+      }
+      note.gap = true;
+      finishTokenEnd(tokStart + rawMarker.length + 1);
+      continue;
+    }
+
+    if (isSkipSpan(name)) {
+      pendingSpace = true;
+      skipSpan = name;
+      finishTokenEnd(tokStart + rawMarker.length + 1);
+      continue;
+    }
+
+    if (isCharacter(name) || rawMarker.startsWith("+")) {
+      pendingSpace = true;
+      finishTokenEnd(tokStart + rawMarker.length + 1);
+      continue;
+    }
+
+    if (t.type === UsfmTokenType.Unknown && !isParagraphBreak) {
+      // Unknown marker (e.g., `\xyz ... \xyz*`): keep its text inline.
+      pendingSpace = true;
+      finishTokenEnd(tokStart + rawMarker.length + 1);
+      continue;
+    }
+
+    // Paragraph-level break marker (`\p`, `\q1`, `\s1`, `\h`, `\toc1`, `\cl`, `\lit`, ...).
+    pendingSpace = true;
+    flushProse();
+    role = LABEL_SPAN.has(name) ? "label" : "prose";
+    finishTokenEnd(tokStart + rawMarker.length + 1);
+  }
+
+  if (note) closeNote(src.length, false);
+  if (fig) closeFig(src.length, false);
+  flushProse();
+
+  spans.sort((x, y) => x.raw[0] - y.raw[0] || y.raw[1] - x.raw[1]);
+  return { spans, diagnostics };
 }
 
 export const usfmExtractor: Extractor = {
   id: "usfm",
   kinds: ["usfm", "sfm"],
   extract(raw) {
-    const spans: Span[] = [];
-    const diagnostics: Diagnostic[] = [];
-    let role: SpanRole = "prose"; // role of the paragraph being read
-    let units: Unit[] = [];
-    let open: string[] = []; // open character markers, for `|` attribute lists
-    let boundary: { raw: number; length: number } | undefined; // a skipped verse number
-    const flush = (as: SpanRole = role) => {
-      let a = 0;
-      let b = units.length;
-      while (a < b && isSpace((units[a] as Unit).text)) a++;
-      while (b > a && isSpace((units[b - 1] as Unit).text)) b--;
-      if (b > a) {
-        const { text, map, raw: r } = spanFromUnits(units.slice(a, b));
-        spans.push(as === "prose" ? { text, raw: r, map } : { text, raw: r, map, role: as });
-      }
-      units = [];
-      open = [];
-      boundary = undefined;
-    };
-    const push = (text: string, at: number) => {
-      const last = units[units.length - 1];
-      if (boundary && last && !isSpace(last.text) && !isSpace(text)) {
-        units.push({ text: " ", raw: boundary.raw, rawLength: boundary.length });
-      }
-      boundary = undefined;
-      units.push({ text, raw: at, rawLength: 1 });
-    };
-    const note = (name: string, start: number, from: number): number => {
-      const { end, closed } = scan(raw, from, name);
-      const stop = closed ? raw.lastIndexOf("\\", end - 1) : end;
-      const u = noteUnits(raw, from, stop);
-      let a = 0;
-      let b = u.length;
-      while (a < b && isSpace((u[a] as Unit).text)) a++;
-      while (b > a && isSpace((u[b - 1] as Unit).text)) b--;
-      if (b > a) {
-        const { text, map, raw: r } = spanFromUnits(u.slice(a, b));
-        spans.push({ text, raw: r, map, role: "note" });
-      }
-      if (!closed) {
-        diagnostics.push({
-          severity: "warning",
-          code: "usfm.unclosed-note",
-          raw: [start, end],
-          message: `\\${name} has no closing \\${name}*; it ends at the next verse, chapter or paragraph marker`,
-        });
-      }
-      return end;
-    };
-    const n = raw.length;
-    const eol = (from: number) => {
-      let j = from;
-      while (j < n && raw[j] !== "\n" && raw[j] !== "\r") j++;
-      return j;
-    };
-    let i = bomLength(raw); // a leading byte order mark is no text
-    while (i < n) {
-      const c = raw[i] as string;
-      if (c === "\\") {
-        if (raw[i + 1] === "*") {
-          i += 2;
-          continue;
-        }
-        const start = i;
-        const m = /^\\(\+?)([A-Za-z][A-Za-z0-9]*)(-[se])?(\*?)/.exec(raw.slice(i, i + 40));
-        if (!m) {
-          i += 1; // a lone backslash is skipped
-          continue;
-        }
-        const name = m[2] as string;
-        i += m[0].length;
-        if (m[3]) {
-          const k = raw.indexOf("\\*", i); // milestone: through its `\*`
-          i = k < 0 ? n : k + 2;
-          continue;
-        }
-        if (m[4] === "*") {
-          const k = open.lastIndexOf(name);
-          if (k >= 0) open.length = k;
-          continue;
-        }
-        if (isSpace(raw[i])) i += raw[i] === "\r" && raw[i + 1] === "\n" ? 2 : 1;
-        if (SKIP_LINE.has(name)) {
-          flush();
-          role = "prose";
-          i = eol(i);
-        } else if (name === "fig") {
-          const { end, closed } = scan(raw, i, "fig");
-          if (!closed) {
-            diagnostics.push({
-              severity: "warning",
-              code: "usfm.unclosed-marker",
-              raw: [start, end],
-              message:
-                "\\fig has no closing \\fig*; it ends at the next verse, chapter or paragraph marker",
-            });
-          }
-          figCaption(raw, i, end, (text, at) => push(text, at), flush);
-          i = end;
-        } else if (NOTE_MARKERS.has(name)) {
-          i = note(name, start, i);
-        } else if (SKIP_SPAN.has(name)) {
-          i = scan(raw, i, name).end;
-        } else if (name === "ts") {
-          i = raw.startsWith("\\*", i) ? i + 2 : i;
-          flush();
-          role = "prose";
-        } else if (name === "v" || name === "c") {
-          if (name === "c") {
-            flush();
-            role = "prose";
-          }
-          while (i < n && !isSpace(raw[i]) && raw[i] !== "\\") i++;
-          if (isSpace(raw[i])) i += 1;
-          if (name === "v") boundary = { raw: start, length: i - start };
-        } else if (isCharacter(name) || m[1] === "+") {
-          open.push(name);
-        } else if (scan(raw, i, name).closed) {
-          open.push(name); // unknown marker with a closer: a character marker
-        } else {
-          flush();
-          role = LABEL_SPAN.has(name) ? "label" : "prose";
-        }
-        continue;
-      }
-      if (c === "|" && open.length > 0) {
-        // Attribute list of a character marker: skip to the next marker.
-        while (i < n && raw[i] !== "\\") i++;
-        continue;
-      }
-      if (
-        c === "/" &&
-        raw[i + 1] === "/" &&
-        (i === 0 || isSpace(raw[i - 1]) || i + 2 >= n || isSpace(raw[i + 2]))
-      ) {
-        i += 2;
-        continue;
-      }
-      push(c === "~" ? "\u00A0" : c, i);
-      i++;
-    }
-    flush();
-    spans.sort((x, y) => x.raw[0] - y.raw[0] || y.raw[1] - x.raw[1]); // document order, notes after their paragraph
-    return { spans, diagnostics };
+    return extractUsfmBlock(raw, 0);
   },
 };
