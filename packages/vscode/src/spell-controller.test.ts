@@ -2016,6 +2016,18 @@ describe("SpellController block render memo, inputsStamp, dedupe, and degradatio
       },
     );
 
+    // One case for each way a part reuses what one with its text found: in the same batch, and from an earlier one.
+    it.each([
+      ["the same batch", [0, 1]],
+      ["an earlier batch", [0]],
+    ])("leaves the unchosen twin unchecked, %s", async (_, visibleBlocks) => {
+      const specs = [long("same", 0, 100_050, "bad"), long("same", 100_100, 200_100, "bad")];
+      const t = makeMultiSetup({ specs: () => specs, visibleBlocks });
+      t.c.setCheckOversizeAnyway(doc, { start: 0, end: 100_050 });
+      await run();
+      expect(notices(t)).toEqual([100_100]);
+    });
+
     it.each([0, 1])(
       "keeps the choice of the other of two parts with the same text (%i)",
       async (stop) => {
