@@ -1295,11 +1295,10 @@ describe("SpellController pre-screen (#234)", () => {
     ]);
   });
 
-  it("still screens a dictionary-only word in another script, but asks the dictionary for a word in its own", async () => {
+  it("asks PanGloss about a word in another script, dictionary words too: its `check` says other-script (#524)", async () => {
     const t = setup({
       words: [
         word("\u043f\u0440\u0438\u0432\u0435\u0442", 0, "en", true),
-        word("2024", 7, "en", true),
         word("wrong", 12, "en", true),
       ],
       ready: ["check", "dictionaries"],
@@ -1307,24 +1306,7 @@ describe("SpellController pre-screen (#234)", () => {
     });
     t.c.schedule(doc);
     await vi.advanceTimersByTimeAsync(600);
-    expect(t.asked.sort()).toEqual(["2024", "wrong"]);
-  });
-
-  it("screens a secondary vernacular writing system that vern.spell.sources sets to a dictionary, though its words carry no dictionary flag", async () => {
-    const t = setup({
-      words: [
-        word("\u043f\u0440\u0438\u0432\u0435\u0442", 0, "en"),
-        word("2024", 7, "en"),
-        word("wrong", 12, "en"),
-        // A grammar-backed word in another script still goes to PanGloss.
-        word("hello", 18, "ta"),
-      ],
-      ready: ["check", "dictionaries"],
-      sourceOf: (l) => (l === "en" ? "dictionary" : "grammar"),
-    });
-    t.c.schedule(doc);
-    await vi.advanceTimersByTimeAsync(600);
-    expect(t.asked.sort()).toEqual(["2024", "hello", "wrong"]);
+    expect(t.asked.sort()).toEqual(["wrong", "\u043f\u0440\u0438\u0432\u0435\u0442"]);
   });
 
   it("with no known script asks about every word", async () => {

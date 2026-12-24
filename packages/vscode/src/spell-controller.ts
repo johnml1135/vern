@@ -8,7 +8,6 @@ import {
   classPickerFromCatalog,
   classText,
   formatStemParse,
-  outsideScript,
   type Result,
   type RoutedWord,
   type SpellEngine,
@@ -16,7 +15,6 @@ import {
   type StemChoice,
   type StemClassEntry,
   type SuggestLookup,
-  scriptsOfTags,
   UNCHECKED_NOTE,
   wordCharacters,
 } from "@vern/engine";
@@ -934,7 +932,6 @@ export class SpellController<D extends SpellDoc> {
       return s;
     };
 
-    const scripts = new Map<string, string[]>();
     const rawSourceOf = this.#deps.sourceOf;
     const sources = new Map<string, SpellSource>();
     const sourceOf = rawSourceOf
@@ -948,25 +945,6 @@ export class SpellController<D extends SpellDoc> {
           return src;
         }
       : undefined;
-    // Grammar-backed words all go to PanGloss: `check` says `other-script` (no squiggle) or, for a whole-word
-    // look-alike, `wrong-script` (#448, PanGloss#1348), and its text policy decides a word with no letter
-    // (PanGloss#1528). A dictionary never answers `other-script`, so its foreign-script words are still screened here.
-    const vernacular = (w: RoutedWord): boolean => {
-      // A dictionary also serves a secondary vernacular writing system that `vern.spell.sources` sets to it, and
-      // `#bySource` reads the source the same way.
-      const viaDictionary =
-        w.dictionary === true || sourceOf?.(w.project, w.lang, true) === "dictionary";
-      if (!viaDictionary) return true;
-      const tags = w.languages ?? (w.lang ? [w.lang] : []);
-      const key = tags.join("\u0001");
-      let of = scripts.get(key);
-      if (!of) {
-        of = scriptsOfTags(tags);
-        scripts.set(key, of);
-      }
-      return !outsideScript(w.text, of);
-    };
-
     let ranPublish = false;
     let dirty = false;
     let lastShown = 0;
@@ -1355,22 +1333,21 @@ export class SpellController<D extends SpellDoc> {
         continue;
       }
 
-      const filteredWords = got.words.filter(vernacular);
-      totalWordsCount += filteredWords.length;
+      totalWordsCount += got.words.length;
 
-      for (const p of new Set(filteredWords.map((w) => w.project))) {
+      for (const p of new Set(got.words.map((w) => w.project))) {
         const s = await getEngine(p);
         if (signal.aborted || doc.version !== version || !this.#runners.has(doc.key)) return;
         if (!s) hasUnavailableEngine = true;
       }
 
-      if (flag === undefined && filteredWords.some((w) => w.dictionary)) {
+      if (flag === undefined && got.words.some((w) => w.dictionary)) {
         flag = (await this.#deps.dictionaryFlag?.()) === true;
         if (signal.aborted || doc.version !== version || !this.#runners.has(doc.key)) return;
       }
 
       const checkable: RoutedWord[] = this.#bySource(
-        filteredWords,
+        got.words,
         engines,
         flag === true,
         sourceOf,
@@ -1391,7 +1368,7 @@ export class SpellController<D extends SpellDoc> {
         }
       }
 
-      const missingEngine = filteredWords.some((w) => !engines.has(w.project));
+      const missingEngine = got.words.some((w) => !engines.has(w.project));
       pendingKeys.add(block.key);
       for (const w of checkable) {
         const langs = w.languages ?? (w.lang ? [w.lang] : []);
@@ -1410,7 +1387,7 @@ export class SpellController<D extends SpellDoc> {
           block,
           checkable,
           unrouted: got.unrouted,
-          wordCount: filteredWords.length,
+          wordCount: got.words.length,
           missingEngine,
         },
       });
