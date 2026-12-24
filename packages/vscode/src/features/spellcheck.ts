@@ -53,6 +53,7 @@ import {
   type AcceptedShare,
   type AddedStemsPort,
   type OversizeDiagnostic,
+  type Place,
   type PreparedSpellDoc,
   SpellController,
   type SpellDoc,
@@ -942,10 +943,13 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
           if (typeof d.code === "string" && d.code.startsWith("blocks.")) {
             const a = new vscode.CodeAction("Check anyway", vscode.CodeActionKind.QuickFix);
             a.diagnostics = [d];
+            // The part itself, not its offsets: text may arrive above between the menu and the click.
+            const [start, end] = [doc.offsetAt(d.range.start), doc.offsetAt(d.range.end)];
+            const part = controller.longPartAt(doc.uri.toString(), start, end) ?? { start, end };
             a.command = {
               command: CHECK_OVERSIZE_COMMAND,
               title: "Check anyway",
-              arguments: [doc.uri, doc.offsetAt(d.range.start), doc.offsetAt(d.range.end)],
+              arguments: [doc.uri, part],
             };
             actions.push(a);
             continue;
@@ -1052,14 +1056,14 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
         // Last, so a word's own fixes stay first. A checked part has no notice to hang it on.
         const key = doc.uri.toString();
         if (controller.hasChosenParts(key)) {
-          const span = [doc.offsetAt(at.start), doc.offsetAt(at.end)] as const;
-          if (controller.checkedAnywayAt(key, ...span)) {
+          const choices = controller.choicesAt(key, doc.offsetAt(at.start), doc.offsetAt(at.end));
+          if (choices.length > 0) {
             const title = "Stop checking this part";
             const a = new vscode.CodeAction(title, vscode.CodeActionKind.QuickFix);
             a.command = {
               command: STOP_OVERSIZE_COMMAND,
               title,
-              arguments: [doc.uri, ...span],
+              arguments: [doc.uri, choices],
             };
             actions.push(a);
           }
@@ -1544,20 +1548,16 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
       const d = docByUri(uri);
       if (d && !d.isClosed) controller.setCheckWholeAnyway(track(d));
     }),
-    vscode.commands.registerCommand(
-      CHECK_OVERSIZE_COMMAND,
-      (uri?: vscode.Uri, start?: number, end?: number) => {
-        const d = docByUri(uri);
-        if (!d || d.isClosed) return;
-        const range = start === undefined || end === undefined ? undefined : { start, end };
-        controller.setCheckOversizeAnyway(track(d), range);
-      },
-    ),
+    vscode.commands.registerCommand(CHECK_OVERSIZE_COMMAND, (uri?: vscode.Uri, part?: Place) => {
+      const d = docByUri(uri);
+      if (!d || d.isClosed) return;
+      controller.setCheckOversizeAnyway(track(d), part);
+    }),
     vscode.commands.registerCommand(
       STOP_OVERSIZE_COMMAND,
-      (uri: vscode.Uri, start: number, end: number) => {
+      (uri: vscode.Uri, choices: readonly Place[]) => {
         const d = docByUri(uri);
-        if (d && !d.isClosed) controller.stopCheckingAnyway(track(d), start, end);
+        if (d && !d.isClosed) controller.stopCheckingAnyway(track(d), choices);
       },
     ),
     { dispose: () => registration?.dispose() },

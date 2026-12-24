@@ -316,12 +316,14 @@ export function orderedLanguages(
 const dedupeKey = (project: string, languages: readonly string[], word: string): string =>
   `${project}\0${languages.join("\u0001")}\0${word}`;
 
-interface Span {
-  readonly start: number;
-  readonly end: number;
+/** A place in a document's text as it is now: `edited` moves it in place, so whoever holds it stays right. */
+export interface Place {
+  start: number;
+  end: number;
 }
 
-const overlaps = (a: Span, b: Span): boolean => a.start < b.end && a.end > b.start;
+const overlaps = (a: Readonly<Place>, b: Readonly<Place>): boolean =>
+  a.start < b.end && a.end > b.start;
 
 const shiftOversize = (d: OversizeDiagnostic, block: Block): OversizeDiagnostic => ({
   code: d.code,
@@ -352,7 +354,9 @@ export class SpellController<D extends SpellDoc> {
   readonly #largeFileNoticed = new Set<string>();
   readonly #checkWholeAnyway = new Set<string>();
   /** Per open document, the places (offsets, moved by edits) the person chose to have checked although too long. */
-  readonly #checkOversizeAnyway = new Map<string, { start: number; end: number }[]>();
+  readonly #checkOversizeAnyway = new Map<string, Place[]>();
+  /** Per open document, its too-long parts as the latest run read them, moved by the edits since. */
+  readonly #longParts = new Map<string, Place[]>();
   /** Per project: true when its loaded PanGloss lacks `check`. Decided only by an engine's answer. */
   readonly #lacksCheck = new Map<string, boolean>();
   /** Latest known `SpellEngine` per project, plus `onStateChange` unsubscribers. */
@@ -582,27 +586,49 @@ export class SpellController<D extends SpellDoc> {
   /** Opts `doc` (or the part of it at `range`) into reading oversize blocks with `checkAnyway: true`, and runs immediately. */
   setCheckOversizeAnyway(doc: D, range = { start: 0, end: Number.POSITIVE_INFINITY }): void {
     const chosen = this.#checkOversizeAnyway.get(doc.key) ?? [];
-    this.#checkOversizeAnyway.set(doc.key, [...chosen, range]);
+    this.#checkOversizeAnyway.set(doc.key, [...chosen, { ...range }]);
     this.schedule(doc, 0);
   }
 
-  /** Moves the chosen places with an edit. Text typed inside one, or replacing part of it, belongs to it. */
+  /** Moves the chosen places and the too-long parts with an edit. Text typed inside one, or replacing part of it, belongs to it. */
   edited(
     key: string,
     changes: readonly { rangeOffset: number; rangeLength: number; text: string }[],
   ): void {
-    let chosen = this.#checkOversizeAnyway.get(key);
-    if (!chosen) return;
+    const held = [
+      ...(this.#checkOversizeAnyway.get(key) ?? []),
+      ...(this.#longParts.get(key) ?? []),
+    ];
+    if (held.length === 0) return;
     // From the end of the text backwards, so each change's offsets still hold.
     for (const c of [...changes].sort((a, b) => b.rangeOffset - a.rangeOffset)) {
       const to = c.rangeOffset + c.rangeLength;
       const delta = c.text.length - c.rangeLength;
-      chosen = chosen.map(({ start, end }) => ({
-        start: start >= to ? start + delta : Math.min(start, c.rangeOffset),
-        end: end <= c.rangeOffset ? end : end >= to ? end + delta : c.rangeOffset + c.text.length,
-      }));
+      for (const span of held) {
+        const { start, end } = span;
+        span.start = start >= to ? start + delta : Math.min(start, c.rangeOffset);
+        span.end =
+          end <= c.rangeOffset ? end : end >= to ? end + delta : c.rangeOffset + c.text.length;
+      }
     }
-    this.#checkOversizeAnyway.set(key, chosen);
+  }
+
+  /** Keeps the object of a part that has not moved against the last run: a menu made before it may hold one. */
+  #holdLongParts(key: string, blocks: readonly Block[]): void {
+    const before = this.#longParts.get(key) ?? [];
+    const parts = blocks
+      .filter((b) => b.oversize !== undefined)
+      .map(
+        ({ start, end }) =>
+          before.find((p) => p.start === start && p.end === end) ?? { start, end },
+      );
+    if (parts.length > 0) this.#longParts.set(key, parts);
+    else this.#longParts.delete(key);
+  }
+
+  /** The too-long part at [start, end], to hand to `setCheckOversizeAnyway` later: edits in between move it. */
+  longPartAt(key: string, start: number, end: number): Place | undefined {
+    return this.#longParts.get(key)?.find((p) => overlaps(p, { start, end }));
   }
 
   #isOversizeOptedIn(docKey: string, block: Block): boolean {
@@ -612,16 +638,17 @@ export class SpellController<D extends SpellDoc> {
   }
 
   /**
-   * The choices behind the checked part at [start, end]. A part split or joined since it was chosen goes as one piece:
-   * every choice and too-long part that overlaps, directly or through another. None where nothing too long is left.
+   * The choices behind the checked part at [start, end], none where nothing there is checked only because it was
+   * chosen. A part split or joined since it was chosen goes as one piece: every choice and too-long part that
+   * overlaps, directly or through another.
    */
-  #choicesAt(key: string, start: number, end: number): readonly Span[] {
+  choicesAt(key: string, start: number, end: number): readonly Place[] {
     const chosen = this.#checkOversizeAnyway.get(key);
     if (!chosen) return [];
-    const parts = (this.#snapshots.get(key)?.outline.blocks ?? []).filter((b) =>
-      this.#isOversizeOptedIn(key, b),
+    const parts = (this.#longParts.get(key) ?? []).filter((p) =>
+      chosen.some((r) => overlaps(p, r)),
     );
-    const all: Span[] = [...chosen, ...parts];
+    const all = [...chosen, ...parts];
     const piece = all.filter((p) => p.start <= end && p.end >= start);
     // The loop also visits what it adds.
     for (const p of piece) {
@@ -636,16 +663,11 @@ export class SpellController<D extends SpellDoc> {
     return this.#checkOversizeAnyway.has(key);
   }
 
-  /** Whether [start, end] is in a part that is checked only because the person asked for it. */
-  checkedAnywayAt(key: string, start: number, end: number): boolean {
-    return this.#choicesAt(key, start, end).length > 0;
-  }
-
-  /** Takes back `setCheckOversizeAnyway` for the part at [start, end]; the new run aborts one still reading it. */
-  stopCheckingAnyway(doc: D, start: number, end: number): void {
-    const dropped = this.#choicesAt(doc.key, start, end);
-    if (dropped.length === 0) return;
-    const left = (this.#checkOversizeAnyway.get(doc.key) ?? []).filter((r) => !dropped.includes(r));
+  /** Takes back what `choicesAt` gave; the new run aborts one still reading it. */
+  stopCheckingAnyway(doc: D, choices: readonly Place[]): void {
+    const chosen = this.#checkOversizeAnyway.get(doc.key) ?? [];
+    const left = chosen.filter((r) => !choices.includes(r));
+    if (left.length === chosen.length) return;
     if (left.length > 0) this.#checkOversizeAnyway.set(doc.key, left);
     else this.#checkOversizeAnyway.delete(doc.key);
     this.schedule(doc, 0);
@@ -701,6 +723,7 @@ export class SpellController<D extends SpellDoc> {
     this.#largeFileNoticed.delete(key);
     this.#checkWholeAnyway.delete(key);
     this.#checkOversizeAnyway.delete(key);
+    this.#longParts.delete(key);
     this.#progresses.delete(key);
     this.#setOutcome(key, undefined);
   }
@@ -866,6 +889,8 @@ export class SpellController<D extends SpellDoc> {
       hasEditors,
       isActive,
     } = prepared;
+    // Here, while the outline is of the text as it is: a run can take long to publish.
+    this.#holdLongParts(doc.key, outline.blocks);
     if (outline.blocks.length === 0) {
       this.#memos.delete(doc.key);
       this.#snapshots.delete(doc.key);

@@ -1859,27 +1859,31 @@ describe("SpellController block render memo, inputsStamp, dedupe, and degradatio
     const run = async () => {
       await vi.advanceTimersByTimeAsync(10);
     };
+    const offered = (t: ReturnType<typeof makeMultiSetup>, at: number) =>
+      t.c.choicesAt(doc.key, at, at).length > 0;
+    const stopAt = (t: ReturnType<typeof makeMultiSetup>, at: number, d = doc) =>
+      t.c.stopCheckingAnyway(d, t.c.choicesAt(d.key, at, at));
 
     it("takes back the underlines and the counts, and brings the notice back, for that part only", async () => {
       const specs = [long("a", 0, 100_050, "bad1"), long("b", 100_100, 200_100, "bad2")];
       const t = makeMultiSetup({ specs: () => specs, stamp: () => "a".repeat(64) });
       t.c.schedule(doc, 0);
       await run();
-      expect(t.c.checkedAnywayAt(doc.key, 5, 5)).toBe(false);
+      expect(offered(t, 5)).toBe(false);
       t.c.setCheckOversizeAnyway(doc, { start: 0, end: 100_050 });
       t.c.setCheckOversizeAnyway(doc, { start: 100_100, end: 200_100 });
       await run();
       expect(marked(t)).toEqual(["bad1", "bad2"]);
-      expect(t.c.checkedAnywayAt(doc.key, 5, 5)).toBe(true);
-      expect(t.c.checkedAnywayAt(doc.key, 100_050, 100_050)).toBe(true);
-      expect(t.c.checkedAnywayAt(doc.key, 100_070, 100_070)).toBe(false);
+      expect(offered(t, 5)).toBe(true);
+      expect(offered(t, 100_050)).toBe(true);
+      expect(offered(t, 100_070)).toBe(false);
 
-      t.c.stopCheckingAnyway(doc, 5, 5);
+      stopAt(t, 5, doc);
       await run();
       expect(marked(t)).toEqual(["bad2"]);
       expect(notices(t)).toEqual([0]);
       expect(t.shares.at(-1)?.[1]).toMatchObject({ unknown: 1, complete: false });
-      expect(t.c.checkedAnywayAt(doc.key, 5, 5)).toBe(false);
+      expect(offered(t, 5)).toBe(false);
 
       // Chosen again: checked again.
       t.c.setCheckOversizeAnyway(doc, { start: 0, end: 100_050 });
@@ -1899,7 +1903,7 @@ describe("SpellController block render memo, inputsStamp, dedupe, and degradatio
       t.c.setCheckOversizeAnyway(doc, { start: 0, end: 100_050 });
       await run();
       expect(t.c.isInRun(doc.key)).toBe(true);
-      t.c.stopCheckingAnyway(doc, 5, 5);
+      stopAt(t, 5, doc);
       await run();
       release();
       await run();
@@ -1918,7 +1922,7 @@ describe("SpellController block render memo, inputsStamp, dedupe, and degradatio
       t.c.schedule({ ...doc, version: 2 }, 0);
       await run();
       expect(marked(t)).toEqual(["bad1", "bad2"]);
-      t.c.stopCheckingAnyway({ ...doc, version: 2 }, 200_000, 200_000);
+      stopAt(t, 200_000, { ...doc, version: 2 });
       await run();
       expect(marked(t)).toEqual([]);
       expect(notices(t)).toEqual([0, 120_001]);
@@ -1935,7 +1939,7 @@ describe("SpellController block render memo, inputsStamp, dedupe, and degradatio
       specs = [long("ab", 0, 200_100, "bad1")];
       t.c.schedule({ ...doc, version: 2 }, 0);
       await run();
-      t.c.stopCheckingAnyway({ ...doc, version: 2 }, 5, 5);
+      stopAt(t, 5, { ...doc, version: 2 });
       await run();
       expect(marked(t)).toEqual([]);
       expect(notices(t)).toEqual([0]);
@@ -1950,8 +1954,67 @@ describe("SpellController block render memo, inputsStamp, dedupe, and degradatio
       specs = [short];
       t.c.schedule({ ...doc, version: 4 }, 0);
       await run();
-      expect(t.c.checkedAnywayAt(doc.key, 5, 5)).toBe(false);
+      expect(offered(t, 5)).toBe(false);
     });
+
+    const two = [long("a", 0, 140_000, "bad1"), long("b", 140_002, 280_000, "bad2")];
+    const typed = [{ rangeOffset: 10, rangeLength: 0, text: "12345" }];
+
+    it("takes back only its own part when the last run is behind the text", async () => {
+      let specs = two;
+      const t = makeMultiSetup({ specs: () => specs });
+      t.c.schedule(doc, 0);
+      await run();
+      for (const s of specs) t.c.setCheckOversizeAnyway(doc, { start: s.start, end: s.end });
+      await run();
+      t.c.edited(doc.key, typed);
+      specs = [long("a2", 0, 140_005, "bad1"), long("b", 140_007, 280_005, "bad2")];
+      stopAt(t, 20, doc);
+      await run();
+      expect(marked(t)).toEqual(["bad2"]);
+      expect(notices(t)).toEqual([0]);
+    });
+
+    it("is offered after a large paste above, before the recheck", async () => {
+      const t = makeMultiSetup({ specs: () => [long("a", 1_000, 141_000, "bad1")] });
+      t.c.schedule(doc, 0);
+      await run();
+      t.c.setCheckOversizeAnyway(doc, { start: 1_000, end: 141_000 });
+      await run();
+      t.c.edited(doc.key, [{ rangeOffset: 0, rangeLength: 0, text: "x".repeat(200_000) }]);
+      expect(offered(t, 201_500)).toBe(true);
+    });
+
+    it.each([false, true])(
+      "acts on the part its menu was made for after text arrives above (rechecked: %s)",
+      async (rechecked) => {
+        let specs = two;
+        const t = makeMultiSetup({ specs: () => specs });
+        t.c.schedule(doc, 0);
+        await run();
+        const part = t.c.longPartAt(doc.key, 140_002, 280_000);
+        const pasted = [{ rangeOffset: 0, rangeLength: 0, text: "x".repeat(200_000) }];
+        const moved = [long("a", 200_000, 340_000, "bad1"), long("b", 340_002, 480_000, "bad2")];
+        const paste = async () => {
+          t.c.edited(doc.key, pasted);
+          specs = moved;
+          if (rechecked) t.c.schedule({ ...doc, version: 2 }, 0);
+          await run();
+        };
+        await paste();
+        t.c.setCheckOversizeAnyway(doc, part);
+        await run();
+        t.c.schedule({ ...doc, version: 3 }, 0);
+        await run();
+        expect(marked(t)).toEqual(["bad2"]);
+
+        const choices = t.c.choicesAt(doc.key, 340_010, 340_010);
+        t.c.edited(doc.key, pasted);
+        t.c.stopCheckingAnyway(doc, choices);
+        await run();
+        expect(marked(t)).toEqual([]);
+      },
+    );
 
     it.each([0, 1])(
       "keeps the choice of the other of two parts with the same text (%i)",
@@ -1964,7 +2027,7 @@ describe("SpellController block render memo, inputsStamp, dedupe, and degradatio
         for (const s of specs) t.c.setCheckOversizeAnyway(doc, { start: s.start, end: s.end });
         await run();
         const at = (specs[stop] as BlockSpec).start + 5;
-        t.c.stopCheckingAnyway(doc, at, at);
+        stopAt(t, at, doc);
         for (const version of [1, 2]) {
           t.c.schedule({ ...doc, version }, 0);
           await run();
