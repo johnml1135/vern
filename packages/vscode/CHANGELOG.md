@@ -4,6 +4,8 @@ Releases are also listed, with generated notes, on the [GitHub releases page](ht
 
 ## Unreleased
 
+- **The hover now marks stems you added.** A word built on an added stem shows **(added)** beside the stem in **Lex. Entries** (or **Morphemes** when there is no **Lex. Entries** row), with a tooltip naming any FieldWorks entry it replaces, so you can tell added stems from dictionary entries without opening the Analysis panel ([#715](https://github.com/johnml1135/vern/issues/715)).
+
 - In a word report covering more than one language, the **Reasons** section now follows the total table with one table per language (and notes words with no reason yet under any language that has them), so projects with two vernaculars can read each language's reasons separately; single-language reports are unchanged ([#555](https://github.com/johnml1135/vern/issues/555)).
 
 - **The Analysis panel shows the stems you added as your own.** Clicking one opens a card with its form, gloss, word class and file, and a button to edit that file; before, the click did nothing ([#710](https://github.com/johnml1135/vern/issues/710)). A stem that replaces a FieldWorks entry shows its own headword, not the entry's ([#711](https://github.com/johnml1135/vern/issues/711)). After you add, edit or remove stems, the word in the panel is analyzed again (after a hand edit of the file, only while PanGloss is running), and a list of selected words says it was analyzed before the change. If the file of added words cannot be read, the card says so and opens it.

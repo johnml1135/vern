@@ -3375,6 +3375,43 @@ suite("vern integration on the tam sample", () => {
           await cardSays(part);
         await takeScreenshot("added-stem-card", { theme: "both", settleMs: 2000 });
 
+        // The hover over a word built on an Added stem marks it, and leaves dictionary words unmarked (vern#715).
+        const textDoc = await vscode.workspace.openTextDocument(vscode.Uri.file(textFile));
+        const textEditor = await vscode.window.showTextDocument(textDoc, vscode.ViewColumn.One);
+        const atAdded = new vscode.Position(0, stem.length + 2);
+        textEditor.selection = new vscode.Selection(atAdded, atAdded);
+        const addedHover = hoverText(
+          await vscode.commands.executeCommand<vscode.Hover[]>(
+            "vscode.executeHoverProvider",
+            textDoc.uri,
+            atAdded,
+          ),
+        );
+        assert.ok(addedHover.includes(stem), `the hover names ${stem}: ${addedHover}`);
+        assert.match(addedHover, /\(added\)/, "the hover marks the Added stem in plain text");
+        assert.match(addedHover, /title="Added stem"/, "the hover titles the Added stem cell");
+        await vscode.commands.executeCommand("editor.action.showHover");
+        await takeScreenshot("added-stem-hover", { theme: "both", settleMs: 2000, drawMs: 2000 });
+        await vscode.commands.executeCommand("workbench.action.closeActiveEditor");
+
+        const plantedNormal = m.planted.find((p) => p.word === "சென்றான்");
+        assert.ok(plantedNormal, "the fixture has சென்றான்");
+        const normalDoc = await vscode.workspace.openTextDocument(file(plantedNormal.file));
+        const normalHover = hoverText(
+          await vscode.commands.executeCommand<vscode.Hover[]>(
+            "vscode.executeHoverProvider",
+            normalDoc.uri,
+            new vscode.Position(plantedNormal.line, plantedNormal.column + 2),
+          ),
+        );
+        assert.match(normalHover, /parsed \(\d+\)/, "the normal word parses in hover");
+        assert.match(normalHover, /செல்/, "the normal word shows its root");
+        assert.doesNotMatch(
+          normalHover,
+          /\(added\)|Added stem/,
+          "a normal dictionary word is not marked as added",
+        );
+
         // The stem is made to override மரம் and given another meaning, by hand in the file, the panel open.
         const official = [...index.entryIds()].find((e) =>
           Object.values(index.entry(e)?.headword ?? {}).includes("மரம்"),
@@ -3401,6 +3438,19 @@ suite("vern integration on the tam sample", () => {
           ".vern-il-entries th, .vern-il-entries td",
         );
         assert.strictEqual(entries, stem, "the Lex. Entries row has the stem, not மரம் (vern#711)");
+        const overrideHover = hoverText(
+          await vscode.commands.executeCommand<vscode.Hover[]>(
+            "vscode.executeHoverProvider",
+            textDoc.uri,
+            atAdded,
+          ),
+        );
+        assert.match(overrideHover, /\(added\)/, "the override hover marks the Added stem");
+        assert.match(
+          overrideHover,
+          /title="Added stem \(replaces மரம்\)"/,
+          "the override hover names the entry it replaces",
+        );
         await takeScreenshot("added-stem-override", { theme: "both", settleMs: 2000 });
 
         // Removed: the word no longer parses, and no card is left of a stem that is gone.

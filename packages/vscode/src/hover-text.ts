@@ -34,19 +34,28 @@ const LINK = 'style="color:var(--vscode-textLink-foreground);"';
 const RLI = "⁧";
 const PDI = "⁩";
 
-function cellHtml(key: string, text: string, rtl: boolean, isNull: boolean): string {
+function cellHtml(
+  key: string,
+  text: string,
+  rtl: boolean,
+  isNull: boolean,
+  added: boolean,
+): string {
   // The sanitiser drops `dir`, so an isolate keeps a right-to-left form's marker at its own edge.
   const t = esc(rtl ? `${RLI}${text}${PDI}` : text);
-  if (isNull) return `<span ${MUTED}>${t}</span>`;
-  switch (key) {
-    case "morphemes":
-    case "word":
-      return `<b>${t}</b>`;
-    case "gram":
-      return t === "" ? t : `<i><span ${LINK}>${t}</span></i>`;
-    default:
-      return t;
-  }
+  const body = isNull
+    ? `<span ${MUTED}>${t}</span>`
+    : key === "morphemes" || key === "word"
+      ? `<b>${t}</b>`
+      : key === "gram"
+        ? t === ""
+          ? t
+          : `<i><span ${LINK}>${t}</span></i>`
+        : t;
+  // Plain text carries the meaning so a theme or build that drops color still marks an Added stem (#715).
+  if (!added) return body;
+  const tag = `<small><span ${MUTED}>(added)</span></small>`;
+  return body === "" ? tag : `${body} ${tag}`;
 }
 
 function tableHtml(m: InterlinearModel): string {
@@ -58,7 +67,7 @@ function tableHtml(m: InterlinearModel): string {
       const label = `<td><small><span ${MUTED}>${esc(r.label)}</span></small></td>`;
       const cells = r.cells.map(
         (c) =>
-          `<td${c.title ? ` title="${esc(c.title)}"` : ""}>${cellHtml(r.key, c.text, c.rtl, c.isNull === true)}</td>`,
+          `<td${c.title ? ` title="${esc(c.title)}"` : ""}>${cellHtml(r.key, c.text, c.rtl, c.isNull === true, c.added === true)}</td>`,
       );
       return `<tr>${label}${cells.join("")}</tr>`;
     });
@@ -87,6 +96,6 @@ export function hoverHtml(
   const top =
     word === undefined
       ? `<div title="${esc(view.tooltip)}"><b>${esc(a.word)}</b> · ${esc(view.label)}</div>`
-      : `<div title="${esc(view.tooltip)}">${esc(view.label)}</div><table><tr><td><small><span ${MUTED}>Word</span></small></td><td>${cellHtml("word", word.text, word.rtl, false)}</td></tr></table>`;
+      : `<div title="${esc(view.tooltip)}">${esc(view.label)}</div><table><tr><td><small><span ${MUTED}>Word</span></small></td><td>${cellHtml("word", word.text, word.rtl, false, false)}</td></tr></table>`;
   return `<div>${top}${models.slice(0, MAX_ANALYSES).map(tableHtml).join("")}${tail}</div>`;
 }

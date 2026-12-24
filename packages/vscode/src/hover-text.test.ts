@@ -120,6 +120,113 @@ describe("hoverHtml", () => {
     expect(sanitiserDrops(html)).toEqual([]);
     expect(hoverHtml(arabicWord, arabicWs, open)).toContain("⁧");
   });
+
+  it("marks an Added stem in plain text without marking normal dictionary morphs (#715)", () => {
+    const a0 = membaca.analyses[0] as Analysis;
+    const [prefix, root] = a0.morphs;
+    if (!prefix || !root) throw new Error("fixture");
+    const addedRoot = {
+      ...root,
+      form: "zog",
+      headword: "zog",
+      gloss: "tree",
+      entryId: "",
+      formId: "",
+      msaId: "",
+      suppliedEntry: "pgl_one",
+    };
+    const added: WordAnalysis = {
+      ...membaca,
+      word: "mezog",
+      analyses: [
+        {
+          ...a0,
+          surface: "me+?zog",
+          morphs: [prefix, addedRoot],
+        },
+      ],
+    };
+    const heads = { [prefix.entryId]: "meN-", official: "baca" };
+    const html = hoverHtml(added, ws, open, heads);
+    const all = rows(html).map((r) => plain(cellsOf(r).join("|")));
+    expect(all).toEqual([
+      "Word|mezog",
+      "",
+      "Morphemes|meⁿ|zog",
+      "Lex. Entries|meN-|zog (added)",
+      "Lex. Gloss|AV|tree",
+      "Lex. Gram. Info.|v|v",
+    ]);
+    expect(html).toContain('<td title="Added stem">zog <small>');
+    expect(html).not.toContain("meN- <small>");
+    expect(sanitiserDrops(html)).toEqual([]);
+
+    const override: WordAnalysis = {
+      ...added,
+      analyses: [
+        {
+          ...a0,
+          morphs: [prefix, { ...addedRoot, entryId: "official" }],
+        },
+      ],
+    };
+    const overrideHtml = hoverHtml(override, ws, open, heads);
+    expect(overrideHtml).toContain('<td title="Added stem (replaces baca)">zog <small>');
+    expect(sanitiserDrops(overrideHtml)).toEqual([]);
+
+    // Normal dictionary entries stay untouched.
+    expect(hoverHtml(membaca, ws, open, heads)).not.toContain("(added)");
+  });
+
+  it("keeps RTL isolates around the vernacular form, not the English (added) label (#715)", () => {
+    const a0 = arabicWord.analyses[0] as Analysis;
+    const m0 = a0.morphs[0];
+    if (!m0) throw new Error("fixture");
+    const addedRtl: WordAnalysis = {
+      ...arabicWord,
+      analyses: [
+        {
+          ...a0,
+          morphs: [{ ...m0, entryId: "", formId: "", msaId: "", suppliedEntry: "pgl_rtl" }],
+        },
+      ],
+    };
+    const html = hoverHtml(addedRtl, arabicWs, open);
+    expect(html).toContain(`⁧${m0.headword}⁩ <small>`);
+    expect(html).not.toContain("(added)⁩");
+    expect(sanitiserDrops(html)).toEqual([]);
+  });
+
+  it("falls back to marking the Morphemes row when there is no Lex. Entries row (#715)", () => {
+    const a0 = membaca.analyses[0] as Analysis;
+    const root = a0.morphs[1];
+    if (!root) throw new Error("fixture");
+    const noEntries: WordAnalysis = {
+      ...membaca,
+      word: "zog",
+      analyses: [
+        {
+          ...a0,
+          morphs: [
+            {
+              ...root,
+              form: "zog",
+              headword: "",
+              gloss: "tree",
+              entryId: "",
+              formId: "",
+              msaId: "",
+              suppliedEntry: "pgl_one",
+            },
+          ],
+        },
+      ],
+    };
+    const html = hoverHtml(noEntries, ws, open);
+    expect(plain(html)).toContain("Morphemeszog (added)");
+    expect(html).toContain('<td title="stem; Added stem"><b>zog</b> <small>');
+    expect(sanitiserDrops(html)).toEqual([]);
+  });
 });
 
 describe("escaping helpers", () => {

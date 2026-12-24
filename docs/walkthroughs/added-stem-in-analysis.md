@@ -24,7 +24,19 @@ Put the cursor in the word and run **Vern: Show Analysis**. Click your stem in t
 - If the stem was removed, the word is analyzed again without it, and the card goes. Until then the card says the stem is no longer among the words added.
 - If the file of added words has a mistake in it, the card says the file cannot be read. Open it with the same button and fix it.
 
-## 2. A stem that replaces a FieldWorks entry
+## 2. Hover over the word in your text
+
+Move the mouse over the word built on your added stem (or put the cursor in it and show the hover).
+
+![The hover over a word built on an added stem: the Lex. Entries row marks the added stem with (added) next to its form (light theme)](img/added-stem-hover.light.png)
+
+**What you should see**
+
+- In **Lex. Entries**, your added stem is marked **(added)** in plain text right beside the stem; dictionary affixes and entries in the same word are not marked.
+- Hovering that cell shows **Added stem**, or **Added stem (replaces ...)** when the stem replaces a FieldWorks entry.
+- If a word has no **Lex. Entries** row, the mark appears on the **Morphemes** row instead.
+
+## 3. A stem that replaces a FieldWorks entry
 
 The file of added words can say a stem is used instead of an entry of the dictionary. Vern's own forms do not write this; someone edits the file, or another program does.
 
@@ -38,18 +50,19 @@ The file of added words can say a stem is used instead of an entry of the dictio
 ## In the dark theme
 
 ![The card of an added stem, dark theme](img/added-stem-card.dark.png)
+![The hover over a word built on an added stem, dark theme](img/added-stem-hover.dark.png)
 ![A stem that replaces a FieldWorks entry, dark theme](img/added-stem-override.dark.png)
 
 ## Who this is for
 
 ### Linguist
-Ana adds a name as a stem and checks a word built on it: she sees her stem and gloss, its class, and the file she will hand to Motif. A stem that replaces an entry names that entry.
+Ana adds a name as a stem and checks a word built on it: she sees her stem and gloss, its class, and the file she will hand to Motif. In the hover, the added stem is marked **(added)** in **Lex. Entries** so she can tell it from dictionary entries without opening the panel. A stem that replaces an entry names that entry in both the card and the cell tooltip.
 
 ### Writer
-Mwajuma adds a word through a spelling fix and later clicks it in a parsed word. The card tells her it is one she added. The edit button says it is for linguists, because the file is JSON ([#714](https://github.com/johnml1135/vern/issues/714)).
+Mwajuma adds a word through a spelling fix and later clicks it in a parsed word or hovers it in her draft. The card and hover both tell her it is one she added. The edit button says it is for linguists, because the file is JSON ([#714](https://github.com/johnml1135/vern/issues/714)).
 
 ### Translator
-She adds names as stems and sees them in the words built on them, with the word class, so a wrong class shows. The hover does not mark them ([#715](https://github.com/johnml1135/vern/issues/715)).
+She adds names as stems and sees them in the words built on them, with the word class in the panel so a wrong class shows, and **(added)** beside the stem in the hover so she can tell added names from dictionary entries while checking a chapter.
 
 ### Academic
-The card names the file a stem came from, so a reader of an analysis can tell added stems from the grammar's own entries.
+The hover marks added stems as **(added)** (and names any FieldWorks entry they replace in the tooltip), and the card names the file a stem came from, so a reader of an analysis can tell added stems from the grammar's own entries in both views.

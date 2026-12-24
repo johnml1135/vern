@@ -27,6 +27,8 @@ export interface InterlinearCell {
   rtl: boolean;
   /** An empty form (null affix) shown as the null mark; other empty cells stay empty. */
   isNull?: boolean;
+  /** The morph is an Added stem, not an entry of the FieldWorks dictionary. */
+  added?: boolean;
   /** Extra detail for a tooltip, for example the slot of a morph. */
   title?: string;
 }
@@ -80,6 +82,14 @@ function slotTitle(m: Morph): string {
   return `${m.kind}, slot ${m.slot.name}${m.slot.optional ? " (optional)" : ""}`;
 }
 
+function addedTitle(m: Morph, headwords: Headwords): string {
+  if (!m.entryId) return "Added stem";
+  const overridden = headwords[m.entryId];
+  return overridden
+    ? `Added stem (replaces ${overridden})`
+    : "Added stem (replaces a FieldWorks entry)";
+}
+
 function rtlOf(ws: readonly WsInfo[], id: string): boolean {
   return ws.find((w) => w.id === id)?.rtl === true;
 }
@@ -106,18 +116,29 @@ export function interlinearOf(
   const headWs = wordWs || (morphs[0]?.formWs ?? "");
   add("word", true, [{ text: word, ws: headWs, rtl: rtlOf(ws, headWs) }]);
   if (morphs.length > 0) {
+    const hasEntries = morphs.some((m) => m.headword !== "");
     add(
       "morphemes",
       false,
-      morphs.map((m) => ({
-        text: m.form === "" ? NULL_MARK : m.form,
-        ws: m.formWs,
-        rtl: rtlOf(ws, m.formWs),
-        ...(m.form === "" ? { isNull: true } : {}),
-        title: slotTitle(m),
-      })),
+      morphs.map((m) => {
+        const isAdded = m.suppliedEntry !== undefined;
+        const baseTitle = slotTitle(m);
+        return {
+          text: m.form === "" ? NULL_MARK : m.form,
+          ws: m.formWs,
+          rtl: rtlOf(ws, m.formWs),
+          ...(m.form === "" ? { isNull: true } : {}),
+          // Mark morphemes directly only when there is no Lex. Entries row to carry the mark.
+          ...(isAdded && !hasEntries ? { added: true } : {}),
+          title: isAdded
+            ? hasEntries
+              ? `${baseTitle} (added stem)`
+              : `${baseTitle}; ${addedTitle(m, headwords)}`
+            : baseTitle,
+        };
+      }),
     );
-    if (morphs.some((m) => m.headword !== ""))
+    if (hasEntries)
       add(
         "entries",
         false,
@@ -126,6 +147,9 @@ export function interlinearOf(
           text: m.suppliedEntry === undefined ? (headwords[m.entryId] ?? m.headword) : m.headword,
           ws: m.formWs,
           rtl: rtlOf(ws, m.formWs),
+          ...(m.suppliedEntry !== undefined
+            ? { added: true, title: addedTitle(m, headwords) }
+            : {}),
         })),
       );
     if (morphs.some((m) => m.gloss !== ""))

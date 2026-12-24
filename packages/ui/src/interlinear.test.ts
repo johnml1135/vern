@@ -123,6 +123,77 @@ describe("interlinearOf", () => {
     const [m] = interlinearModels(membaca, indonesianWs, heads);
     expect(texts(m as never, "entries")).toEqual(["meN-", "baca"]);
   });
+
+  it("marks only Added stem morphs, with an override title, and falls back to morphemes when entries are absent (#715)", () => {
+    const base = membaca.analyses[0] as Analysis;
+    const [prefix, root] = base.morphs as [Morph, Morph];
+    const addedRoot: Morph = {
+      ...root,
+      form: "zog",
+      headword: "zog",
+      gloss: "tree",
+      entryId: "",
+      formId: "",
+      msaId: "",
+      suppliedEntry: "pgl_one",
+    };
+    const m = interlinearOf("mezog", "id", { ...base, morphs: [prefix, addedRoot] }, indonesianWs, {
+      [prefix.entryId]: "meN-",
+      official: "baca",
+    });
+    const entries = m.rows.find((r) => r.key === "entries")?.cells;
+    const morphs = m.rows.find((r) => r.key === "morphemes")?.cells;
+    expect(entries?.[0]?.added).toBeUndefined();
+    expect(entries?.[0]?.title).toBeUndefined();
+    expect(entries?.[1]?.added).toBe(true);
+    expect(entries?.[1]?.title).toBe("Added stem");
+    expect(morphs?.[0]?.added).toBeUndefined();
+    expect(morphs?.[1]?.added).toBeUndefined();
+    expect(morphs?.[1]?.title).toBe("stem (added stem)");
+    expect(glossTiersOf(m)).toEqual({
+      mb: "meⁿ-zog",
+      ge: "AV-tree",
+      ps: "v-v",
+      morphemes: 2,
+    });
+
+    const override = interlinearOf(
+      "mezog",
+      "id",
+      { ...base, morphs: [prefix, { ...addedRoot, entryId: "official" }] },
+      indonesianWs,
+      { official: "baca" },
+    );
+    expect(override.rows.find((r) => r.key === "entries")?.cells[1]?.title).toBe(
+      "Added stem (replaces baca)",
+    );
+
+    const overrideNoHead = interlinearOf(
+      "mezog",
+      "id",
+      { ...base, morphs: [prefix, { ...addedRoot, entryId: "official" }] },
+      indonesianWs,
+      {},
+    );
+    expect(overrideNoHead.rows.find((r) => r.key === "entries")?.cells[1]?.title).toBe(
+      "Added stem (replaces a FieldWorks entry)",
+    );
+
+    const noEntries = interlinearOf(
+      "zog",
+      "id",
+      {
+        ...base,
+        morphs: [{ ...addedRoot, headword: "", entryId: "official" }],
+      },
+      indonesianWs,
+      { official: "baca" },
+    );
+    expect(noEntries.rows.find((r) => r.key === "entries")).toBeUndefined();
+    const fallback = noEntries.rows.find((r) => r.key === "morphemes")?.cells[0];
+    expect(fallback?.added).toBe(true);
+    expect(fallback?.title).toBe("stem; Added stem (replaces baca)");
+  });
 });
 
 describe("glossTiersOf", () => {
