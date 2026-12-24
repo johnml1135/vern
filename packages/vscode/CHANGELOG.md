@@ -4,20 +4,19 @@ Releases are also listed, with generated notes, on the [GitHub releases page](ht
 
 ## 0.7.0 (Preview)
 
-**Before you update:** Vern now also installs FieldWorks Markdown, which opens your `*.fw.md` files in its own editor, and there are no more updates for 32-bit ARM Linux or Alpine Linux. In a project with words you added as stems, Search now takes longer. Read "Breaking changes" below.
+**Before you update:** Vern now also installs FieldWorks Markdown, which opens your `*.fw.md` files in its own editor, and there are no more updates for 32-bit ARM Linux or Alpine Linux. In a project with words you added as stems, Search now takes longer. Read the notes below.
 
 What a writer, translator or linguist can now do:
 
 - Search for an affix or a stem and find the words built on stems you added in Vern (not yet by word class or meaning).
 - Edit a `*.fw.md` file as formatted text: FieldWorks Markdown now comes with Vern.
-- Fix the spelling of a word that is partly bold, italic or struck through, or that has a letter saved as a code, where before Vern offered no fix.
+- Fix the spelling of most words that are partly bold, italic or struck through, or that have a letter saved as a code, where before Vern offered no fix.
 - Get your team's words, roots and Text Policy from a `git pull` straight away, without reloading the window.
 - Be told when PanGloss refuses your Text Policy file, or when Vern cannot read your roots file.
 - See the file you are working in checked first, starting where your cursor is.
 - Choose **Check anyway** once for a very long paragraph and go on writing with the underlines kept, and **Stop checking this part** to take it back.
-- Keep every word you add: two added at the same moment no longer lose one.
+- Add two words at the same moment in one VS Code window and keep both; one used to be lost.
 - Tell two projects with the same file name apart by their folders, in Search, Words and the Root finder too.
-- Open `.fw.md` text such as `a \{.v}{.v}` without Vern running out of memory.
 
 ### Breaking changes
 
@@ -25,8 +24,8 @@ No command or setting of Vern is renamed or removed.
 
 - **FieldWorks Markdown is installed with Vern**, on a new install and also when VS Code updates Vern by itself. It opens `*.fw.md` files in its Rich Text Editor. **To do:** nothing to keep it. To edit as text, run **FieldWorks Markdown: Open as Plain Text** or set `"workbench.editorAssociations": { "*.fw.md": "default" }`; or uninstall FieldWorks Markdown, and Vern works without it.
 - **Uninstalling Vern uninstalls FieldWorks Markdown too**, also if you had installed it yourself ([#683](https://github.com/johnml1135/vern/issues/683)). **To do:** install FieldWorks Markdown again if you want to keep it.
-- **FieldWorks Markdown 0.5.1 saves what you edit in one standard style.** Change one word in a paragraph wrapped over several lines, and the whole paragraph is saved as one line; in an edited block, list numbers run 1, 2, 3, indented code gets fences and reference-style links become direct links. Blocks you do not edit are unchanged ([its changelog](https://github.com/johnml1135/Fieldworks-Markdown/blob/v0.5.1/packages/vscode/CHANGELOG.md)). **To do:** to keep your lines as they are, edit as plain text.
-- **Three platforms are no longer built:** `linux-armhf` (32-bit ARM Linux), `alpine-x64` and `alpine-arm64` (Alpine Linux, and any other Linux built on musl). They cost build time in every PanGloss release and few people use them. On one of them you stay at Vern 0.6.0, which gets no more updates. **To do:** nothing to keep 0.6.0; for later versions, run Vern on one of the six platforms still built (Windows, Linux with glibc and macOS, each x64 and arm64).
+- **FieldWorks Markdown 0.5.1 saves what you edit in one standard style.** Change one word in a paragraph wrapped over several lines, and the whole paragraph is saved as one line; in an edited block, list numbers run 1, 2, 3, indented code gets fences and reference-style links become direct links. Blocks you do not edit are unchanged ([its changelog](https://github.com/johnml1135/Fieldworks-Markdown/blob/v0.5.1/packages/vscode/CHANGELOG.md)). **To do:** to keep your lines as they are, edit as plain text. In rare cases an empty link or span on a line you edit is removed ([Fieldworks-Markdown#178](https://github.com/johnml1135/Fieldworks-Markdown/issues/178)).
+- **Three platforms are no longer built:** `linux-armhf` (32-bit ARM Linux), `alpine-x64` and `alpine-arm64` (Alpine Linux, and any other Linux built on musl). They cost build time in every PanGloss release and few people use them. On one of them you stay at Vern 0.6.0, which gets no more updates. **To do:** nothing, to go on using 0.6.0; for later versions, run Vern on one of the six platforms still built (Windows, Linux with glibc and macOS, each x64 and arm64).
 
 **One cost:** in a project with Added stems, Search parses every word, so it is several times slower. This also goes for the Word Report's morpheme section and Build a Word's **Search for this word**. You can cancel it, and it keeps what it has parsed ([#706](https://github.com/johnml1135/vern/issues/706)).
 
@@ -38,19 +37,19 @@ No command or setting of Vern is renamed or removed.
 
 ### PanGloss
 
-- Vern now ships PanGloss v0.50.0 ([release notes](https://github.com/sillsdev/PanGloss/releases/tag/v0.50.0)). Some words can parse differently: compounds that restore a deleted sound, and a rare kind of sound rule. PanGloss now honours the compound rule options that inflect or derive before compounding; a grammar that turns one on reads more compounds, and more slowly. For a dictionary whose language code names no script (`en`, `ru`), PanGloss now tells which words are in another script, and so left alone, from the dictionary's own words; Vern used to guess from the code. Saved results are worked out again once.
+- Vern now ships PanGloss v0.50.0 ([release notes](https://github.com/sillsdev/PanGloss/releases/tag/v0.50.0)). Some words can parse differently: compounds that restore a deleted sound, and a rare kind of sound rule. PanGloss now honours the compound rule options that inflect or derive before compounding; a grammar that turns one on reads more compounds, and more slowly. For a dictionary whose language code names no script (`en`, `ru`), PanGloss now tells which words are in another script, and so left alone, from the dictionary's own words; Vern used to guess from the code. Saved results are worked out again once. If you set `vern.pangloss.path`, use PanGloss v0.50.0 or later.
 
 ### Spell check
 
 - A word that FieldWorks Markdown's Rich Text Editor saved with a letter as a code, such as `&#2960;` (it does this next to bold or italic), now gets its fixes. A fix keeps a code where bold, italic or strikethrough needs one ([#685](https://github.com/johnml1135/vern/issues/685)).
 - A word with bold, italic or strikethrough starting or ending inside it now gets fixes too, where the changed letters have a clear place between the markers. A suggestion that would leave that unclear (a letter added where bold ends, say) is not offered ([#686](https://github.com/johnml1135/vern/issues/686)).
-- In a `*.fw.md`, `.fwmd` or `fwmd: 1` file, a word holding the private-use letter U+E000, which some fonts for minority scripts use, is no longer split in two ([#701](https://github.com/johnml1135/vern/issues/701)).
+- In a `*.fw.md`, `.fwmd` or `fwmd: 1` file, a word holding the private-use letter U+E000, which a font for a minority script may use, is no longer split in two ([#701](https://github.com/johnml1135/vern/issues/701)).
 - The box round a look-alike letter in a word with a coded letter is now on the right letter.
-- A partly bold or coded word in a paragraph, list item or cell run over 16,000 characters gets no fix.
+- A partly bold or coded word in a paragraph, list item or table cell of more than 16,000 characters gets no fix.
 - The file in your active editor is now checked first, starting at your cursor, as it was meant to be. A file visible beside it is checked alongside it; files you have open but cannot see now wait until the active file is finished, until you click one ([#583](https://github.com/johnml1135/vern/issues/583), [#675](https://github.com/johnml1135/vern/issues/675)).
 - **Check anyway** now lasts while you edit that part of the file, also if you split it in two, until VS Code closes the document. It used to be forgotten at your next edit inside the part. In a very large part each keystroke then checks all of it again, and Vern can be slow to answer while it does ([#629](https://github.com/johnml1135/vern/issues/629)). To stop, put the cursor in the part and choose **Stop checking this part** from the Quick Fix menu ([#671](https://github.com/johnml1135/vern/issues/671)).
 - Far down a long list, a code block opened on a list item's line or left open in an item no longer gets a Markdown file refused as too long, and an HTML tag left open in an item no longer gets commented-out text checked.
-- In a `*.fw.md`, `.fwmd` or `fwmd: 1` file, text such as `a \{.v}{.v}` or `a \{lang=ta}{lang=ta}` no longer makes Vern run out of memory when it reads the file, and in text such as `[w]{.a}x.b}` the `x.b}` is no longer skipped ([#690](https://github.com/johnml1135/vern/issues/690)).
+- In a `*.fw.md`, `.fwmd` or `fwmd: 1` file, an unusual run of braces, such as `a \{.v}{.v}`, no longer makes Vern run out of memory, and text right after a `{...}` block, as in `[w]{.a}x.b}`, is now checked too ([#690](https://github.com/johnml1135/vern/issues/690)).
 
 ### Shared word lists, roots and Text Policy
 
@@ -68,6 +67,8 @@ No command or setting of Vern is renamed or removed.
 ### FieldWorks Markdown: known faults in 0.5.1
 
 - Large files are slow, with no warning ([Fieldworks-Markdown#56](https://github.com/johnml1135/Fieldworks-Markdown/issues/56)).
+- Editing a line can, rarely, remove an empty link or span, or merge two identical links ([Fieldworks-Markdown#178](https://github.com/johnml1135/Fieldworks-Markdown/issues/178)).
+- Rarely, where lists and `:::` blocks are nested, a block ends too early and some text loses its language ([Fieldworks-Markdown#155](https://github.com/johnml1135/Fieldworks-Markdown/issues/155), [#144](https://github.com/johnml1135/Fieldworks-Markdown/issues/144)).
 
 ## 0.6.0 (Preview)
 
