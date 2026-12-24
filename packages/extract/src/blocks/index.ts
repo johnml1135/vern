@@ -8,7 +8,16 @@ export {
   readBlock,
   readBlocks,
 } from "./read.ts";
-export { type ScanOptions, scanBlocks } from "./scan.ts";
+export {
+  type ScanOptions,
+  scanBlocks,
+} from "./scan.ts";
+export {
+  type SlicePriority,
+  SliceScheduler,
+  type SliceSchedulerOptions,
+  type SliceTaskOptions,
+} from "./scheduler.ts";
 export { RANGE_CHARS, rangeText, stringSource, type TextSource } from "./source.ts";
 export {
   type Block,
