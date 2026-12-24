@@ -627,7 +627,7 @@ export function SearchView({
               ? { featureAbbreviations: state.featureAbbreviations }
               : {})}
             showFullFeatureNames={state.showFullFeatureNames ?? false}
-            resetKey={`${state.project ?? ""}:${state.resetKey ?? 0}`}
+            resetKey={`${state.projectId ?? ""}:${state.resetKey ?? 0}`}
             dismissKey={pickerDismiss}
             {...(state.picker ? { seed: state.picker } : {})}
             suppressDropdown={suppressSearchDropdown}

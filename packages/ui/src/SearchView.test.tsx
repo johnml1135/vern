@@ -890,6 +890,36 @@ describe("SearchView hits from two projects of one name (#677)", () => {
   });
 });
 
+describe("SearchView when a second project of the same name is added (#677)", () => {
+  it("keeps the picker open with what it read, though the project's name changes", async () => {
+    const onMorphemes = vi.fn(async (): Promise<MorphemeSearchReply> => ({ kind: "no-project" }));
+    const at = (state: SearchState) => (
+      <SearchView
+        state={state}
+        onRun={() => {}}
+        onCancel={() => {}}
+        onScope={() => {}}
+        onOpen={() => {}}
+        onExport={() => {}}
+        onTrace={() => {}}
+        onEntries={async () => null}
+        onMorphemes={onMorphemes}
+      />
+    );
+    const state: SearchState = {
+      query: "",
+      status: "idle",
+      project: "tam",
+      projectId: "/fw/tam/tam.fwdata",
+    };
+    const { rerender } = render(at(state));
+    fireEvent.change(screen.getByRole("combobox", { name: "Query" }), { target: { value: "ga" } });
+    await screen.findByText(/No lexicon is loaded/);
+    rerender(at({ ...state, project: "tam (tam)" }));
+    expect(screen.getByText(/No lexicon is loaded/)).toBeTruthy();
+  });
+});
+
 describe("SearchView takes the cursor when its webview gains focus", () => {
   const idle: SearchState = { status: "idle", query: "" };
   const view = (state: SearchState = idle) => (

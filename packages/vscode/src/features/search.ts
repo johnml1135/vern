@@ -615,6 +615,7 @@ export function register(context: vscode.ExtensionContext, deps: SearchDeps): Se
         ? { addedStems: true as const }
         : {}),
       ...(pickerSeed ? { picker: pickerSeed } : {}),
+      ...(deps.session.project ? { projectId: deps.session.project.sourcePath } : {}),
       resetKey,
       projectEpoch,
       showFullFeatureNames: showFullFeatureNamesSetting(),
