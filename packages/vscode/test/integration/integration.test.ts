@@ -283,7 +283,7 @@ suite("vern integration on the tam sample", () => {
   test("the sample is the real size the personas work at, and the generated workspace is on disk", async () => {
     // Facts about the fixture, so a smaller one cannot make the other tests pass by being easy.
     assert.ok(
-      (api.getIndex()?.counts().entries ?? 0) > 2500,
+      (api.getIndex()?.entryIds().length ?? 0) > 2500,
       "the tam sample has about 2,900 entries",
     );
     assert.ok(m.corpusFiles >= 3000, `${m.corpusFiles} corpus files`);

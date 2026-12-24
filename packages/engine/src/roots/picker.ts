@@ -25,9 +25,10 @@ export function classText(c: Pick<ClassChoice, "label" | "sampleRoots">): string
 export const UNCHECKED_NOTE = "not yet checked against the grammar";
 
 /**
- * Classes from the FieldWorks project: one per part of speech that stem entries use. These are
- * part-of-speech classes only; the grammar's own ClassCatalog (features, MPR) replaces them with
- * `classPickerFromCatalog` once PanGloss can serve it (#915).
+ * Classes from the FieldWorks project: one per part of speech that stem entries use.
+ *
+ * Retained only for the legacy `vern.addRoot` / `vern.checkRoots` commands (and their tests without a PanGloss binary);
+ * PanGloss has served `inventory.stemClasses` since v0.39.26 (`classPickerFromCatalog`).
  */
 export function classPickerFromIndex(
   ix: Pick<ProjectIndex, "entryIds" | "entry" | "msa" | "partOfSpeech">,

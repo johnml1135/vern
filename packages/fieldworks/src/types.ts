@@ -72,28 +72,9 @@ export interface PartOfSpeech {
   abbreviation: MultiStr;
 }
 
-/** SpellingStatusStates: 0 undecided, 1 correct, 2 incorrect (mapping read from code use, unverified). */
-export type SpellingStatus = "undecided" | "correct" | "incorrect" | "unknown";
-
-export interface Wordform {
-  id: string;
-  form: MultiStr;
-  spellingStatus: SpellingStatus;
-}
-
 export interface Run {
   ws: WsId;
   text: string;
   /** Run properties as stored (`bold`, `namedStyle`, `externalLink`, ...); only when there are any. */
   attrs?: Record<string, string>;
-}
-
-export interface IndexCounts {
-  entries: number;
-  senses: number;
-  allomorphs: number;
-  msas: number;
-  partsOfSpeech: number;
-  morphTypes: number;
-  wordforms: number;
 }

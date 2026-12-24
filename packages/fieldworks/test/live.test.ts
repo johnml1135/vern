@@ -17,15 +17,11 @@ describe.skipIf(!fwdata)("live project", () => {
     });
     console.log(
       `index build ${Math.round(performance.now() - t0)} ms`,
-      ix.counts(),
+      ix.entryIds().length,
+      "entries",
       dirname(h.cachedPath),
     );
-    const c = ix.counts();
-    expect(c.entries).toBeGreaterThan(0);
-    expect(c.senses).toBeGreaterThan(0);
-    expect(c.allomorphs).toBeGreaterThan(0);
-    expect(c.morphTypes).toBeGreaterThan(0);
-    expect(c.partsOfSpeech).toBeGreaterThan(0);
+    expect(ix.entryIds().length).toBeGreaterThan(0);
     expect(ix.ws().length).toBeGreaterThan(0);
     const withGloss = ix
       .entryIds()

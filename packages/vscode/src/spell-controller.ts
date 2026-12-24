@@ -44,10 +44,8 @@ export const MAX_STEMS = 3;
 export const LARGE_FILE_CHARS = 20 * 1024 * 1024;
 export const LARGE_FILE_LINES = 300_000;
 
-/** What the Added stem entries need from the host: the roots file's classes, writing, opening. */
+/** What the Added stem entries need from the host: writing and opening the roots file. */
 export interface AddedStemsPort {
-  /** The classes the "Other..." form picks from (the project's), none checked against the grammar. */
-  classes(project: string): ClassChoice[];
   /**
    * Writes one Added stem to the grammar's roots file, hands PanGloss the new lexicon and rechecks the open
    * documents. An error is shown to the person by the caller, and so is the `notice`: the stem is saved but PanGloss
@@ -1741,13 +1739,6 @@ export class SpellController<D extends SpellDoc> {
     }
   }
 
-  #classChoices(project: string, port: AddedStemsPort): ClassChoice[] {
-    const seen = this.#seen.get(project);
-    const grammar = classPickerFromCatalog([...(seen?.classes.values() ?? [])], seen?.info);
-    const have = new Set(grammar.map((g) => g.signature.pos?.id));
-    return [...grammar, ...port.classes(project).filter((c) => !have.has(c.signature.pos?.id))];
-  }
-
   #rankedClasses(project: string, classes: readonly StemClassEntry[]): ClassChoice[] {
     const seen = this.#seen.get(project) ?? {
       classes: new Map(),
@@ -1849,7 +1840,13 @@ export class SpellController<D extends SpellDoc> {
     const lookup = await spell?.stemClasses();
     let choices: ClassChoice[];
     if (lookup === undefined || lookup.kind === "unavailable")
-      choices = this.#classChoices(project, port);
+      return {
+        ok: false,
+        error: {
+          code: "unsupported_op",
+          message: "This PanGloss did not list stem classes for this grammar.",
+        },
+      };
     else if (lookup.kind === "cannotAdd")
       return { ok: false, error: { code: "cannot_add_stems", message: CANNOT_ADD_STEMS } };
     else if (lookup.kind === "stopped")

@@ -44,13 +44,6 @@ const choice = (
   ),
   parse: { morphemes: [stem], rootIndex: 0 },
 });
-const pick = (c: typeof NOUN): ClassChoice => ({
-  label: c.pos?.label ?? "",
-  signature: c,
-  entryCount: 1,
-  checkedAgainstGrammar: false,
-  sampleRoots: [],
-});
 
 /** A view of an engine with some members replaced; the rest are bound to the original (it has private fields). */
 const over = (e: PanGlossEngine, repl: Record<string, unknown>): PanGlossEngine =>
@@ -121,7 +114,6 @@ async function setup(o: Setup = {}) {
   const opened: string[] = [];
   const logs: string[] = [];
   const port: AddedStemsPort = {
-    classes: () => [pick(NOUN), pick(PROPER), pick(VERB)],
     add: async (p, item) => {
       adds.push([p, item]);
       return { ok: true, value: { added: true } };
@@ -269,8 +261,20 @@ describe("gloss", () => {
 });
 
 describe("Other... form", () => {
+  const stemEntry = (cls: typeof NOUN, properNoun?: true): StemClassEntry => ({
+    ...cls,
+    ...(properNoun ? { properNoun } : {}),
+    info: {
+      name: cls.pos?.label ?? "",
+      parts: cls.pos ? [{ kind: "pos", id: cls.pos.id, name: cls.pos.label }] : [],
+      sampleRoots: [],
+    },
+  });
+  const stemClasses = [stemEntry(NOUN), stemEntry(PROPER, true), stemEntry(VERB)];
+
   it("saves the typed stem, class and gloss when the word parses with it", async () => {
     const t = await setup({
+      stemClasses,
       previewParses: (w, s, c) => w === "bad" && s === "bd" && c === VERB.id,
     });
     const { form, notes } = ui({ stem: "bd", cls: VERB, gloss: "go" });
@@ -340,7 +344,11 @@ describe("Other... form", () => {
   });
 
   it("refuses to save a stem the word does not parse with", async () => {
-    const t = await setup({ stems: { bad: [choice("ba")] }, previewParses: () => false });
+    const t = await setup({
+      stemClasses,
+      stems: { bad: [choice("ba")] },
+      previewParses: () => false,
+    });
     const { form, notes } = ui({ stem: "zz" });
     const r = await t.c.addOther("/p", "bad", form);
     expect(r).toMatchObject({ ok: false, error: { code: "no_parse" } });
@@ -349,7 +357,7 @@ describe("Other... form", () => {
   });
 
   it("allows saving, with the unchecked note, where PanGloss cannot preview", async () => {
-    const t = await setup({});
+    const t = await setup({ stemClasses });
     const { form, notes } = ui({ stem: "bad" });
     const r = await t.c.addOther("/p", "bad", form);
     expect(r).toEqual({ ok: true, value: { added: true } });
@@ -364,6 +372,7 @@ describe("Other... form", () => {
 
   it("prefills a flagged name's gloss with the name", async () => {
     const t = await setup({
+      stemClasses,
       stems: { bad: [choice("Juma", PROPER, true)] },
       previewParses: () => true,
     });
@@ -381,8 +390,12 @@ describe("Other... form", () => {
     expect(t.adds[0]?.[1].gloss).toBe("Juma");
   });
 
-  it("offers the grammar's classes first, then the project's other parts of speech unchecked", async () => {
-    const t = await setup({ stems: { bad: [choice("ba", NOUN)] }, previewParses: () => true });
+  it("offers only PanGloss's stem classes (checked against the grammar), never unchecked project parts of speech", async () => {
+    const t = await setup({
+      stemClasses: [stemEntry(NOUN), stemEntry(VERB)],
+      stems: { bad: [choice("ba", NOUN)] },
+      previewParses: () => true,
+    });
     await t.c.fixesFor(doc, 0, "bad");
     let offered: ClassChoice[] = [];
     await t.c.addOther("/p", "bad", {
@@ -392,11 +405,9 @@ describe("Other... form", () => {
         return undefined;
       },
     });
-    // The noun came from the grammar (checked); the port's noun is the same part of speech, so it is not repeated.
     expect(offered.map((c) => [c.signature.pos?.id, c.checkedAgainstGrammar])).toEqual([
       ["n", true],
-      ["pn", false],
-      ["v", false],
+      ["v", true],
     ]);
   });
 
@@ -406,6 +417,7 @@ describe("Other... form", () => {
       { ok: true, value: { parses: true } },
     ];
     const t = await setup({
+      stemClasses,
       stems: { bad: [] },
       wrap: (e) => over(e, { stemPreview: async () => answers.shift() }),
     });
@@ -426,6 +438,7 @@ describe("Other... form", () => {
 
   it("saves nothing when the final preview stops and the person declines Retry", async () => {
     const t = await setup({
+      stemClasses,
       stems: { bad: [] },
       wrap: (e) =>
         over(e, {
@@ -441,7 +454,7 @@ describe("Other... form", () => {
   });
 
   it("saves nothing when the person cancels any step", async () => {
-    const t = await setup({ previewParses: () => true });
+    const t = await setup({ stemClasses, previewParses: () => true });
     expect(await t.c.addOther("/p", "bad", ui({}).form)).toBeDefined();
     t.adds.length = 0;
     expect(
@@ -735,16 +748,13 @@ describe("Other... form with the grammar's stem classes (#149)", () => {
     expect(seen).toEqual([""]);
   });
 
-  it("uses the old picker (stems seen, then the project's parts of speech) where the capability is absent", async () => {
+  it("refuses with unsupported_op where PanGloss does not advertise stemClasses (no pre-0.39.26 fallback)", async () => {
     const t = await setup({ stems: { bad: [choice("ba", NOUN)] }, previewParses: () => true });
     await t.c.fixesFor(doc, 0, "bad");
-    const { offered } = await offeredBy(t);
-    expect(offered?.map((c) => [c.signature.pos?.id, c.checkedAgainstGrammar])).toEqual([
-      ["n", true],
-      ["pn", false],
-      ["v", false],
-    ]);
-    expect(t.fake.inventoryCalls).toBe(0);
+    const { offered, r } = await offeredBy(t);
+    expect(offered).toBeUndefined();
+    expect(r).toMatchObject({ ok: false, error: { code: "unsupported_op" } });
+    expect(t.adds).toEqual([]);
   });
 
   it("says the grammar cannot add stems where the capability is present and stemClasses is absent", async () => {

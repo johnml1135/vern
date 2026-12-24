@@ -45,7 +45,7 @@ import type { LanguageHost } from "../language-host.ts";
 import { openPlace } from "../open-place.ts";
 import type { ProjectSession } from "../project-session.ts";
 import { EXCLUDED_DIRS, isExcluded, isScannedPath, isVernData } from "../scan-paths.ts";
-import { entryChoices, SearchController } from "../search-controller.ts";
+import { entryChoices, SearchController, searchEntryChoices } from "../search-controller.ts";
 import { type WalkFs, walkFiles } from "../search-walk.ts";
 import { TraceQueue } from "../trace-queue.ts";
 import { pageRoot, wirePage } from "../webview-panel.ts";
@@ -657,8 +657,17 @@ export function register(context: vscode.ExtensionContext, deps: SearchDeps): Se
     };
   }
 
-  function hydrateEntries(q: Api["search.entries"]["params"]): Api["search.entries"]["result"] {
-    return entryChoices(deps.session.index, q, deps.suppliedLexicon?.());
+  async function hydrateEntries(
+    q: Api["search.entries"]["params"],
+  ): Promise<Api["search.entries"]["result"]> {
+    if ("id" in q) return entryChoices(deps.session.index, q, deps.suppliedLexicon?.());
+    const engine = deps.session.project ? await fullEngine() : undefined;
+    return searchEntryChoices(
+      engine?.ok ? engine.value : undefined,
+      deps.session.index,
+      q,
+      deps.suppliedLexicon?.(),
+    );
   }
 
   const handlers: Handlers = {

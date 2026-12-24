@@ -1,4 +1,10 @@
-import type { LexiconDocument, Result, WorkspaceOutcome } from "@vern/engine";
+import type {
+  LexiconDocument,
+  LexiconSearchRow,
+  PanGlossEngine,
+  Result,
+  WorkspaceOutcome,
+} from "@vern/engine";
 import type { Entry, MultiStr, WsInfo } from "@vern/fieldworks/types";
 import {
   ENTRY_CHOICE_LIMIT,
@@ -211,15 +217,35 @@ function choiceOf(e: Entry, list: readonly WsInfo[], sense = e.senses[0], id = e
   };
 }
 
+const isPlainGloss = (c: EntryChoice) => /^[a-z][a-z' -]+$/.test(c.gloss);
+
+/** Picks up to `ENTRY_CHOICE_LIMIT` entries that have form, category and gloss, plain-word glosses first (#297). */
+function pickSample(choices: readonly EntryChoice[]): EntryChoice[] {
+  return choices
+    .filter((c) => c.form && c.category && c.gloss)
+    .sort((a, b) => Number(isPlainGloss(b)) - Number(isPlainGloss(a)))
+    .slice(0, ENTRY_CHOICE_LIMIT);
+}
+
+function choiceOfRow(row: LexiconSearchRow): EntryChoice {
+  return {
+    id: row.entryGuid ?? row.msaGuid ?? row.form,
+    form: row.citationForm || row.form,
+    category: row.category ?? "",
+    gloss: row.gloss ?? "",
+  };
+}
+
 /**
- * The picker's entries: for typed text, those whose form starts with it, then whose first gloss starts with it,
- * then whose form contains it (ignoring case), at most `ENTRY_CHOICE_LIMIT`; for an id (`<entryId>`,
- * `entry:<entryId>`, `entry:<entryId>:<msaId>`, or `msa:<msaId>`), that one entry/sense. `null` when there is
- * no project index: the view says no lexicon is loaded.
+ * Hydrates a specific entry/MSA id (`<entryId>`, `entry:<entryId>`, `entry:<entryId>:<msaId>`, or `msa:<msaId>`)
+ * or samples entries from `index` for synchronous callers (`api.searchExamples`).
+ *
+ * Text queries were moved to `searchEntryChoices` (PanGloss `lexiconSearch`). `lexiconSearch` has no GUID-lookup
+ * parameter, so `<entryId>`/`entry:`/`msa:` lookups stay on `ProjectIndex` / `suppliedLexicon`.
  */
 export function entryChoices(
   index: EntryIndex | undefined,
-  q: { text: string } | { id: string } | { sample: true },
+  q: { id: string } | { sample: true },
   supplied?: LexiconDocument,
 ): EntryChoice[] | null {
   if (!index) return null;
@@ -234,54 +260,64 @@ export function entryChoices(
       if (c.form && c.category && c.gloss) found.push(c);
       if (found.length >= ENTRY_CHOICE_LIMIT) break;
     }
-    // A meaning in plain lower-case words ("go", "picture") reads better to a Writer than a grammar label ("PL", "EUPH"): those first.
-    const plain = (c: EntryChoice) => /^[a-z][a-z' -]+$/.test(c.gloss);
-    return found.sort((a, b) => Number(plain(b)) - Number(plain(a)));
+    return pickSample(found);
   }
-  if ("id" in q) {
-    const msaMatch = /^msa:([^:\s]+)$/.exec(q.id);
-    if (msaMatch?.[1]) {
-      const target = msaMatch[1].toLowerCase();
-      for (const id of index.entryIds()) {
-        const e = index.entry(id);
-        const sense = e?.senses.find((s) => s.msaId?.toLowerCase() === target);
-        if (e && sense) return [choiceOf(e, list, sense, q.id)];
-      }
-      return [];
+  const msaMatch = /^msa:([^:\s]+)$/.exec(q.id);
+  if (msaMatch?.[1]) {
+    // ProjectIndex has no msa->entry map and PanGloss lexiconSearch does not filter by msaGuid yet.
+    const target = msaMatch[1].toLowerCase();
+    for (const id of index.entryIds()) {
+      const e = index.entry(id);
+      const sense = e?.senses.find((s) => s.msaId?.toLowerCase() === target);
+      if (e && sense) return [choiceOf(e, list, sense, q.id)];
     }
-    const entryMatch = /^entry:([^:\s]+)(?::([^:\s]+))?$/.exec(q.id);
-    const entryId = entryMatch?.[1] ?? q.id;
-    const msaId = entryMatch?.[2]?.toLowerCase();
-    const e = index.entry(entryId);
-    if (!e) {
-      const sup = supplied?.entries.find(
-        (item) =>
-          item.id === entryId ||
-          (entryId.startsWith("sup_") && item.id === `pgl_${entryId.slice(4)}`),
-      );
-      if (!sup) return [];
-      const sigId = sup.signatures[0];
-      const sig = sigId ? supplied?.signatures.find((s) => s.id === sigId) : undefined;
-      return [{ id: q.id, form: sup.stem, category: sig?.pos?.label ?? "", gloss: sup.gloss }];
-    }
-    const sense = msaId
-      ? (e.senses.find((s) => s.msaId?.toLowerCase() === msaId) ?? e.senses[0])
-      : e.senses[0];
-    return [choiceOf(e, list, sense, q.id)];
+    return [];
   }
-  const t = q.text.trim().toLowerCase();
-  if (t === "") return [];
-  const starts: EntryChoice[] = [];
-  const glossed: EntryChoice[] = [];
-  const within: EntryChoice[] = [];
-  for (const id of index.entryIds()) {
-    const e = index.entry(id);
-    if (!e) continue;
-    const c = choiceOf(e, list);
-    const bare = c.form.toLowerCase().replace(/^[-=~*]+|[-=~*]+$/g, "");
-    if (bare.startsWith(t) || c.form.toLowerCase().startsWith(t)) starts.push(c);
-    else if (c.gloss.toLowerCase().startsWith(t)) glossed.push(c);
-    else if (c.form.toLowerCase().includes(t)) within.push(c);
+  const entryMatch = /^entry:([^:\s]+)(?::([^:\s]+))?$/.exec(q.id);
+  const entryId = entryMatch?.[1] ?? q.id;
+  const msaId = entryMatch?.[2]?.toLowerCase();
+  const e = index.entry(entryId);
+  if (!e) {
+    const sup = supplied?.entries.find(
+      (item) =>
+        item.id === entryId ||
+        (entryId.startsWith("sup_") && item.id === `pgl_${entryId.slice(4)}`),
+    );
+    if (!sup) return [];
+    const sigId = sup.signatures[0];
+    const sig = sigId ? supplied?.signatures.find((s) => s.id === sigId) : undefined;
+    return [{ id: q.id, form: sup.stem, category: sig?.pos?.label ?? "", gloss: sup.gloss }];
   }
-  return [...starts, ...glossed, ...within].slice(0, ENTRY_CHOICE_LIMIT);
+  const sense = msaId
+    ? (e.senses.find((s) => s.msaId?.toLowerCase() === msaId) ?? e.senses[0])
+    : e.senses[0];
+  return [choiceOf(e, list, sense, q.id)];
+}
+
+/**
+ * The picker's entries backed by PanGloss `lexiconSearch`: text searches and `{ sample: true }` browse go through
+ * `engine.lexiconSearch` (no linear scan of `ProjectIndex.entryIds()`), while `{ id }` delegates to `entryChoices`
+ * because `lexiconSearch` does not yet filter by `entryGuid` / `msaGuid`.
+ */
+export async function searchEntryChoices(
+  engine: Pick<PanGlossEngine, "lexiconSearch"> | undefined,
+  index: EntryIndex | undefined,
+  q: { text: string } | { id: string } | { sample: true },
+  supplied?: LexiconDocument,
+): Promise<EntryChoice[] | null> {
+  if ("id" in q) return entryChoices(index, q, supplied);
+  if ("text" in q) {
+    const text = q.text.trim();
+    if (text === "") return [];
+    if (typeof engine?.lexiconSearch !== "function") return null;
+    const res = await engine.lexiconSearch(text, { limit: ENTRY_CHOICE_LIMIT });
+    if (!res.ok) return null;
+    return res.value.rows.slice(0, ENTRY_CHOICE_LIMIT).map(choiceOfRow);
+  }
+  if (typeof engine?.lexiconSearch === "function") {
+    const res = await engine.lexiconSearch("", { limit: 50 });
+    if (!res.ok) return null;
+    return pickSample(res.value.rows.map(choiceOfRow));
+  }
+  return entryChoices(index, q, supplied);
 }

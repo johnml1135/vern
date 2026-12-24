@@ -1,7 +1,12 @@
 import type { LexiconDocument, Result, WorkspaceOutcome } from "@vern/engine";
 import type { Entry, WsInfo } from "@vern/fieldworks/types";
 import { describe, expect, it, vi } from "vitest";
-import { entryChoices, SearchController, type SearchRun } from "./search-controller.ts";
+import {
+  entryChoices,
+  SearchController,
+  type SearchRun,
+  searchEntryChoices,
+} from "./search-controller.ts";
 
 const outcome = (n: number): WorkspaceOutcome => ({
   hits: [],
@@ -276,18 +281,96 @@ describe("entryChoices", () => {
     ws: () => ws,
   };
 
-  it("lists entries as form, category and gloss; form prefix first, then gloss prefix, then form contains", () => {
-    expect(entryChoices(index, { text: "ga" })).toEqual([
-      { id: "g1", form: "ga", category: "v", gloss: "go" },
+  it("delegates text searches to PanGloss lexiconSearch without scanning ProjectIndex", async () => {
+    const entryIds = vi.fn(() => {
+      throw new Error("should not scan index for text search");
+    });
+    const lexiconSearch = vi.fn(async () => ({
+      ok: true as const,
+      value: {
+        rows: [
+          {
+            entryGuid: "g1",
+            kind: "root" as const,
+            form: "ga",
+            citationForm: "ga-",
+            gloss: "go",
+            category: "v",
+            matchedField: "form" as const,
+            matchedSpans: [{ start: 0, end: 2 }],
+            score: 0,
+          },
+          {
+            entryGuid: "g2",
+            kind: "root" as const,
+            form: "gambar",
+            gloss: "picture",
+            category: "n",
+            matchedField: "form" as const,
+            matchedSpans: [{ start: 0, end: 2 }],
+            score: 0.1,
+          },
+        ],
+        totalMatched: 2,
+        didYouMean: null,
+        counts: { kind: {}, category: {}, slot: {} },
+      },
+    }));
+    const noScan = { entryIds, entry: () => undefined, ws: () => ws };
+    expect(await searchEntryChoices({ lexiconSearch }, noScan, { text: "ga" })).toEqual([
+      { id: "g1", form: "ga-", category: "v", gloss: "go" },
       { id: "g2", form: "gambar", category: "n", gloss: "picture" },
     ]);
-    expect(entryChoices(index, { text: "go" })?.map((c) => c.id)).toEqual(["g1", "g4"]);
-    expect(entryChoices(index, { text: "agi" })?.map((c) => c.id)).toEqual(["g3"]);
+    expect(lexiconSearch).toHaveBeenCalledWith("ga", { limit: 12 });
+    expect(entryIds).not.toHaveBeenCalled();
+    expect(await searchEntryChoices({ lexiconSearch }, noScan, { text: "  " })).toEqual([]);
+    expect(await searchEntryChoices(undefined, noScan, { text: "ga" })).toBeNull();
   });
 
-  it("matches a gloss that starts with the text, ignoring case, and nothing for empty text", () => {
-    expect(entryChoices(index, { text: "PICT" })?.map((c) => c.id)).toEqual(["g2"]);
-    expect(entryChoices(index, { text: "  " })).toEqual([]);
+  it("samples entries via PanGloss lexiconSearch when available, sorting plain-word glosses first", async () => {
+    const lexiconSearch = vi.fn(async () => ({
+      ok: true as const,
+      value: {
+        rows: [
+          {
+            entryGuid: "p1",
+            kind: "suffix" as const,
+            form: "-kal",
+            gloss: "PL",
+            category: "n",
+            matchedField: "form" as const,
+            matchedSpans: [],
+            score: 0,
+          },
+          {
+            entryGuid: "g3",
+            kind: "root" as const,
+            form: "bagi",
+            gloss: "for",
+            matchedField: "form" as const,
+            matchedSpans: [],
+            score: 0,
+          },
+          {
+            entryGuid: "g1",
+            kind: "root" as const,
+            form: "ga",
+            gloss: "go",
+            category: "v",
+            matchedField: "form" as const,
+            matchedSpans: [],
+            score: 0,
+          },
+        ],
+        totalMatched: 3,
+        didYouMean: null,
+        counts: { kind: {}, category: {}, slot: {} },
+      },
+    }));
+    expect(
+      (await searchEntryChoices({ lexiconSearch }, index, { sample: true }))?.map((c) => c.id),
+    ).toEqual(["g1", "p1"]);
+    expect(lexiconSearch).toHaveBeenCalledWith("", { limit: 50 });
   });
 
   it("samples entries that have a category and a meaning, for the 'nothing found' hint (#297)", () => {
@@ -382,8 +465,8 @@ describe("entryChoices", () => {
     ]);
   });
 
-  it("is null, not empty, without an index, so the view can say no lexicon is loaded", () => {
-    expect(entryChoices(undefined, { text: "ga" })).toBeNull();
+  it("is null, not empty, without an index, so the view can say no lexicon is loaded", async () => {
+    expect(await searchEntryChoices(undefined, undefined, { text: "ga" })).toBeNull();
     expect(entryChoices(undefined, { id: "g1" })).toBeNull();
   });
 });

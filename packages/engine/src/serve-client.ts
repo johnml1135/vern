@@ -2,7 +2,15 @@ import { type ChildProcessByStdio, spawn } from "node:child_process";
 import { createInterface } from "node:readline";
 import type { Readable, Writable } from "node:stream";
 import { isObj } from "./internal/util.ts";
-import type { ReadyDiagnostic, ReadyInfo } from "./types.ts";
+import type {
+  ReadyDiagnostic,
+  ReadyDictionary,
+  ReadyGrammar,
+  ReadyInfo,
+  ReadySpellingMarks,
+  ReadyWritingSystem,
+  ReadyWritingSystems,
+} from "./types.ts";
 
 // JSONL over stdio, per docs/formats/serve-protocol.md in PanGloss (pangloss.serve, schemaVersion 4).
 
@@ -28,6 +36,14 @@ export interface ServeReady {
   inputsStamp?: string;
   /** Whether the grammar has a non-empty script inventory (PanGloss #1441). */
   hasScriptInventory?: boolean;
+  /** Display-only writing systems for the primary project (`ready.writingSystems`). */
+  writingSystems?: unknown;
+  /** Loaded Hunspell dictionary packs (`ready.dictionaries`). */
+  dictionaries?: unknown;
+  /** Loaded spelling-marks documents (`ready.spellingMarks`). */
+  spellingMarks?: unknown;
+  /** All loaded grammars in a multi-grammar session (`ready.grammars`). */
+  grammars?: unknown;
 }
 
 /** The records of `ready.diagnostics` that carry a code; a record's missing level or description is left blank, not invented. */
@@ -47,6 +63,116 @@ function readyDiagnostics(raw: unknown): ReadyDiagnostic[] {
   );
 }
 
+const pickStrings = (o: Record<string, unknown>, keys: string[]) =>
+  Object.fromEntries(keys.flatMap((k) => (typeof o[k] === "string" ? [[k, o[k]]] : [])));
+
+function readyWritingSystemList(raw: unknown): ReadyWritingSystem[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  return raw.flatMap((item): ReadyWritingSystem[] => {
+    if (!isObj(item) || typeof item.tag !== "string") return [];
+    return [
+      {
+        tag: item.tag,
+        ...(item.direction === "ltr" || item.direction === "rtl"
+          ? { direction: item.direction }
+          : {}),
+        ...(typeof item.defaultFont === "string" ? { defaultFont: item.defaultFont } : {}),
+        ...(typeof item.default === "boolean" ? { default: item.default } : {}),
+      },
+    ];
+  });
+}
+
+function readyWritingSystems(raw: unknown): ReadyWritingSystems | undefined {
+  if (!isObj(raw)) return undefined;
+  const vernacular = readyWritingSystemList(raw.vernacular);
+  const analysis = readyWritingSystemList(raw.analysis);
+  if (!vernacular || !analysis) return undefined;
+  return { vernacular, analysis };
+}
+
+function readyDictionaries(raw: unknown): ReadyDictionary[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  const out = raw.flatMap((d): ReadyDictionary[] =>
+    isObj(d) &&
+    typeof d.language === "string" &&
+    typeof d.sourceId === "string" &&
+    typeof d.sourceSha256 === "string" &&
+    typeof d.version === "string" &&
+    typeof d.licence === "string"
+      ? [
+          {
+            language: d.language,
+            sourceId: d.sourceId,
+            sourceSha256: d.sourceSha256,
+            version: d.version,
+            licence: d.licence,
+          },
+        ]
+      : [],
+  );
+  return out.length > 0 ? out : undefined;
+}
+
+function readySpellingMarks(raw: unknown): ReadySpellingMarks[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  const out = raw.flatMap((m): ReadySpellingMarks[] =>
+    isObj(m) &&
+    typeof m.language === "string" &&
+    typeof m.sourceSha256 === "string" &&
+    Number.isInteger(m.correct) &&
+    (m.correct as number) >= 0 &&
+    Number.isInteger(m.incorrect) &&
+    (m.incorrect as number) >= 0
+      ? [
+          {
+            language: m.language,
+            sourceSha256: m.sourceSha256,
+            correct: m.correct as number,
+            incorrect: m.incorrect as number,
+            ...(typeof m.projectGuid === "string" ? { projectGuid: m.projectGuid } : {}),
+          },
+        ]
+      : [],
+  );
+  return out.length > 0 ? out : undefined;
+}
+
+function readyGrammars(raw: unknown): ReadyGrammar[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  const out = raw.flatMap((g): ReadyGrammar[] => {
+    if (!isObj(g) || typeof g.grammarId !== "string") return [];
+    const writingSystems = readyWritingSystems(g.writingSystems);
+    const diagnostics = readyDiagnostics(g.diagnostics);
+    return [
+      {
+        grammarId: g.grammarId,
+        ...(isObj(g.grammarIdParts)
+          ? {
+              grammarIdParts: pickStrings(g.grammarIdParts, [
+                "semantic",
+                "writingSystems",
+                "engineBuild",
+              ]),
+            }
+          : {}),
+        ...(Array.isArray(g.languages)
+          ? { languages: g.languages.filter((l): l is string => typeof l === "string") }
+          : {}),
+        ...(typeof g.default === "boolean" ? { default: g.default } : {}),
+        ...(typeof g.configHash === "string" ? { configHash: g.configHash } : {}),
+        ...(typeof g.inputsStamp === "string" ? { inputsStamp: g.inputsStamp } : {}),
+        ...(writingSystems ? { writingSystems } : {}),
+        ...(typeof g.hasScriptInventory === "boolean"
+          ? { hasScriptInventory: g.hasScriptInventory }
+          : {}),
+        ...(diagnostics.length > 0 ? { diagnostics } : {}),
+      },
+    ];
+  });
+  return out.length > 0 ? out : undefined;
+}
+
 /** Reads the identity fields of `ready`. Absent or mistyped fields are left out, never defaulted. */
 export function readyInfo(ready: ServeReady): ReadyInfo {
   const out: ReadyInfo = {};
@@ -57,10 +183,8 @@ export function readyInfo(ready: ServeReady): ReadyInfo {
       ...(typeof ready.configHash === "string" ? { configHash: ready.configHash } : {}),
     };
   }
-  const strings = (o: Record<string, unknown>, keys: string[]) =>
-    Object.fromEntries(keys.flatMap((k) => (typeof o[k] === "string" ? [[k, o[k]]] : [])));
   if (isObj(ready.grammarIdParts)) {
-    out.grammarIdParts = strings(ready.grammarIdParts, [
+    out.grammarIdParts = pickStrings(ready.grammarIdParts, [
       "semantic",
       "writingSystems",
       "engineBuild",
@@ -80,7 +204,7 @@ export function readyInfo(ready: ServeReady): ReadyInfo {
     )
       out.suggestStaging = { firstAnswerMs: first as number, timeoutMs: last as number };
   }
-  if (isObj(ready.engine)) out.engine = strings(ready.engine, ["version", "build"]);
+  if (isObj(ready.engine)) out.engine = pickStrings(ready.engine, ["version", "build"]);
   const diagnostics = readyDiagnostics(ready.diagnostics);
   if (diagnostics.length > 0) out.diagnostics = diagnostics;
   if (isObj(ready.limits)) {
@@ -88,12 +212,20 @@ export function readyInfo(ready: ServeReady): ReadyInfo {
       Object.entries(ready.limits).filter((e): e is [string, number] => typeof e[1] === "number"),
     );
   }
+  const writingSystems = readyWritingSystems(ready.writingSystems);
+  const dictionaries = readyDictionaries(ready.dictionaries);
+  const spellingMarks = readySpellingMarks(ready.spellingMarks);
+  const grammars = readyGrammars(ready.grammars);
   return {
     ...out,
     ...(typeof ready.inputsStamp === "string" ? { inputsStamp: ready.inputsStamp } : {}),
     ...(typeof ready.hasScriptInventory === "boolean"
       ? { hasScriptInventory: ready.hasScriptInventory }
       : {}),
+    ...(writingSystems ? { writingSystems } : {}),
+    ...(dictionaries ? { dictionaries } : {}),
+    ...(spellingMarks ? { spellingMarks } : {}),
+    ...(grammars ? { grammars } : {}),
   };
 }
 

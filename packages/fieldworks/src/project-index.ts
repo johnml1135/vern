@@ -4,13 +4,10 @@ import { type LdmlInfo, readLdml } from "./ldml.ts";
 import type {
   Allomorph,
   Entry,
-  IndexCounts,
   Msa,
   MultiStr,
   PartOfSpeech,
   Sense,
-  SpellingStatus,
-  Wordform,
   WsId,
   WsInfo,
 } from "./types.ts";
@@ -45,7 +42,6 @@ const CLASSES: ReadonlySet<string> = new Set([
   "MoUnclassifiedAffixMsa",
   "PartOfSpeech",
   "MoInflClass",
-  "WfiWordform",
 ]);
 
 interface MorphType {
@@ -76,12 +72,6 @@ interface RawSense {
   msa?: string;
 }
 
-const SPELLING: Record<string, SpellingStatus> = {
-  "0": "undecided",
-  "1": "correct",
-  "2": "incorrect",
-};
-
 const nonEmpty = (m: MultiStr): MultiStr | undefined => (Object.keys(m).length ? m : undefined);
 
 const fold = (s: string): string => s.normalize("NFC").trim().toLowerCase();
@@ -95,7 +85,6 @@ export class ProjectIndex {
   private readonly pos = new Map<string, PartOfSpeech & { parent?: string }>();
   private readonly msaOwner = new Map<string, string>();
   private readonly inflClassNames = new Set<string>();
-  private readonly wordformList: Wordform[] = [];
   private lang = {
     vern: [] as WsId[],
     analysis: [] as WsId[],
@@ -214,26 +203,7 @@ export class ProjectIndex {
           this.inflClassNames.add(fold(n));
         }
         break;
-      case "WfiWordform":
-        this.wordformList.push({
-          id: o.guid,
-          form: multi("Form"),
-          spellingStatus: SPELLING[f("SpellingStatus")?.val ?? "0"] ?? "unknown",
-        });
-        break;
     }
-  }
-
-  counts(): IndexCounts {
-    return {
-      entries: this.entries.size,
-      senses: this.senses.size,
-      allomorphs: this.allomorphs.size,
-      msas: this.msas.size,
-      partsOfSpeech: this.pos.size,
-      morphTypes: this.morphTypes.size,
-      wordforms: this.wordformList.length,
-    };
   }
 
   entryIds(): string[] {
@@ -440,10 +410,6 @@ export class ProjectIndex {
       ...(pos && { posAbbr: pos.abbreviation, posName: pos.name }),
       ...(s.msa && { msaId: s.msa }),
     };
-  }
-
-  wordforms(): Wordform[] {
-    return this.wordformList;
   }
 
   /** Load problems a user should see: writing systems whose LDML could not be read. */

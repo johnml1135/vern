@@ -3,9 +3,7 @@ import {
   type AcceptItem,
   type AcceptTarget,
   acceptRoots,
-  type ClassChoice,
   classPickerFromCatalog,
-  classPickerFromIndex,
   inactiveNotice,
   type LexiconDocument,
   type LexiconReport,
@@ -65,14 +63,6 @@ export function storeTarget(deps: StemStoreDeps, project: string): Result<Accept
       glossLanguage: gloss,
     },
   };
-}
-
-/** The project's classes for a picker: its parts of speech, none of them checked against the grammar. */
-export function projectClasses(deps: StemStoreDeps, project: string): ClassChoice[] {
-  const ix = deps.indexOf(project);
-  if (!ix) return [];
-  const analysis = ix.ws().find((w) => w.kind === "analysis" && w.isDefault)?.id ?? "en";
-  return classPickerFromIndex(ix, analysis);
 }
 
 /**

@@ -73,4 +73,120 @@ describe("readyInfo", () => {
     expect("inputsStamp" in readyInfo(base)).toBe(false);
     expect("inputsStamp" in readyInfo({ ...base, inputsStamp: 42 as never })).toBe(false);
   });
+
+  it("reads writingSystems, dictionaries, spellingMarks, and grammars", () => {
+    const stamp = "b".repeat(64);
+    const info = readyInfo({
+      ...base,
+      writingSystems: {
+        vernacular: [
+          { tag: "ar", direction: "rtl", defaultFont: "Scheherazade New", default: true },
+          { tag: "ar-fonipa", direction: "sideways", defaultFont: 7 },
+          { missingTag: true },
+        ],
+        analysis: [{ tag: "en", direction: "ltr", default: true }, { tag: "fr" }],
+      },
+      dictionaries: [
+        {
+          language: "en",
+          sourceId: "/packs/en",
+          sourceSha256: "deadbeef",
+          version: "1.0.0",
+          licence: "MIT",
+        },
+        { language: "fr" },
+      ],
+      spellingMarks: [
+        {
+          language: "en",
+          sourceSha256: "cafebabe",
+          correct: 2,
+          incorrect: 3,
+          projectGuid: "0d5d2ba6-bda0-45b2-b623-1d078a3b284e",
+        },
+        { language: "xx", sourceSha256: "bad", correct: -1, incorrect: 0 },
+      ],
+      grammars: [
+        {
+          grammarId: "pg1:aa:bb:0.51.0+1234",
+          grammarIdParts: { semantic: "aa", writingSystems: "bb", engineBuild: "0.51.0+1234" },
+          languages: ["ar", 5],
+          default: true,
+          configHash: "cc",
+          inputsStamp: stamp,
+          writingSystems: {
+            vernacular: [{ tag: "ar", direction: "rtl", default: true }],
+            analysis: [{ tag: "en", default: true }],
+          },
+          hasScriptInventory: true,
+          diagnostics: [{ level: "warning", code: "x", description: "d" }],
+        },
+        { notAGrammar: true },
+      ],
+    });
+    expect(info).toEqual({
+      writingSystems: {
+        vernacular: [
+          { tag: "ar", direction: "rtl", defaultFont: "Scheherazade New", default: true },
+          { tag: "ar-fonipa" },
+        ],
+        analysis: [{ tag: "en", direction: "ltr", default: true }, { tag: "fr" }],
+      },
+      dictionaries: [
+        {
+          language: "en",
+          sourceId: "/packs/en",
+          sourceSha256: "deadbeef",
+          version: "1.0.0",
+          licence: "MIT",
+        },
+      ],
+      spellingMarks: [
+        {
+          language: "en",
+          sourceSha256: "cafebabe",
+          correct: 2,
+          incorrect: 3,
+          projectGuid: "0d5d2ba6-bda0-45b2-b623-1d078a3b284e",
+        },
+      ],
+      grammars: [
+        {
+          grammarId: "pg1:aa:bb:0.51.0+1234",
+          grammarIdParts: { semantic: "aa", writingSystems: "bb", engineBuild: "0.51.0+1234" },
+          languages: ["ar"],
+          default: true,
+          configHash: "cc",
+          inputsStamp: stamp,
+          writingSystems: {
+            vernacular: [{ tag: "ar", direction: "rtl", default: true }],
+            analysis: [{ tag: "en", default: true }],
+          },
+          hasScriptInventory: true,
+          diagnostics: [{ level: "warning", code: "x", description: "d" }],
+        },
+      ],
+    });
+  });
+
+  it("omits writingSystems, dictionaries, spellingMarks, and grammars when empty or mistyped", () => {
+    expect(
+      readyInfo({
+        ...base,
+        writingSystems: { vernacular: [{ tag: "en" }] },
+        dictionaries: [],
+        spellingMarks: [],
+        grammars: [],
+      }),
+    ).toEqual({});
+    expect(
+      readyInfo({
+        ...base,
+        writingSystems: "nope",
+        dictionaries: "nope",
+        spellingMarks: {},
+        grammars: 42,
+      }),
+    ).toEqual({});
+  });
 });

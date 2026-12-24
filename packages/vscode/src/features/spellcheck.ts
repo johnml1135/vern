@@ -28,13 +28,7 @@ import {
   wordWriter,
 } from "@vern/extract";
 import * as vscode from "vscode";
-import {
-  projectClasses,
-  type StemStoreDeps,
-  saveNotice,
-  saveStems,
-  storeTarget,
-} from "../added-stems.ts";
+import { type StemStoreDeps, saveNotice, saveStems, storeTarget } from "../added-stems.ts";
 import { loadCodeExtractors } from "../code-extractors.ts";
 import type { LanguageHost } from "../language-host.ts";
 import type { OpenDocuments } from "../open-documents.ts";
@@ -461,7 +455,6 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
 
   const stores = deps.addedStems;
   const addedStems: AddedStemsPort | undefined = stores && {
-    classes: (project) => projectClasses(stores, project),
     async add(project, item) {
       const saved = await saveStems(
         {

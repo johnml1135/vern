@@ -54,16 +54,8 @@ describe("entry()", () => {
   });
 });
 
-test("counts", () => {
-  expect(ix.counts()).toEqual({
-    entries: 5,
-    senses: 6,
-    allomorphs: 6,
-    msas: 4,
-    partsOfSpeech: 2,
-    morphTypes: 4,
-    wordforms: 3,
-  });
+test("entryIds lists the indexed entries", () => {
+  expect(ix.entryIds()).toHaveLength(5);
 });
 
 describe("ws()", () => {
@@ -99,14 +91,6 @@ describe("ws()", () => {
       ldml: "repository",
     });
   });
-});
-
-test("wordforms() with spelling status", () => {
-  expect(ix.wordforms().map((w) => [w.form, w.spellingStatus])).toEqual([
-    [{ xx: "bamu" }, "correct"],
-    [{ xx: "baz" }, "incorrect"],
-    [{ ar: "كتب" }, "undecided"],
-  ]);
 });
 
 test("expandExemplar handles ranges, escapes and sequences", () => {

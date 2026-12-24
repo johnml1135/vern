@@ -360,6 +360,54 @@ export interface GrammarInfo {
   cacheable: boolean;
 }
 
+/** Script direction declared by a writing system's LDML (`ready.writingSystems`). */
+export type WritingSystemDirection = "ltr" | "rtl";
+
+/** One writing system entry reported by `ready.writingSystems` (display-only; absent LDML fields are omitted). */
+export interface ReadyWritingSystem {
+  tag: string;
+  direction?: WritingSystemDirection;
+  defaultFont?: string;
+  default?: boolean;
+}
+
+/** The primary project's current vernacular and analysis writing systems in project order (`ready.writingSystems`). */
+export interface ReadyWritingSystems {
+  vernacular: ReadyWritingSystem[];
+  analysis: ReadyWritingSystem[];
+}
+
+/** One loaded Hunspell dictionary pack reported by `ready.dictionaries`. */
+export interface ReadyDictionary {
+  language: string;
+  sourceId: string;
+  sourceSha256: string;
+  version: string;
+  licence: string;
+}
+
+/** One loaded spelling-marks document reported by `ready.spellingMarks`. */
+export interface ReadySpellingMarks {
+  language: string;
+  sourceSha256: string;
+  correct: number;
+  incorrect: number;
+  projectGuid?: string;
+}
+
+/** One grammar slot in a multi-grammar session (`ready.grammars[]`). */
+export interface ReadyGrammar {
+  grammarId: string;
+  grammarIdParts?: { semantic?: string; writingSystems?: string; engineBuild?: string };
+  languages?: string[];
+  default?: boolean;
+  configHash?: string;
+  inputsStamp?: string;
+  writingSystems?: ReadyWritingSystems;
+  hasScriptInventory?: boolean;
+  diagnostics?: ReadyDiagnostic[];
+}
+
 /** The rest of the `ready` identity, as sent. */
 export interface ReadyInfo {
   grammar?: GrammarInfo;
@@ -375,6 +423,14 @@ export interface ReadyInfo {
   readonly inputsStamp?: string | undefined;
   /** Whether the grammar has a non-empty script inventory (`ready.hasScriptInventory`, PanGloss #1441). */
   hasScriptInventory?: boolean;
+  /** Display-only writing systems for the primary project (`ready.writingSystems`, v0.51+); absent for XML grammars. */
+  writingSystems?: ReadyWritingSystems;
+  /** Loaded Hunspell dictionary packs (`ready.dictionaries`); absent when none are loaded. */
+  dictionaries?: ReadyDictionary[];
+  /** Loaded spelling-marks documents (`ready.spellingMarks`); absent when none are held. */
+  spellingMarks?: ReadySpellingMarks[];
+  /** All loaded grammars in a multi-grammar session (`ready.grammars`); omitted for single-grammar sessions. */
+  grammars?: ReadyGrammar[];
 }
 
 /**

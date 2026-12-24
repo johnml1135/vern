@@ -84,7 +84,7 @@ suite("vern extension", () => {
         fwdata,
       );
       assert.strictEqual(api.getProject(), fwdata);
-      assert.strictEqual(api.getIndex()?.counts().entries, 1);
+      assert.strictEqual(api.getIndex()?.entryIds().length, 1);
       assert.strictEqual(api.reloadPending, false);
       assert.strictEqual(api.engineState().kind, "idle", "the engine starts lazily");
 
@@ -131,13 +131,13 @@ suite("vern extension", () => {
       utimesSync(fwdata, new Date(), new Date(Date.now() + 10_000));
       void api.checkForChanges(); // resolves only when the notification is answered
       await until(() => api.reloadPending, "the reload prompt");
-      assert.strictEqual(api.getIndex()?.counts().entries, 1);
+      assert.strictEqual(api.getIndex()?.entryIds().length, 1);
       assert.strictEqual(api.engineState().kind, "ready", "the old engine runs until reload");
       const oldServe = pids(pidLog)[0] as number;
       assert.ok(alive(oldServe), "the serve on the old copy is running before the reload");
       await vscode.commands.executeCommand("vern.reloadProject");
       assert.strictEqual(api.reloadPending, false);
-      assert.strictEqual(api.getIndex()?.counts().entries, 2);
+      assert.strictEqual(api.getIndex()?.entryIds().length, 2);
       // The reload command returns when the old copy's serve is gone, not some time after: no wait, no timer. (The
       // engine state of the open project cannot say so: it follows the new copy, which the Words view starts on its own.)
       assert.strictEqual(alive(oldServe), false, "the serve on the old copy has exited");

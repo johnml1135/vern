@@ -42,7 +42,7 @@ suite("vern analysis", () => {
     chmodSync(bin, 0o755);
     await setSetting("pangloss.path", bin);
     await vscode.commands.executeCommand("vern.pickProject", { path });
-    assert.strictEqual(api.getIndex()?.counts().entries, 2);
+    assert.strictEqual(api.getIndex()?.entryIds().length, 2);
 
     const doc = await vscode.workspace.openTextDocument({
       content: "membaca waefrathi ng'ombe rata-rata",
