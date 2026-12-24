@@ -97,7 +97,7 @@ Vern leaves the file as you wrote it. Correct what the message names and save. T
 
 - A file whose `language` is not the project's language is refused by PanGloss; the others are still used. In the default language's file Vern warns about it. A file for another of the project's vernacular languages is waiting for a session of its own, so an edit to it on disk is only noted in the Vern output. If every file is refused, or you delete the last good one, Vern clears the policy PanGloss held, so a deleted file never stays in force.
 - Only the first folder of the workspace is read, and never a file named for no language (`default`).
-- A `[pack]` section in the file (a language pack to download) is shown but not downloaded yet: Vern has a safe downloader (HTTPS, a pinned `sha256`, only `github.com/sillsdev/` without asking), and nothing calls it in this version.
+- A `[pack]` section in the file (a language pack to download) is shown but not downloaded.
 
 ## Numbers and other words with no letter
 

@@ -3,10 +3,8 @@ import {
   type KeyboardEvent,
   type ReactNode,
   type Ref,
-  useId,
   useLayoutEffect,
   useRef,
-  useState,
 } from "react";
 
 // The shared control kit. Every control reads the `--vern-*` tokens from theme.css, which map to the host theme.
@@ -150,111 +148,6 @@ export function TextField({
   );
 }
 
-export interface ComboOption {
-  id: string;
-  label: ReactNode;
-}
-
-export interface ComboboxProps extends Omit<TextFieldProps, "onKeyDown" | "role" | "ref"> {
-  options: readonly ComboOption[];
-  onChoose: (option: ComboOption) => void;
-}
-
-/**
- * A text field with a popup list (ARIA combobox, list autocomplete). Typing or Down opens the list; Up and Down move the
- * active option, Enter chooses it, Escape and leaving the field close it. With no active option Enter calls `onEnter`.
- */
-export function Combobox({
-  options,
-  onChoose,
-  onChange,
-  onEnter,
-  onBlur,
-  ...field
-}: ComboboxProps) {
-  const base = useId();
-  const listId = `${base}-list`;
-  const optId = (i: number) => `${base}-opt-${i}`;
-  const [open, setOpen] = useState(false);
-  const [active, setActive] = useState(-1);
-  const shown = open && options.length > 0;
-  const activeIndex = shown && active >= 0 && active < options.length ? active : -1;
-  const choose = (o: ComboOption) => {
-    onChoose(o);
-    setOpen(false);
-    setActive(-1);
-  };
-  const onKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
-    const n = options.length;
-    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
-      if (n === 0) return;
-      e.preventDefault();
-      const down = e.key === "ArrowDown";
-      setOpen(true);
-      // The cycle has n + 1 stops: no active option (-1) and each option.
-      setActive(
-        !shown
-          ? down
-            ? 0
-            : n - 1
-          : ((((activeIndex + 1 + (down ? 1 : -1)) % (n + 1)) + n + 1) % (n + 1)) - 1,
-      );
-    } else if (e.key === "Enter" && activeIndex >= 0) {
-      e.preventDefault();
-      const o = options[activeIndex];
-      if (o) choose(o);
-    } else if (e.key === "Escape" && shown) {
-      e.preventDefault();
-      setOpen(false);
-      setActive(-1);
-    }
-  };
-  return (
-    <div className="vern-combobox">
-      <TextField
-        {...field}
-        role="combobox"
-        aria-autocomplete="list"
-        aria-haspopup="listbox"
-        aria-expanded={shown}
-        aria-controls={shown ? listId : undefined}
-        aria-activedescendant={activeIndex >= 0 ? optId(activeIndex) : undefined}
-        onChange={(v) => {
-          onChange(v);
-          setOpen(true);
-          setActive(-1);
-        }}
-        onEnter={onEnter}
-        onKeyDown={onKeyDown}
-        onBlur={(e) => {
-          onBlur?.(e);
-          // Options keep focus in the input (their mousedown is prevented), so a blur is always leaving.
-          setOpen(false);
-          setActive(-1);
-        }}
-      />
-      {shown ? (
-        <div id={listId} role="listbox" aria-label={field.label} className="vern-listbox">
-          {options.map((o, i) => (
-            // biome-ignore lint/a11y/useFocusableInteractive lint/a11y/useKeyWithClickEvents: the input owns focus and keys (aria-activedescendant)
-            <div
-              key={o.id}
-              id={optId(i)}
-              role="option"
-              aria-selected={i === activeIndex}
-              className="vern-option"
-              onMouseDown={(e) => e.preventDefault()}
-              onClick={() => choose(o)}
-            >
-              {o.label}
-            </div>
-          ))}
-        </div>
-      ) : null}
-    </div>
-  );
-}
-
 export type Tone = "ok" | "guessed" | "warn" | "none";
 
 /** A small read-only pill. `tone` colours its border. */
@@ -304,25 +197,6 @@ export function Badge({ children, title }: { children: ReactNode; title?: string
     <span className="vern-badge" title={title}>
       {children}
     </span>
-  );
-}
-
-export function SectionHeader({
-  children,
-  actions,
-  level = 3,
-}: {
-  children: ReactNode;
-  /** Icon buttons at the end of the line. */
-  actions?: ReactNode;
-  level?: 2 | 3 | 4;
-}) {
-  const H = `h${level}` as "h2" | "h3" | "h4";
-  return (
-    <H className="vern-section-header">
-      {children}
-      {actions ? <span className="vern-section-header-actions">{actions}</span> : null}
-    </H>
   );
 }
 

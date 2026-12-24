@@ -9,7 +9,6 @@ import {
   Codicon,
   EmptyState,
   IconButton,
-  SectionHeader,
   Tabs,
   TextField,
   ToggleChip,
@@ -74,19 +73,17 @@ describe("primitives", () => {
     expect(on).toHaveBeenCalledWith(true);
   });
 
-  it("chip, badge, codicon and header render", () => {
+  it("chip, badge and codicon render", () => {
     render(
       <>
         <Chip tone="ok">parsed</Chip>
         <Badge title="Count">3</Badge>
         <Codicon name="info" label="Info" />
-        <SectionHeader actions={<IconButton icon="refresh" label="Refresh" />}>Roots</SectionHeader>
       </>,
     );
     expect(screen.getByText("parsed").getAttribute("data-tone")).toBe("ok");
     expect(screen.getByTitle("Count").textContent).toBe("3");
     expect(screen.getByRole("img", { name: "Info" })).toBeTruthy();
-    expect(screen.getByRole("heading", { name: /Roots/ })).toBeTruthy();
   });
 
   it("tree rows expand, select and indent", () => {

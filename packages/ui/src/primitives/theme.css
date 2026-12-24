@@ -219,24 +219,6 @@ button.vern-pill[aria-pressed="true"] {
   border: 1px solid var(--vern-contrast);
 }
 
-/* SectionHeader */
-.vern-section-header {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  min-height: 22px;
-  margin: 0;
-  font-size: 0.85em;
-  font-weight: 700;
-  text-transform: uppercase;
-  color: var(--vern-muted);
-}
-.vern-section-header-actions {
-  margin-inline-start: auto;
-  display: flex;
-  gap: 2px;
-}
-
 /* TreeRow */
 .vern-tree-row {
   display: flex;
@@ -329,34 +311,6 @@ button.vern-pill[aria-pressed="true"] {
 }
 .vern-tree-actions {
   display: contents;
-}
-
-/* Combobox and listbox */
-.vern-combobox {
-  position: relative;
-}
-.vern-listbox {
-  position: absolute;
-  inset-inline: 0;
-  z-index: 10;
-  margin: 2px 0 0;
-  padding: 2px 0;
-  list-style: none;
-  max-height: 240px;
-  overflow-y: auto;
-  border: 1px solid var(--vern-border);
-  background: var(--vscode-editorWidget-background, var(--vscode-editor-background, Canvas));
-}
-.vern-option {
-  padding: 2px 8px;
-  cursor: pointer;
-}
-.vern-option:hover {
-  background: var(--vern-hover);
-}
-.vern-option[aria-selected="true"] {
-  background: var(--vern-select-bg);
-  color: var(--vern-select-fg);
 }
 
 /* Alert, Meter, ActionBar */

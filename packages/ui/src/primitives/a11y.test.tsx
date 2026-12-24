@@ -5,7 +5,6 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   ActionBar,
   Alert,
-  Combobox,
   Meter,
   TabPanel,
   Tabs,
@@ -160,115 +159,6 @@ describe("Tree", () => {
     fireEvent.click(b);
     expect(act).toHaveBeenCalledTimes(1);
     expect(toggle).not.toHaveBeenCalled();
-  });
-});
-
-function Pick({ onChoose, onEnter }: { onChoose: (id: string) => void; onEnter?: () => void }) {
-  const [v, setV] = useState("");
-  return (
-    <Combobox
-      label="Entry"
-      value={v}
-      onChange={setV}
-      onEnter={onEnter}
-      options={[
-        { id: "e1", label: "gato" },
-        { id: "e2", label: "gata" },
-      ]}
-      onChoose={(o) => onChoose(o.id)}
-    />
-  );
-}
-
-describe("Combobox", () => {
-  it("is closed until typing, then exposes combobox/listbox/option wiring", () => {
-    render(<Pick onChoose={() => {}} />);
-    const input = screen.getByRole("combobox", { name: "Entry" });
-    expect(input.getAttribute("aria-expanded")).toBe("false");
-    expect(screen.queryByRole("listbox")).toBeNull();
-    fireEvent.change(input, { target: { value: "ga" } });
-    expect(input.getAttribute("aria-expanded")).toBe("true");
-    const list = screen.getByRole("listbox");
-    expect(input.getAttribute("aria-controls")).toBe(list.id);
-    expect(screen.getAllByRole("option").map((o) => o.getAttribute("aria-selected"))).toEqual([
-      "false",
-      "false",
-    ]);
-  });
-
-  it("Up/Down move the active option; Enter chooses and closes", () => {
-    const choose = vi.fn();
-    const enter = vi.fn();
-    render(<Pick onChoose={choose} onEnter={enter} />);
-    const input = screen.getByRole("combobox");
-    fireEvent.change(input, { target: { value: "ga" } });
-    fireEvent.keyDown(input, { key: "ArrowDown" });
-    const opts = screen.getAllByRole("option");
-    expect(input.getAttribute("aria-activedescendant")).toBe(opts[0]?.id);
-    expect(opts[0]?.getAttribute("aria-selected")).toBe("true");
-    fireEvent.keyDown(input, { key: "ArrowDown" });
-    expect(input.getAttribute("aria-activedescendant")).toBe(opts[1]?.id);
-    fireEvent.keyDown(input, { key: "ArrowUp" });
-    expect(input.getAttribute("aria-activedescendant")).toBe(opts[0]?.id);
-    fireEvent.keyDown(input, { key: "Enter" });
-    expect(choose).toHaveBeenCalledWith("e1");
-    expect(enter).not.toHaveBeenCalled();
-    expect(screen.queryByRole("listbox")).toBeNull();
-    expect(input.getAttribute("aria-expanded")).toBe("false");
-  });
-
-  it("Enter with no active option falls through to onEnter; Escape closes", () => {
-    const choose = vi.fn();
-    const enter = vi.fn();
-    render(<Pick onChoose={choose} onEnter={enter} />);
-    const input = screen.getByRole("combobox");
-    fireEvent.change(input, { target: { value: "ga" } });
-    fireEvent.keyDown(input, { key: "Enter" });
-    expect(enter).toHaveBeenCalledTimes(1);
-    expect(choose).not.toHaveBeenCalled();
-    fireEvent.keyDown(input, { key: "Escape" });
-    expect(screen.queryByRole("listbox")).toBeNull();
-  });
-
-  it("Tab away closes the list; clicking an option still chooses", () => {
-    const choose = vi.fn();
-    render(<Pick onChoose={choose} />);
-    const input = screen.getByRole("combobox");
-    fireEvent.change(input, { target: { value: "ga" } });
-    expect(screen.getByRole("listbox")).toBeTruthy();
-    fireEvent.blur(input);
-    expect(screen.queryByRole("listbox")).toBeNull();
-    expect(input.getAttribute("aria-expanded")).toBe("false");
-    fireEvent.change(input, { target: { value: "gat" } });
-    const opt = screen.getByRole("option", { name: "gata" });
-    // The option's mousedown is default-prevented, so the input keeps focus and never blurs.
-    expect(fireEvent.mouseDown(opt)).toBe(false);
-    fireEvent.click(opt);
-    expect(choose).toHaveBeenCalledWith("e2");
-  });
-
-  it("takes toggles like a TextField", () => {
-    const on = vi.fn();
-    render(
-      <Combobox
-        label="Find"
-        value=""
-        onChange={() => {}}
-        options={[]}
-        onChoose={() => {}}
-        toggles={[{ text: "Aa", label: "Match case", pressed: false, onToggle: on }]}
-      />,
-    );
-    fireEvent.click(screen.getByRole("button", { name: "Match case" }));
-    expect(on).toHaveBeenCalledWith(true);
-  });
-
-  it("choosing by click works", () => {
-    const choose = vi.fn();
-    render(<Pick onChoose={choose} />);
-    fireEvent.change(screen.getByRole("combobox"), { target: { value: "g" } });
-    fireEvent.click(screen.getByRole("option", { name: "gata" }));
-    expect(choose).toHaveBeenCalledWith("e2");
   });
 });
 
