@@ -46,6 +46,7 @@ describe("ensureVSCode", () => {
   const options = () => ({
     cache: mkdtempSync(join(tmpdir(), "vern-vscode-cache-")),
     platform: "linux-x64",
+    wait: async () => {},
     ...fake(),
   });
 
@@ -124,6 +125,103 @@ describe("ensureVSCode", () => {
       await ensureVSCode("1.10.0", o);
       expect(await ensureVSCode("stable", o)).toContain("1.10.0");
       expect(o.downloads).toEqual(["1.9.0", "1.10.0"]);
+    } finally {
+      warn.mockRestore();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  // Retry tests.
+  const release = (...versions: string[]) =>
+    new Response(JSON.stringify(versions), { status: 200 });
+  const notOk = () => new Response("", { status: 503 });
+  const URL_PART = "update.code.visualstudio.com";
+
+  it("asks for the newest release again after failed tries, waiting 2 s then 5 s", async () => {
+    const o = options();
+    const waits: number[] = [];
+    o.wait = async (ms: number) => {
+      waits.push(ms);
+    };
+    const fetch = vi
+      .fn()
+      .mockRejectedValueOnce(new Error("reset"))
+      .mockResolvedValueOnce(notOk())
+      .mockResolvedValueOnce(release("1.2.3", "1.2.2"));
+    vi.stubGlobal("fetch", fetch);
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      expect(await ensureVSCode("stable", o)).toContain("1.2.3");
+      expect(fetch).toHaveBeenCalledTimes(3);
+      expect(waits).toEqual([2000, 5000]);
+      expect(warn).toHaveBeenCalledTimes(2);
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining("reset"));
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining("HTTP 503"));
+      expect(o.downloads).toEqual(["1.2.3"]);
+    } finally {
+      warn.mockRestore();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("names the address and keeps the original error as cause when the lookup fails three times", async () => {
+    const o = options();
+    const original = Object.assign(new Error(""), { code: "ENOTFOUND" });
+    const fetch = vi.fn(async () => {
+      throw original;
+    });
+    vi.stubGlobal("fetch", fetch);
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      const error = await ensureVSCode("stable", o).catch((e: unknown) => e as Error);
+      expect(error.message).toContain(URL_PART);
+      expect(error.message).toContain("3 times");
+      expect(error.cause).toBe(original);
+      expect(fetch).toHaveBeenCalledTimes(3);
+      expect(warn).toHaveBeenCalledTimes(3);
+      // An empty message gives way to the code.
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining("ENOTFOUND"));
+      expect(o.downloads).toEqual([]);
+    } finally {
+      warn.mockRestore();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("names the version, and starts each try with an empty staging folder, when a download fails three times", async () => {
+    const o = options();
+    const seen: string[][] = [];
+    o.download = async (x: { version: string; platform: string; cachePath: string }) => {
+      seen.push(readdirSync(x.cachePath));
+      writeFileSync(join(x.cachePath, "partial"), "");
+      throw new Error("socket hang up");
+    };
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      const error = await ensureVSCode("1.2.3", o).catch((e: unknown) => e as Error);
+      expect(error.message).toContain("download of VS Code 1.2.3");
+      expect(error.message).toContain("3 times");
+      expect(error.cause).toEqual(new Error("socket hang up"));
+      expect(seen).toEqual([[], [], []]);
+      expect(warn).toHaveBeenCalledTimes(3);
+      expect(readdirSync(o.cache).filter((n) => n.startsWith("vern-vscode-staging-"))).toEqual([]);
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it("uses the local copy when the lookup fails three times", async () => {
+    const o = options();
+    await ensureVSCode("1.9.0", o);
+    const fetch = vi.fn(async () => {
+      throw new Error("offline");
+    });
+    vi.stubGlobal("fetch", fetch);
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      expect(await ensureVSCode("stable", o)).toContain("1.9.0");
+      expect(fetch).toHaveBeenCalledTimes(3);
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining("using 1.9.0"));
     } finally {
       warn.mockRestore();
       vi.unstubAllGlobals();

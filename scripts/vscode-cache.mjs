@@ -22,6 +22,10 @@ const STAGING = "vern-vscode-staging-";
 /** Old versions are removed when a new one is installed; the one before it stays for runs that already use it. */
 const KEEP = 2;
 const DAY_MS = 24 * 60 * 60 * 1000;
+// Waits before the second and third try of a lookup or a download: a network that is down for a moment is common.
+const RETRY_WAITS_MS = [2_000, 5_000];
+const TRIES = RETRY_WAITS_MS.length + 1;
+const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
 
 export function vscodeCachePath(env = process.env, platform = process.platform, home = homedir()) {
   if (env.VERN_VSCODE_CACHE) return env.VERN_VSCODE_CACHE;
@@ -62,13 +66,39 @@ const installed = (cache, platform) =>
 // The proxy settings npm_config_proxy and npm_config_https_proxy are not read here (the library's download does read
 // them): behind such a proxy this fails, and a run with an empty cache with it.
 
-async function latestStable(cache, platform) {
+/**
+ * Runs `step` up to TRIES times. Each failed try is reported with console.warn, naming `what` and the reason; after the
+ * last one the error names `what` again and keeps the original as its cause.
+ */
+async function attempt(what, step, wait) {
+  for (let n = 1; ; n++) {
+    try {
+      return await step();
+    } catch (e) {
+      const reason = e.message || e.code || String(e);
+      if (n === TRIES) {
+        console.warn(`${what} failed (try ${n} of ${TRIES}): ${reason}`);
+        throw new Error(`${what} failed ${TRIES} times: ${reason}`, { cause: e });
+      }
+      console.warn(`${what} failed (try ${n} of ${TRIES}): ${reason}; trying again`);
+      await wait(RETRY_WAITS_MS[n - 1]);
+    }
+  }
+}
+
+async function latestStable(cache, platform, wait) {
   try {
-    const response = await fetch(`${RELEASES}?released=true`, {
-      signal: AbortSignal.timeout(15_000),
-    });
-    if (!response.ok) throw new Error(`${RELEASES}: HTTP ${response.status}`);
-    return (await response.json())[0];
+    return await attempt(
+      `lookup at ${RELEASES}`,
+      async () => {
+        const response = await fetch(`${RELEASES}?released=true`, {
+          signal: AbortSignal.timeout(15_000),
+        });
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        return (await response.json())[0];
+      },
+      wait,
+    );
   } catch (e) {
     const [local] = installed(cache, platform);
     if (!local) throw e;
@@ -122,19 +152,29 @@ export async function ensureVSCode(
     platform = buildPlatform(),
     download = downloadAndUnzipVSCode,
     latest = latestStable,
+    wait = sleep,
   } = {},
 ) {
   // `vscode-test --code-version` would be silently ignored: the configs name the executable themselves.
   if (process.argv.some((a) => /^--code-?version/i.test(a)))
     throw new Error("--code-version is not supported: these tests run the newest stable VS Code");
   mkdirSync(cache, { recursive: true });
-  const number = version === "stable" ? await latest(cache, platform) : version;
+  const number = version === "stable" ? await latest(cache, platform, wait) : version;
   const name = `vscode-${platform}-${number}`;
   const final = join(cache, name);
   if (!existsSync(join(final, COMPLETE))) {
-    const staging = mkdtempSync(join(cache, STAGING));
+    let staging;
     try {
-      await download({ version: number, platform, cachePath: staging });
+      // Each try gets a folder of its own, empty: what a failed try left behind is removed first.
+      await attempt(
+        `download of VS Code ${number}`,
+        async () => {
+          if (staging) cleanup(staging, () => remove(staging));
+          staging = mkdtempSync(join(cache, STAGING));
+          await download({ version: number, platform, cachePath: staging });
+        },
+        wait,
+      );
       // A folder without the marker is nobody's work in progress: only whole ones are renamed to this name.
       if (!existsSync(join(final, COMPLETE))) rmSync(final, { recursive: true, force: true });
       try {
@@ -143,7 +183,7 @@ export async function ensureVSCode(
         if (!existsSync(join(final, COMPLETE))) throw e;
       }
     } finally {
-      cleanup(staging, () => remove(staging));
+      if (staging) cleanup(staging, () => remove(staging));
     }
   }
   prune(cache, platform, number);
