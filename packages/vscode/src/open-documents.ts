@@ -11,6 +11,7 @@ import {
   readBlockSteps,
   type SlicePriority,
   SliceScheduler,
+  type SliceTask,
   scanBlocks,
   type TextSource,
 } from "@vern/extract";
@@ -71,6 +72,7 @@ export interface DocumentView {
   readonly languageId: string;
   readonly version: number;
   readonly lineCount: number;
+  readonly isClosed?: boolean;
 }
 
 /** One change an editor reports: a range of the text before the change, and what replaced it. */
@@ -235,7 +237,7 @@ class Entry<V extends DocumentView> implements Doc<V> {
   #outlines = new Map<string, BlockOutline>();
   /** The last outline of an earlier text, for the next scan to search only around the edit. */
   #previous = new Map<string, BlockOutline>();
-  #scanning = new Map<string, Promise<BlockOutline | undefined>>();
+  #scanning = new Map<string, SliceTask<BlockOutline>>();
   #source: TextSource | undefined;
   #sourceVersion = -1;
   alive = true;
@@ -310,17 +312,20 @@ class Entry<V extends DocumentView> implements Doc<V> {
     const key = formatKey(format);
     const cached = this.#outlines.get(key);
     if (cached) return Promise.resolve(cached);
+    const wantedPriority = priority ?? this.#defaultPriority();
     let shared = this.#scanning.get(key);
-    if (!shared) {
+    if (shared) {
+      if (wantedPriority === "interactive") shared.promote("interactive");
+    } else {
       const version = this.version;
       const epoch = this.#outlineEpoch;
       const scanSignal = AbortSignal.any([this.signal, this.#outlineAbort.signal]);
       const previous = this.#previous.get(key);
-      shared = drive(scanBlocks(this.source(), format, { signal: scanSignal, previous }), {
-        signal: scanSignal,
-        scheduler: this.#scheduler,
-        priority: priority ?? this.#defaultPriority(),
-      }).then(
+      const task = this.#scheduler.schedule(
+        scanBlocks(this.source(), format, { signal: scanSignal, previous }),
+        { signal: scanSignal, priority: wantedPriority },
+      );
+      const promise = task.promise.then(
         (result) => {
           if (this.#scanning.get(key) === shared) this.#scanning.delete(key);
           if (
@@ -342,9 +347,10 @@ class Entry<V extends DocumentView> implements Doc<V> {
           return undefined;
         },
       );
+      shared = { promise, promote: task.promote };
       this.#scanning.set(key, shared);
     }
-    return signal ? awaitWithAbort(shared, signal) : shared;
+    return signal ? awaitWithAbort(shared.promise, signal) : shared.promise;
   }
 
   readBlock(
@@ -432,10 +438,10 @@ export class OpenDocuments<V extends DocumentView> {
 
   /**
    * Returns the record for `view`, opening it if no record exists for its URI.
-   * Returns `undefined` if disposed or if a newer open of the same URI owns the record.
+   * Returns `undefined` if disposed, `view` is closed, or a newer open of the same URI owns the record.
    */
   ensure(view: V): Doc<V> | undefined {
-    if (this.#disposed) return undefined;
+    if (this.#disposed || view.isClosed) return undefined;
     const key = view.uri.toString();
     const existing = this.#records.get(key);
     if (existing) return existing.view === view ? existing : undefined;

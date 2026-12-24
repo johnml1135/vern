@@ -3,6 +3,7 @@ import {
   blockFormatOf,
   markdownExtractor,
   plainTextExtractor,
+  SliceScheduler,
   stringSource,
   type TextSource,
 } from "@vern/extract";
@@ -394,7 +395,7 @@ describe("OpenDocuments (slim ADR 0005 record)", () => {
       ]),
     ).toEqual([0, 1]);
 
-    // Default margin of 40 lines covers nearby lines without pulling in distant blocks.
+    // A margin of 5 lines covers nearby lines without pulling in distant blocks.
     const nearRanges = visibleLineOffsetRanges(rec.source(), [{ start: 0, end: 0 }], 5);
     expect(intersectingBlockIndices(outline, nearRanges)).toEqual([0]);
 
@@ -402,8 +403,12 @@ describe("OpenDocuments (slim ADR 0005 record)", () => {
     expect(rec.visibleBlocks(outline, undefined, 5)).toEqual([0]);
   });
 
-  it("ensure() opens missing docs without replacing newer opens, and clear() keeps the instance reusable", () => {
+  it("ensure() rejects closed docs, keeps newer opens, and clear() keeps the instance reusable", () => {
     const { docs, closed } = setup();
+    const closedDoc = Object.assign(new FakeDoc("closed", "gone"), { isClosed: true });
+    expect(docs.ensure(closedDoc)).toBeUndefined();
+    expect(docs.all()).toEqual([]);
+
     const first = new FakeDoc("a", "one");
     const rec1 = docs.ensure(first);
     expect(rec1).toBeDefined();
@@ -426,8 +431,64 @@ describe("OpenDocuments (slim ADR 0005 record)", () => {
     expect(docs.get("b")).toBe(rec3);
   });
 
+  it("promotes an in-flight background outline scan when an interactive caller joins it", async () => {
+    const clock = { now: 0 };
+    const log: string[] = [];
+    const scheduler = new SliceScheduler({
+      sliceMs: 4.5,
+      now: () => clock.now,
+      yieldTurn: async () => {},
+    });
+    const docs = new OpenDocuments<FakeDoc>({
+      log: () => {},
+      source: (d) => {
+        const base = d.toSource();
+        return {
+          ...base,
+          text: (from, to) => {
+            log.push(`scan:${d.path}`);
+            return base.text(from, to);
+          },
+        };
+      },
+      scheduler,
+    });
+
+    // Queue a background blocker task first, then a background outline scan behind it.
+    const blocker = scheduler.run(
+      (function* () {
+        for (let i = 0; i < 3; i++) {
+          log.push(`blocker:${i}`);
+          clock.now += 1;
+          yield;
+        }
+        return "done";
+      })(),
+      { priority: "background" },
+    );
+
+    const doc = new FakeDoc("promoted", "alpha\n\nbeta\n\ngamma");
+    const rec = docs.ensure(doc);
+    if (!rec) throw new Error("expected record");
+    const bgOutline = rec.outline(mdFormat, undefined, "background");
+    const fgOutline = rec.outline(mdFormat, undefined, "interactive");
+
+    const [b, oBg, oFg] = await Promise.all([blocker, bgOutline, fgOutline]);
+    expect(b).toBe("done");
+    expect(oBg).toBeDefined();
+    expect(oFg).toBe(oBg);
+    // Promoting the outline scan must run it ahead of the queued background blocker.
+    expect(log.indexOf("scan:promoted")).toBeLessThan(log.indexOf("blocker:0"));
+  });
+
   it("shares one SliceScheduler across outline() and readBlock()", async () => {
-    const { docs } = setup();
+    const scheduler = new SliceScheduler({ yieldTurn: async () => {} });
+    const docs = new OpenDocuments<FakeDoc>({
+      log: () => {},
+      source: (d) => d.toSource(),
+      scheduler,
+    });
+    expect(docs.scheduler).toBe(scheduler);
     const doc = new FakeDoc("a", "alpha\n\nbeta\n\ngamma");
     const rec = docs.ensure(doc);
     if (!rec) throw new Error("expected record");

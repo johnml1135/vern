@@ -528,7 +528,12 @@ export function register(
     lenses?.dispose();
     hover = vscode.languages.registerHoverProvider(selector(), {
       async provideHover(doc, pos, token) {
-        if (!settings().enabled || !deps.hasProject() || token.isCancellationRequested)
+        if (
+          !settings().enabled ||
+          !deps.hasProject() ||
+          doc.isClosed ||
+          token.isCancellationRequested
+        )
           return undefined;
         const rec = deps.openDocs.ensure(doc);
         if (!rec) return undefined;

@@ -509,7 +509,7 @@ export function register(context: vscode.ExtensionContext, deps: AnalysisDeps): 
     hover?.dispose();
     hover = vscode.languages.registerHoverProvider(selector(), {
       async provideHover(doc, pos, token) {
-        if (!hasProject()) return undefined;
+        if (!hasProject() || doc.isClosed) return undefined;
         const startVersion = doc.version;
         const rec = deps.openDocs.ensure(doc);
         if (!rec) return undefined;

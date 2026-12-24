@@ -18,10 +18,16 @@ export interface SliceTaskOptions {
   readonly signal?: AbortSignal | undefined;
 }
 
+export interface SliceTask<T> {
+  readonly promise: Promise<T | undefined>;
+  /** Promotes a queued or running task to `priority` (upgrades only: `"background"` -> `"interactive"`). */
+  promote(priority: SlicePriority): void;
+}
+
 type GenEntry = {
   readonly kind: "gen";
   readonly steps: Generator<void, unknown>;
-  readonly priority: SlicePriority;
+  priority: SlicePriority;
   readonly signal: AbortSignal | undefined;
   readonly resolve: (value: unknown) => void;
   readonly reject: (reason: unknown) => void;
@@ -31,7 +37,7 @@ type GenEntry = {
 
 type TurnEntry = {
   readonly kind: "turn";
-  readonly priority: SlicePriority;
+  priority: SlicePriority;
   readonly signal: AbortSignal | undefined;
   readonly resolve: (admitted: boolean) => void;
   cleanup: () => void;
@@ -56,6 +62,7 @@ export class SliceScheduler {
   readonly #yieldTurn: () => Promise<void>;
   readonly #interactive: QueueEntry[] = [];
   readonly #background: QueueEntry[] = [];
+  #activeEntry: QueueEntry | undefined;
   #scheduled = false;
   #running = false;
   #disposed = false;
@@ -82,13 +89,26 @@ export class SliceScheduler {
     steps: Generator<void, T | undefined>,
     options: SliceTaskOptions = {},
   ): Promise<T | undefined> {
+    return this.schedule(steps, options).promise;
+  }
+
+  /**
+   * Same as `run()`, returning a handle whose `promote("interactive")` upgrades an in-flight background
+   * task into the interactive queue without waiting for the current background backlog.
+   */
+  schedule<T>(steps: Generator<void, T | undefined>, options: SliceTaskOptions = {}): SliceTask<T> {
     const priority = options.priority ?? "interactive";
     const signal = options.signal;
     if (this.#disposed || signal?.aborted) {
-      steps.return(undefined);
-      return Promise.resolve(undefined);
+      try {
+        steps.return(undefined);
+      } catch {
+        // Closing a caller-supplied generator must not throw during scheduling.
+      }
+      return { promise: Promise.resolve(undefined), promote: () => {} };
     }
-    return new Promise<T | undefined>((resolve, reject) => {
+    let entryRef!: GenEntry;
+    const promise = new Promise<T | undefined>((resolve, reject) => {
       const queue = this.#queueFor(priority);
       const entry: GenEntry = {
         kind: "gen",
@@ -100,10 +120,15 @@ export class SliceScheduler {
         cleanup: () => {},
         settled: false,
       };
-      this.#attachAbort(queue, entry);
+      entryRef = entry;
+      this.#attachAbort(entry);
       queue.push(entry);
       this.#schedulePump();
     });
+    return {
+      promise,
+      promote: (next: SlicePriority) => this.#promoteEntry(entryRef, next),
+    };
   }
 
   /**
@@ -122,7 +147,7 @@ export class SliceScheduler {
         cleanup: () => {},
         settled: false,
       };
-      this.#attachAbort(queue, entry);
+      this.#attachAbort(entry);
       queue.push(entry);
       this.#schedulePump();
     });
@@ -135,7 +160,7 @@ export class SliceScheduler {
     for (const queue of [this.#interactive, this.#background]) {
       while (queue.length > 0) {
         const entry = queue.shift() as QueueEntry;
-        if (!entry.settled) this.#cancelEntry(entry);
+        if (!entry.settled && entry !== this.#activeEntry) this.#cancelEntry(entry);
       }
     }
   }
@@ -144,11 +169,25 @@ export class SliceScheduler {
     return priority === "interactive" ? this.#interactive : this.#background;
   }
 
-  #attachAbort(queue: QueueEntry[], entry: QueueEntry): void {
+  #promoteEntry(entry: QueueEntry, next: SlicePriority): void {
+    if (this.#disposed || entry.settled || next !== "interactive" || entry.priority === next)
+      return;
+    const from = this.#background;
+    const idx = from.indexOf(entry);
+    if (idx < 0) return;
+    from.splice(idx, 1);
+    entry.priority = "interactive";
+    this.#interactive.push(entry);
+    this.#schedulePump();
+  }
+
+  #attachAbort(entry: QueueEntry): void {
     const signal = entry.signal;
     if (!signal) return;
     const onAbort = () => {
-      removeEntry(queue, entry);
+      // Never call steps.return() synchronously while steps.next() is on the stack (throws "Generator is already running").
+      if (entry === this.#activeEntry) return;
+      removeEntry(this.#queueFor(entry.priority), entry);
       if (!entry.settled) this.#cancelEntry(entry);
     };
     signal.addEventListener("abort", onAbort, { once: true });
@@ -166,6 +205,8 @@ export class SliceScheduler {
       if (entry.kind === "gen") {
         try {
           entry.steps.return(undefined);
+        } catch {
+          // A finally-block throw during abort must not escape AbortController.abort().
         } finally {
           entry.resolve(undefined);
         }
@@ -190,7 +231,7 @@ export class SliceScheduler {
     this.#running = true;
     try {
       while (!this.#disposed && this.pending > 0) {
-        const sliceStart = this.#now();
+        let sliceStart = this.#now();
         let ranAny = false;
         let alreadyYielded = false;
         while (!this.#disposed && this.pending > 0) {
@@ -205,37 +246,44 @@ export class SliceScheduler {
           if (entry.kind === "turn") {
             // Yield to the host first so input/I/O can run and arriving interactive work can preempt.
             await this.#yieldTurn();
+            // Reset the slice clock after yielding so arriving work gets a full fresh slice budget.
+            sliceStart = this.#now();
             alreadyYielded = true;
             if (this.#disposed) break;
             if (entry.settled || entry.signal?.aborted) {
-              removeEntry(queue, entry);
+              removeEntry(this.#queueFor(entry.priority), entry);
               if (!entry.settled) this.#cancelEntry(entry);
               continue;
             }
             if (entry.priority === "background" && this.#interactive.length > 0) {
               continue;
             }
-            removeEntry(queue, entry);
+            removeEntry(this.#queueFor(entry.priority), entry);
             this.#settleEntry(entry, () => entry.resolve(true));
-            // Give the admitted caller's microtask continuation a turn before pumping further work.
-            await Promise.resolve();
+            // Yield before pumping any remaining queued task so the admitted caller runs in its own slice turn.
+            if (this.pending > 0) {
+              await this.#yieldTurn();
+            }
             break;
           }
           ranAny = true;
           let step: IteratorResult<void, unknown>;
           try {
+            this.#activeEntry = entry;
             step = entry.steps.next();
           } catch (err) {
-            removeEntry(queue, entry);
+            removeEntry(this.#queueFor(entry.priority), entry);
             this.#settleEntry(entry, () => entry.reject(err));
             continue;
+          } finally {
+            this.#activeEntry = undefined;
           }
           if (step.done) {
-            removeEntry(queue, entry);
+            removeEntry(this.#queueFor(entry.priority), entry);
             const aborted = entry.signal?.aborted === true;
             this.#settleEntry(entry, () => entry.resolve(aborted ? undefined : step.value));
-          } else if (entry.signal?.aborted) {
-            removeEntry(queue, entry);
+          } else if (entry.signal?.aborted || this.#disposed) {
+            removeEntry(this.#queueFor(entry.priority), entry);
             this.#cancelEntry(entry);
           }
         }

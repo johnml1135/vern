@@ -273,7 +273,7 @@ const asDoc = (d: vscode.TextDocument): vscode.TextDocument & SpellDoc => {
   const wrapped = Object.create(d, {
     key: { get: () => d.uri.toString() },
   }) as vscode.TextDocument & SpellDoc;
-  rawDocs.set(wrapped, d);
+  rawDocs.set(wrapped, rawDocs.get(d) ?? d);
   return wrapped;
 };
 const rawDoc = (d: vscode.TextDocument): vscode.TextDocument => rawDocs.get(d) ?? d;
@@ -728,7 +728,9 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
       published.add(doc.key);
       const named = findings.find((f) => f.lang);
       showKeyboard(named?.lang ? { lang: named.lang, project: named.project } : undefined);
-      const len = deps.openDocs.ensure(rawDoc(doc))?.source().length ?? 0;
+      const raw = rawDoc(doc);
+      if (raw.isClosed) return;
+      const len = deps.openDocs.of(raw)?.source().length ?? marked.get(doc.key)?.docLength ?? 0;
       marked.set(doc.key, {
         doc,
         docLength: len,
@@ -841,8 +843,10 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
 
   /** Writes over words that are not their file text (#685, #686), from the outline the last check kept: no scan of the file for a menu. */
   const writerFor = (doc: vscode.TextDocument): WordWriter | undefined => {
+    const raw = rawDoc(doc);
+    if (raw.isClosed) return undefined;
     const outline = controller.outlineOf(asDoc(doc));
-    const source = deps.openDocs.ensure(rawDoc(doc))?.source();
+    const source = deps.openDocs.of(raw)?.source();
     return outline && source && wordWriter(source, outline);
   };
 

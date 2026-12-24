@@ -25,6 +25,7 @@ export {
   type SlicePriority,
   SliceScheduler,
   type SliceSchedulerOptions,
+  type SliceTask,
   type SliceTaskOptions,
   scanBlocks,
   stringSource,

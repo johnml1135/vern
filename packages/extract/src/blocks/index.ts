@@ -16,6 +16,7 @@ export {
   type SlicePriority,
   SliceScheduler,
   type SliceSchedulerOptions,
+  type SliceTask,
   type SliceTaskOptions,
 } from "./scheduler.ts";
 export { RANGE_CHARS, rangeText, stringSource, type TextSource } from "./source.ts";

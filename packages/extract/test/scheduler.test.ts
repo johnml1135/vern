@@ -227,4 +227,125 @@ describe("SliceScheduler", () => {
     expect(await Promise.all([bg, fg])).toEqual(["bg", "fg"]);
     expect(log).toEqual(["fg:0", "fg:1", "bg:0", "bg:1"]);
   });
+
+  it("defers generator cleanup when abort() fires synchronously inside steps.next()", async () => {
+    const clock = { now: 0 };
+    let closed = false;
+    let abortThrew: unknown;
+    const scheduler = new SliceScheduler({
+      now: () => clock.now,
+      yieldTurn: async () => {},
+    });
+
+    const ac = new AbortController();
+    const gen = (function* () {
+      try {
+        try {
+          ac.abort();
+        } catch (err) {
+          abortThrew = err;
+        }
+        yield;
+        return "unreachable";
+      } finally {
+        closed = true;
+      }
+    })();
+
+    const result = await scheduler.run(gen, { signal: ac.signal });
+    expect(abortThrew).toBeUndefined();
+    expect(result).toBeUndefined();
+    expect(closed).toBe(true);
+  });
+
+  it("yields after resolving nextTurn when another task is queued so callers do not share a slice", async () => {
+    const clock = { now: 0 };
+    const log: string[] = [];
+    let yields = 0;
+    const scheduler = new SliceScheduler({
+      sliceMs: 4.5,
+      now: () => clock.now,
+      // Mimic setTimeout(0): run the yield on the next tick after already-queued microtasks.
+      yieldTurn: () =>
+        new Promise<void>((r) =>
+          queueMicrotask(() => {
+            yields++;
+            log.push(`yield:${yields}`);
+            r();
+          }),
+        ),
+    });
+
+    const turn = scheduler.nextTurn("background").then((ok) => {
+      log.push(`turn:${ok}`);
+      return ok;
+    });
+    const bg = scheduler.run(stepper("bg", 1, log, 1, clock), { priority: "background" });
+
+    expect(await turn).toBe(true);
+    expect(await bg).toBe("bg");
+    // yield:1 admits `turn`; yield:2 separates `turn`'s continuation from `bg`.
+    expect(log).toEqual(["yield:1", "turn:true", "yield:2", "bg:0"]);
+  });
+
+  it("resets sliceStart after yieldTurn so arriving interactive work gets a full slice budget", async () => {
+    const clock = { now: 0 };
+    const log: string[] = [];
+    let injected = false;
+    let fgPromise: Promise<string | undefined> | undefined;
+    const scheduler = new SliceScheduler({
+      sliceMs: 4.5,
+      now: () => clock.now,
+      yieldTurn: async () => {
+        log.push(`yield@${clock.now}`);
+        if (!injected) {
+          injected = true;
+          // Simulate a long idle yield (> sliceMs) before interactive work arrives.
+          clock.now += 10;
+          fgPromise = scheduler.run(stepper("fg", 2, log, 1, clock), { priority: "interactive" });
+        }
+      },
+    });
+
+    const ok = await scheduler.nextTurn("background");
+    expect(ok).toBe(true);
+    expect(await fgPromise).toBe("fg");
+    // Both fg:0 and fg:1 run inside one fresh slice after the 10 ms yield, without yielding after fg:0.
+    expect(log).toEqual(["yield@0", "fg:0", "fg:1", "yield@12"]);
+  });
+
+  it("promote() upgrades a queued background task to interactive ahead of other background tasks", async () => {
+    const clock = { now: 0 };
+    const log: string[] = [];
+    const scheduler = new SliceScheduler({
+      sliceMs: 4.5,
+      now: () => clock.now,
+      yieldTurn: async () => {},
+    });
+
+    const firstBg = scheduler.run(stepper("bg1", 2, log, 1, clock), { priority: "background" });
+    const secondBg = scheduler.schedule(stepper("bg2", 2, log, 1, clock), {
+      priority: "background",
+    });
+    secondBg.promote("interactive");
+
+    expect(await Promise.all([firstBg, secondBg.promise])).toEqual(["bg1", "bg2"]);
+    expect(log).toEqual(["bg2:0", "bg2:1", "bg1:0", "bg1:1"]);
+  });
+
+  it("dispose() cancels queued generator and turn entries cleanly", async () => {
+    const clock = { now: 0 };
+    const scheduler = new SliceScheduler({
+      now: () => clock.now,
+      yieldTurn: async () => {},
+    });
+
+    const genPromise = scheduler.run(stepper("bg", 2, [], 1, clock), { priority: "background" });
+    const turnPromise = scheduler.nextTurn("background");
+    scheduler.dispose();
+
+    expect(await genPromise).toBeUndefined();
+    expect(await turnPromise).toBe(false);
+    expect(scheduler.pending).toBe(0);
+  });
 });
