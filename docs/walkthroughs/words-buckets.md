@@ -84,6 +84,10 @@ After a new text comes in there may be dozens of names, loan words, or roots of 
 
 For **This word is fine** and **Ignore Word**, Vern lists the words, all ticked, and its title says how many it will update. Untick any that do not belong and press Enter. Escape writes nothing. Words from different projects are shown with their project name and written once per language list (`.pangloss/word-lists.<language>.toml`). One message says how many words were updated, and the view rechecks them once per language list.
 
+![The list of selected words to ignore, all ticked, with the count in the title](img/words-decide-checklist.light.png)
+
+![The same in the dark theme](img/words-decide-checklist.dark.png)
+
 For **Add Root**, select several words:
 
 ![Four words selected in the Unknown group](img/words-add-roots-select.light.png)
