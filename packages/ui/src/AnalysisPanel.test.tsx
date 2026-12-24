@@ -307,6 +307,72 @@ describe("AnalysisPanel selection", () => {
       within(region).getByText(membacanya.analyses.map((a) => a.surface).join(" | ")),
     ).toBeTruthy();
   });
+
+  it("notes words skipped for having no language marked, singular and plural, and hides the note when 0 or absent", () => {
+    const view = show(selectionState, none);
+    const region = () => screen.getByRole("region", { name: "Selection" });
+    expect(within(region()).queryByText(/no language marked/)).toBeNull();
+
+    view.rerender(
+      <AnalysisPanel
+        state={{
+          ...selectionState,
+          selection: {
+            ...(selectionState.selection as NonNullable<PanelState["selection"]>),
+            skippedNoLanguage: 0,
+          },
+        }}
+        loadEntry={none}
+      />,
+    );
+    expect(within(region()).queryByText(/no language marked/)).toBeNull();
+
+    view.rerender(
+      <AnalysisPanel
+        state={{
+          ...selectionState,
+          selection: {
+            ...(selectionState.selection as NonNullable<PanelState["selection"]>),
+            skippedNoLanguage: 1,
+          },
+        }}
+        loadEntry={none}
+      />,
+    );
+    expect(within(region()).getByText("1 word with no language marked was skipped.")).toBeTruthy();
+
+    view.rerender(
+      <AnalysisPanel
+        state={{
+          ...selectionState,
+          selection: {
+            ...(selectionState.selection as NonNullable<PanelState["selection"]>),
+            skippedNoLanguage: 3,
+          },
+        }}
+        loadEntry={none}
+      />,
+    );
+    expect(
+      within(region()).getByText("3 words with no language marked were skipped."),
+    ).toBeTruthy();
+
+    view.rerender(
+      <AnalysisPanel
+        state={{
+          ...selectionState,
+          selection: {
+            ...(selectionState.selection as NonNullable<PanelState["selection"]>),
+            skippedNoLanguage: 1200,
+          },
+        }}
+        loadEntry={none}
+      />,
+    );
+    expect(
+      within(region()).getByText("1,200 words with no language marked were skipped."),
+    ).toBeTruthy();
+  });
 });
 
 describe("AnalysisPanel selection across projects", () => {

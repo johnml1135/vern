@@ -39,6 +39,8 @@ export interface SelectionState {
   total: number;
   /** PanGloss took other Added stems after this list was analyzed. */
   stemsChanged?: true;
+  /** Words in the selection or document skipped because they carry no language (#680). */
+  skippedNoLanguage?: number;
 }
 
 /** A stem the person added, as the roots file holds it now. */

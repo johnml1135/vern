@@ -4,6 +4,8 @@ Releases are also listed, with generated notes, on the [GitHub releases page](ht
 
 ## Unreleased
 
+- **The Analysis list says when words were skipped for having no language.** In a FieldWorks Markdown (`*.fw.md`) file, selecting tagged and untagged words (or analyzing the whole file) notes how many words with no language marked were skipped, and selecting only untagged words says so instead of "no vernacular words there" ([#680](https://github.com/johnml1135/vern/issues/680)).
+
 - **Ignore Word** and **This word is fine** in the Words view now work on all selected unknown rows, with the same untickable checklist and left-out row count as **Add Root**. Words are written once per language list and reclassified together ([#570](https://github.com/johnml1135/vern/issues/570)).
 
 - **The Root finder now says when a reload, close, or language switch clears your ticks or a half-typed Edit.** It shows a note counting the cleared ticks and naming the edited stem (and any gloss you typed), and clears that note once you run **Find roots** again, change the filter, tick a row, or start another edit ([#661](https://github.com/johnml1135/vern/issues/661)).

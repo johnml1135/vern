@@ -266,6 +266,18 @@ describe("selection", () => {
     expect(c.state.message).toBe("engine died");
     expect(c.state.selection?.items.map((i) => i.word)).toEqual(["a"]);
   });
+
+  it("carries skippedNoLanguage when positive and clears it on a clean selection", async () => {
+    const { c } = setup();
+    await pick(c, ["a", "b"], { skippedNoLanguage: 3 });
+    expect(c.state.selection?.skippedNoLanguage).toBe(3);
+    await pick(c, ["a", "b"], { skippedNoLanguage: 0 });
+    expect(c.state.selection?.skippedNoLanguage).toBeUndefined();
+    await pick(c, ["a", "b"], { skippedNoLanguage: 2 });
+    expect(c.state.selection?.skippedNoLanguage).toBe(2);
+    await pick(c, ["a", "b"]);
+    expect(c.state.selection?.skippedNoLanguage).toBeUndefined();
+  });
 });
 
 describe("whole document", () => {

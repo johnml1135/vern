@@ -158,7 +158,12 @@ export class AnalysisController {
    */
   async selection(
     words: readonly Target[],
-    opts: { scope?: "selection" | "document"; since?: number; origin?: string } = {},
+    opts: {
+      scope?: "selection" | "document";
+      since?: number;
+      origin?: string;
+      skippedNoLanguage?: number;
+    } = {},
   ): Promise<void> {
     if (opts.since !== undefined && (opts.since !== this.#asked || this.#isEcho(opts.origin)))
       return;
@@ -174,12 +179,21 @@ export class AnalysisController {
     const unique = all.slice(0, this.opts.selectionCap);
     if (unique.length === 0) return;
     const scope = opts.scope ?? "selection";
+    const skipped =
+      opts.skippedNoLanguage && opts.skippedNoLanguage > 0 ? opts.skippedNoLanguage : undefined;
     this.capNote = undefined;
     this.supersede(true);
     const run = this.runSeq;
     const mode = scope === "selection" && unique.length <= this.opts.fullLimit ? "full" : "light";
     const items: SelectionItem[] = [];
-    const sel: SelectionState = { items, mode, scope, done: 0, total: unique.length };
+    const sel: SelectionState = {
+      items,
+      mode,
+      scope,
+      done: 0,
+      total: unique.length,
+      ...(skipped !== undefined ? { skippedNoLanguage: skipped } : {}),
+    };
     this.state.selection = sel;
     this.state.message = undefined;
     this.state.busy = true;

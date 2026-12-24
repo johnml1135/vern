@@ -143,6 +143,13 @@ function Selection({
       {selection.stemsChanged ? (
         <p className="vern-panel-note">This list was analyzed before the added stems changed.</p>
       ) : null}
+      {selection.skippedNoLanguage ? (
+        <p className="vern-panel-note">
+          {selection.skippedNoLanguage.toLocaleString("en")}{" "}
+          {selection.skippedNoLanguage === 1 ? "word" : "words"} with no language marked{" "}
+          {selection.skippedNoLanguage === 1 ? "was" : "were"} skipped.
+        </p>
+      ) : null}
       <ul className="vern-sel-list" data-scope={selection.scope ?? "selection"}>
         {selection.items.map((it) => {
           const v = statusView(it.analysis);

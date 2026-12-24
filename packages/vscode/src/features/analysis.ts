@@ -242,14 +242,14 @@ export function register(context: vscode.ExtensionContext, deps: AnalysisDeps): 
     return r.value.unrouted ? { unrouted: true } : undefined;
   }
 
-  /** The unique vernacular words in a range (the whole document by default), each with its project. */
+  /** The unique vernacular words in a range (the whole document by default), each with its project, and how many words had no language marked. */
   async function selectionWords(
     doc: vscode.TextDocument,
     range?: vscode.Range,
     how: { quiet: boolean; signal?: AbortSignal } = { quiet: false },
-  ): Promise<Target[]> {
+  ): Promise<{ words: Target[]; skippedNoLanguage: number }> {
     const routing = await wordRouting(how.quiet);
-    if (!routing) return [];
+    if (!routing) return { words: [], skippedNoLanguage: 0 };
     const r = await routedWordsOfText(sourceOf(doc), {
       routing,
       code,
@@ -258,13 +258,16 @@ export function register(context: vscode.ExtensionContext, deps: AnalysisDeps): 
     });
     if (!r.ok) {
       // A cancelled read is not a failure; a quiet one is logged, not shown.
-      if (how.signal?.aborted) return [];
+      if (how.signal?.aborted) return { words: [], skippedNoLanguage: 0 };
       if (how.quiet) deps.log(`Vern: ${r.error.message}`);
       else void vscode.window.showErrorMessage(`Vern: ${r.error.message}`);
-      return [];
+      return { words: [], skippedNoLanguage: 0 };
     }
     // One entry per (project, word); the controller dedupes the same way.
-    return r.value.words.map((w) => ({ word: w.text, project: w.project }));
+    return {
+      words: r.value.words.map((w) => ({ word: w.text, project: w.project })),
+      skippedNoLanguage: r.value.unroutedNoLanguageWords,
+    };
   }
 
   function state(): PanelState {
@@ -348,7 +351,7 @@ export function register(context: vscode.ExtensionContext, deps: AnalysisDeps): 
     const editor = deps.editors.active();
     if (!editor) return undefined;
     const sel = editor.selection;
-    if (!sel.isEmpty) return (await selectionWords(editor.document, sel))[0];
+    if (!sel.isEmpty) return (await selectionWords(editor.document, sel)).words[0];
     const at = await wordAt(editor.document, sel.active);
     if (at?.unrouted)
       void vscode.window.showInformationMessage(
@@ -403,12 +406,26 @@ export function register(context: vscode.ExtensionContext, deps: AnalysisDeps): 
     await showWords(await selectionWords(doc), "document");
   }
 
-  async function showWords(words: Target[], scope: "selection" | "document"): Promise<void> {
+  async function showWords(
+    read: { words: Target[]; skippedNoLanguage: number },
+    scope: "selection" | "document",
+  ): Promise<void> {
     if (!hasProject()) {
       void vscode.window.showWarningMessage("Vern: pick a FieldWorks project first.");
       return;
     }
+    const { words, skippedNoLanguage } = read;
     if (words.length === 0) {
+      if (skippedNoLanguage > 0) {
+        const count = skippedNoLanguage.toLocaleString("en");
+        const singular = skippedNoLanguage === 1;
+        const message =
+          scope === "document"
+            ? `Vern: ${count} ${singular ? "word" : "words"} in this document ${singular ? "has" : "have"} no language marked and ${singular ? "was" : "were"} skipped.`
+            : `Vern: ${count} selected ${singular ? "word" : "words"} ${singular ? "has" : "have"} no language marked and ${singular ? "was" : "were"} skipped.`;
+        void vscode.window.showInformationMessage(message);
+        return;
+      }
       void vscode.window.showInformationMessage("Vern: no vernacular words there.");
       return;
     }
@@ -417,9 +434,13 @@ export function register(context: vscode.ExtensionContext, deps: AnalysisDeps): 
     // Taken before the panel opens, which may change the active editor.
     const origin = originOf(deps.editors.active());
     openPanel();
-    if (only && words.length === 1 && scope === "selection")
+    if (only && words.length === 1 && scope === "selection" && skippedNoLanguage === 0)
       await controller.showNow(only.word, only.project, origin);
-    else await controller.selection(words, { scope });
+    else
+      await controller.selection(words, {
+        scope,
+        ...(skippedNoLanguage > 0 ? { skippedNoLanguage } : {}),
+      });
   }
 
   /** Cursor or selection moved in a vernacular document while the panel is open. */
@@ -459,10 +480,16 @@ export function register(context: vscode.ExtensionContext, deps: AnalysisDeps): 
       if (at?.hit && !signal.aborted) controller.cursor(at.hit.word, at.hit.project, since, origin);
       return;
     }
-    const words = await selectionWords(doc, sel, how);
+    const { words, skippedNoLanguage } = await selectionWords(doc, sel, how);
     if (signal.aborted || words.length === 0) return;
-    if (words.length === 1) controller.cursor(words[0]?.word, words[0]?.project, since, origin);
-    else void controller.selection(words, { since, origin });
+    if (words.length === 1 && skippedNoLanguage === 0)
+      controller.cursor(words[0]?.word, words[0]?.project, since, origin);
+    else
+      void controller.selection(words, {
+        since,
+        origin,
+        ...(skippedNoLanguage > 0 ? { skippedNoLanguage } : {}),
+      });
   }
 
   let hover: vscode.Disposable | undefined;
