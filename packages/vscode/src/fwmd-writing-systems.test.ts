@@ -1,7 +1,12 @@
 import type { FwmdApi, WritingSystemProvider } from "@vern/extract/fwmd-api";
 import type { WsInfo } from "@vern/fieldworks/types";
 import { describe, expect, it } from "vitest";
-import { type FwmdHost, FwmdWritingSystems, writingSystemMap } from "./fwmd-writing-systems.ts";
+import {
+  type FwmdHost,
+  FwmdWritingSystems,
+  writingSystemClashes,
+  writingSystemMap,
+} from "./fwmd-writing-systems.ts";
 
 const ws = (id: string, more: Partial<WsInfo> = {}): WsInfo => ({
   id,
@@ -192,6 +197,82 @@ describe("a tag two projects declare differently (#608)", () => {
     expect(t.seen.log).toEqual([
       "FieldWorks Markdown draws TA as tam declares it; tam (two) declares another font or direction.",
       "FieldWorks Markdown draws en as tam (two) declares it; swh declares another font or direction.",
+    ]);
+  });
+});
+
+describe("implied-script and region tags (#684)", () => {
+  it("keeps the chosen project's ta-Taml over another project's ta and logs the clash", () => {
+    const chosen = [ws("ta-Taml", { fontFamily: "A" })];
+    const other = [ws("ta", { fontFamily: "B" })];
+    expect(writingSystemMap(chosen, [other])).toEqual({ "ta-Taml": { font: "A" } });
+    expect(writingSystemClashes([chosen, other], ["chosen", "other"])).toEqual([
+      "FieldWorks Markdown draws ta as chosen declares ta-Taml; other declares another font or direction.",
+    ]);
+  });
+
+  it("keeps the chosen project's ta over another project's ta-Taml and logs the clash", () => {
+    const chosen = [ws("ta", { fontFamily: "A" })];
+    const other = [ws("ta-Taml", { fontFamily: "B" })];
+    expect(writingSystemMap(chosen, [other])).toEqual({ ta: { font: "A" } });
+    expect(writingSystemClashes([chosen, other], ["chosen", "other"])).toEqual([
+      "FieldWorks Markdown draws ta-Taml as chosen declares ta; other declares another font or direction.",
+    ]);
+  });
+
+  it("logs no clash when implied-script tags declare the same font and direction", () => {
+    const chosen = [ws("ta-Taml", { fontFamily: "A" })];
+    const other = [ws("ta", { fontFamily: "A", direction: "ltr" })];
+    expect(writingSystemMap(chosen, [other])).toEqual({ "ta-Taml": { font: "A" } });
+    expect(writingSystemClashes([chosen, other], ["chosen", "other"])).toEqual([]);
+  });
+
+  it("logs a clash when implied-script tags differ only in direction", () => {
+    const chosen = [ws("ta-Taml", { fontFamily: "A" })];
+    const other = [ws("ta", { fontFamily: "A", direction: "rtl" })];
+    expect(writingSystemClashes([chosen, other], ["chosen", "other"])).toEqual([
+      "FieldWorks Markdown draws ta as chosen declares ta-Taml; other declares another font or direction.",
+    ]);
+  });
+
+  it("protects an earlier project's bare declaration from a later implied-script tag", () => {
+    const chosen = [ws("ta-Taml")];
+    const other = [ws("ta", { fontFamily: "B" })];
+    expect(writingSystemMap(chosen, [other])).toEqual({});
+    expect(writingSystemClashes([chosen, other], ["chosen", "other"])).toEqual([
+      "FieldWorks Markdown draws ta as chosen declares ta-Taml; other declares another font or direction.",
+    ]);
+  });
+
+  it("keeps distinct region tags instead of folding them under region-ignored matching", () => {
+    const chosen = [ws("en-US", { fontFamily: "A" })];
+    const other = [ws("en-GB", { fontFamily: "B" })];
+    expect(writingSystemMap(chosen, [other])).toEqual({
+      "en-US": { font: "A" },
+      "en-GB": { font: "B" },
+    });
+    expect(writingSystemClashes([chosen, other], ["chosen", "other"])).toEqual([]);
+
+    const plain = [ws("en", { fontFamily: "A" })];
+    expect(writingSystemMap(plain, [other])).toEqual({
+      en: { font: "A" },
+      "en-GB": { font: "B" },
+    });
+    expect(writingSystemClashes([plain, other], ["plain", "other"])).toEqual([]);
+  });
+
+  it("keeps both ta and ta-Taml within the same project without self-clashing", () => {
+    const chosen = [ws("ta", { fontFamily: "A" }), ws("ta-Taml", { fontFamily: "B" })];
+    const sameOther = [ws("ta-Taml", { fontFamily: "B" })];
+    const diffOther = [ws("ta-Taml", { fontFamily: "C" })];
+    expect(writingSystemMap(chosen)).toEqual({
+      ta: { font: "A" },
+      "ta-Taml": { font: "B" },
+    });
+    expect(writingSystemClashes([chosen], ["chosen"])).toEqual([]);
+    expect(writingSystemClashes([chosen, sameOther], ["chosen", "other"])).toEqual([]);
+    expect(writingSystemClashes([chosen, diffOther], ["chosen", "other"])).toEqual([
+      "FieldWorks Markdown draws ta-Taml as chosen declares it; other declares another font or direction.",
     ]);
   });
 });

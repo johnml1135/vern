@@ -1,4 +1,9 @@
 export {
+  matchWritingSystem,
+  type WsMatch,
+  type WsMatchReason,
+} from "../vendor/markdown-it-fwmd/runs.js";
+export {
   type Block,
   type BlockFormat,
   type BlockOutline,

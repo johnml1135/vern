@@ -1,5 +1,23 @@
+import { matchWritingSystem } from "@vern/extract";
 import type { FwmdApi, WritingSystemMap, WritingSystemProvider } from "@vern/extract/fwmd-api";
 import type { WsInfo } from "@vern/fieldworks/types";
+
+/**
+ * Matches `tag` against `ids` using FWMD's writing-system rule, counting only `exact` and `implied-script`
+ * as the same writing system. `region-ignored` is excluded because FWMD only borrows across regions when the
+ * tag itself has no entry (`entryFor`), so a distinct region tag (e.g. `en-GB` alongside `en-US`) should stay
+ * in the map and not be reported as a clash.
+ */
+function sameWritingSystem(
+  tag: string,
+  ids: Iterable<string>,
+): { id: string; reason: "exact" | "implied-script" } | undefined {
+  const match = matchWritingSystem(tag, ids);
+  if (match.id !== undefined && (match.reason === "exact" || match.reason === "implied-script")) {
+    return { id: match.id, reason: match.reason };
+  }
+  return undefined;
+}
 
 /**
  * What the projects' writing-system files declare, the chosen project's first and then each other grammar project's
@@ -12,18 +30,17 @@ export function writingSystemMap(
   others: readonly (readonly WsInfo[])[] = [],
 ): WritingSystemMap {
   const map: WritingSystemMap = {};
-  /** FWMD matches tags whatever their case. */
   const declared = new Set<string>();
   for (const list of [chosen, ...others]) {
     for (const w of list) {
-      if (declared.has(w.id.toLowerCase()) || map[w.id] || (!w.fontFamily && !w.direction))
+      if (sameWritingSystem(w.id, declared) || map[w.id] || (!w.fontFamily && !w.direction))
         continue;
       map[w.id] = {
         ...(w.fontFamily && { font: w.fontFamily }),
         ...(w.direction && { direction: w.direction }),
       };
     }
-    for (const w of list) declared.add(w.id.toLowerCase());
+    for (const w of list) declared.add(w.id);
   }
   return map;
 }
@@ -40,17 +57,25 @@ export function writingSystemClashes(
   const lines: string[] = [];
   for (const [at, list] of lists.entries()) {
     for (const w of list) {
-      const first = used.get(w.id.toLowerCase());
-      if (!first) used.set(w.id.toLowerCase(), { at, w });
-      else if (
-        first.at !== at &&
-        ((w.fontFamily && w.fontFamily !== first.w.fontFamily) ||
-          // A direction not declared is drawn left to right.
-          (w.direction && w.direction !== (first.w.direction ?? "ltr")))
-      )
+      const match = sameWritingSystem(w.id, used.keys());
+      const first = match ? used.get(match.id) : undefined;
+      if (!first) used.set(w.id, { at, w });
+      else if (first.at === at) {
+        // Keep distinct implied-script tags declared by the same project so a later project compares against the exact entry FWMD picks.
+        if (match?.reason === "implied-script") used.set(w.id, { at, w });
+      } else if (
+        (w.fontFamily && w.fontFamily !== first.w.fontFamily) ||
+        // A direction not declared is drawn left to right.
+        (w.direction && w.direction !== (first.w.direction ?? "ltr"))
+      ) {
+        const as =
+          first.w.id.toLowerCase() === w.id.toLowerCase()
+            ? `${names[first.at]} declares it`
+            : `${names[first.at]} declares ${first.w.id}`;
         lines.push(
-          `FieldWorks Markdown draws ${w.id} as ${names[first.at]} declares it; ${names[at]} declares another font or direction.`,
+          `FieldWorks Markdown draws ${w.id} as ${as}; ${names[at]} declares another font or direction.`,
         );
+      }
     }
   }
   return lines;
