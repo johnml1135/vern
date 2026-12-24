@@ -1,4 +1,3 @@
-import { basename } from "node:path";
 import {
   collectFiles,
   DEFAULT_FILE_LIMITS,
@@ -69,6 +68,8 @@ export interface SearchDeps {
    */
   routing(): Promise<Omit<RoutedSearchDeps, "sources"> | undefined>;
   session: ProjectSession;
+  /** What to call a project, by its copy or its own file (`ProjectNames`). */
+  label(project: string): string;
   /** The source files of the projects open now: the chosen one and the added ones, as last synced. */
   openProjects(): string[];
   /** An added project was opened, removed or reloaded. */
@@ -503,7 +504,7 @@ export function register(context: vscode.ExtensionContext, deps: SearchDeps): Se
    */
   const syncProject = () => {
     const p = deps.session.project;
-    const name = p ? basename(p.sourcePath, ".fwdata") : undefined;
+    const name = p ? deps.label(p.sourcePath) : undefined;
     if (p?.cachedPath !== lastCachedPath) {
       // Before the first project (a search run during the start-up restore) there is nothing of another to drop.
       if (lastCachedPath !== undefined || controller.state.status === "error") forget();
@@ -518,8 +519,6 @@ export function register(context: vscode.ExtensionContext, deps: SearchDeps): Se
     }
     if (name !== controller.state.project) controller.setProject(name);
   };
-
-  const nameOfSource = (source: string) => basename(source, ".fwdata");
 
   /**
    * A project was added or removed (#650). Results of a search a removed one was open for go, whole: the counts and coverage
@@ -546,7 +545,7 @@ export function register(context: vscode.ExtensionContext, deps: SearchDeps): Se
     return deps
       .openProjects()
       .filter((s) => !read.has(s))
-      .map(nameOfSource);
+      .map(deps.label);
   }
 
   async function open(occurrence: Occurrence): Promise<void> {
@@ -600,9 +599,13 @@ export function register(context: vscode.ExtensionContext, deps: SearchDeps): Se
     const lacking = notSearched();
     // One added back is not removed any more.
     const open = new Set(deps.openProjects());
-    const gone = (removed ?? []).filter((s) => !open.has(s)).map(nameOfSource);
+    const gone = (removed ?? []).filter((s) => !open.has(s)).map(deps.label);
+    const hitProjects: Record<string, string> = {};
+    for (const h of controller.state.outcome?.hits ?? [])
+      if (h.project) hitProjects[h.project] ??= deps.label(h.project);
     return {
       ...controller.state,
+      ...(Object.keys(hitProjects).length > 0 ? { hitProjects } : {}),
       ...(lacking.length > 0 ? { notSearched: lacking } : {}),
       ...(gone.length > 0 ? { removed: gone } : {}),
       ...(ws ? { ws } : {}),

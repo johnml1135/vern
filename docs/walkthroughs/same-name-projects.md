@@ -15,16 +15,17 @@ Select the text and run **Vern: Show Word Analysis**.
 **What you should see**
 
 - Each word of the list says which project read it: **tam (tam)** or **tam (tam-old)**. The word in brackets is the folder that holds the project file.
-- The status bar, and the lines that appear when you point at it, name the projects the same way.
+- The status bar, and the lines that appear when you point at it, name the projects the same way. So do Search, the Root finder, Words, Vern's messages, the Word Report and the pickers of FieldWorks Markdown, and views already open follow when you add or remove a project.
+- A project you have removed keeps the name it had in what was already made, such as the word list.
 - If PanGloss refuses a project's roots, or a project's files change in FieldWorks, the status bar says which one with the same name.
-- If the two folders have the same name too, the whole folder path is shown instead.
+- If the two folders have the same name too, the whole folder path is shown instead. A Word Report is made to be shared, so it numbers them, as in **tam (tam) 1** and **tam (tam) 2**, and holds no path.
 - A backup you opened (`.fwbackup`) is named by the backup's file name, as in **Tamil (Tamil 2026-01-05 1030)**. Two backups with the same file name are numbered.
 - When the names differ, nothing is added.
 
 **If it does not work**
 
 - A project you picked earlier may stay on the status bar while its grammar is still loaded. It keeps its own folder in brackets.
-- Search, the Root finder, Words and most messages still say only the file name, so both read **tam** there ([#677](https://github.com/johnml1135/vern/issues/677)).
+- A warning shown while Vern is still opening your projects, before the second is open, may say only the file name.
 
 ## In the dark theme
 
@@ -42,8 +43,8 @@ With an older copy of a project beside the current one, a word list shows which 
 
 ### Linguist
 
-Ana can compare two states of one grammar and see which answered. Search, Words and the Root finder do not tell them apart yet ([#677](https://github.com/johnml1135/vern/issues/677)).
+Ana can compare two states of one grammar and see which answered, in the list, in Search, in Words and in the Root finder.
 
 ### Academic
 
-Dr Rao's Word Report still names both by the file name alone ([#677](https://github.com/johnml1135/vern/issues/677)); the grammar id beside each name differs only if the grammars do.
+Dr Rao's Word Report names each by its folder, so a table can be traced to the copy it came from. The folder name is in the report: she should look at it before sharing if folders are named after people.

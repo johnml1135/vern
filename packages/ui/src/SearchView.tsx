@@ -112,10 +112,6 @@ function WhatToType({ example }: { example: EntryChoice | undefined }) {
   );
 }
 
-/** A hit's project is its cached copy's path; show the project's name. */
-const projectName = (path: string): string =>
-  (path.split(/[\\/]/).pop() ?? path).replace(/\.fwdata$/i, "");
-
 type Filter = Record<Exclude<SearchAnswer, "no">, boolean>;
 
 interface Row {
@@ -198,10 +194,13 @@ const ANSWER_WORD: Record<SearchAnswer, string> = {
 /** One hit's place as a tree leaf. Memoised: a filter chip or a collapse leaves the rows it did not change alone. */
 const HitRow = memo(function HitRow({
   row,
+  project,
   needles,
   onOpen,
 }: {
   row: Row;
+  /** What the host calls the hit's project. */
+  project: string | undefined;
   needles: string[];
   onOpen: (o: Occurrence) => void;
 }) {
@@ -210,7 +209,7 @@ const HitRow = memo(function HitRow({
   const full = [
     hit.wordform + (place ? ` :${place.line + 1}` : ""),
     hit.answer !== "confirmed" ? ANSWER_WORD[hit.answer] : "",
-    hit.project ? projectName(hit.project) : "",
+    project ?? "",
     hit.reason ? reasonText(hit.reason) : "",
     hit.via === "lowercase" ? "found as lowercase" : "",
     more > 0 ? `+${more} more` : "",
@@ -234,7 +233,7 @@ const HitRow = memo(function HitRow({
           {hit.answer !== "confirmed" ? (
             <span className="vern-hit-part">{ANSWER_WORD[hit.answer]}</span>
           ) : null}
-          {hit.project ? <span className="vern-hit-part">{projectName(hit.project)}</span> : null}
+          {project ? <span className="vern-hit-part">{project}</span> : null}
           {hit.reason ? <span className="vern-hit-part">{reasonText(hit.reason)}</span> : null}
           {hit.via === "lowercase" ? (
             <span className="vern-hit-part">found as lowercase</span>
@@ -260,12 +259,14 @@ export const ROW_CAP = 200;
 
 function FileTree({
   groups,
+  projects,
   needles,
   onOpen,
   onTrace,
   running,
 }: {
   groups: FileGroup[];
+  projects: SearchState["hitProjects"];
   needles: string[];
   onOpen: (o: Occurrence) => void;
   /** The search still runs: only a screenful of rows is traced now (#322), the rest once it ends. */
@@ -364,6 +365,7 @@ function FileTree({
               <HitRow
                 key={`${r.hit.project ?? ""}\u0000${r.hit.wordform}\u0000${r.occurrence?.start ?? ""}`}
                 row={r}
+                project={r.hit.project ? projects?.[r.hit.project] : undefined}
                 needles={needles}
                 onOpen={onOpen}
               />
@@ -821,6 +823,7 @@ export function SearchView({
           {o.wordforms === 0 ? <p>No words were found in the workspace files.</p> : null}
           <FileTree
             groups={groups}
+            projects={state.hitProjects}
             needles={needles}
             onOpen={open}
             onTrace={onTrace}

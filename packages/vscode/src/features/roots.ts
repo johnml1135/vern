@@ -1,6 +1,5 @@
 // "Add a root" (issue #18, O4, O17): a stem, a gloss and a class from the project's parts of speech,
 // written to `<workspace>/.pangloss/roots.<lang>.json`. Never touches FieldWorks or the grammar.
-import { basename } from "node:path";
 import {
   type Accepted,
   type ClassChoice,
@@ -29,6 +28,8 @@ import {
 export interface RootsDeps {
   index(): ProjectIndex | undefined;
   projectPath(): string | undefined;
+  /** What to call a project, by its copy or its own file (`ProjectNames`). */
+  label(project: string): string;
   /** The cached copy of the chosen project, which is how the Words view names a row's project. */
   cachedPath(): string | undefined;
   /** What saving the chosen project's roots and handing them to PanGloss needs. */
@@ -68,7 +69,7 @@ export function register(context: vscode.ExtensionContext, deps: RootsDeps): Roo
     );
   };
   const otherProject = (project: string, other: string) =>
-    `Vern: Add Root keeps roots for the chosen project (${basename(project, ".fwdata")}). Choose ${basename(other, ".fwdata")} first (Pick Project), then add the root.`;
+    `Vern: Add Root keeps roots for the chosen project (${deps.label(project)}). Choose ${deps.label(other)} first (Pick Project), then add the root.`;
 
   /** What any Add Root needs; says what is missing and answers undefined. `rowProject` is another row's project, if any. */
   const ready = (rowProject?: string) => {

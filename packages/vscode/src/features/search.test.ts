@@ -1,3 +1,4 @@
+import { basename } from "node:path";
 import type { Result, WorkspaceOutcome } from "@vern/engine";
 import type { SearchState } from "@vern/ui/host";
 import { describe, expect, it, vi } from "vitest";
@@ -107,6 +108,7 @@ function setup(
       },
       routing: opts.routing ?? (async () => undefined),
       openProjects: () => [...(open.project ? [open.project.sourcePath] : []), ...extras.now],
+      label: (p: string) => basename(p, ".fwdata"),
       restored: opts.restored ?? Promise.resolve(),
       onGrammarsChanged: ((l: () => void) => {
         grammarsChanged = l;

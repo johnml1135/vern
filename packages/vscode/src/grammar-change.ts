@@ -187,12 +187,15 @@ const nameOf = (source: string) =>
   (source.split(/[\\/]/).pop() ?? source).replace(/\.fwdata$/i, "");
 
 /** Plain words naming each project that was not reloaded and why; undefined when all were. */
-export function reloadProblems(reports: readonly ReloadReport[]): string | undefined {
+export function reloadProblems(
+  reports: readonly ReloadReport[],
+  label: (source: string) => string = nameOf,
+): string | undefined {
   const bad = reports.filter((r) => r.attempt !== "reloaded");
   if (bad.length === 0) return undefined;
   const why = (a: ReloadAttempt) =>
     a === "writing"
       ? "FieldWorks is still saving it, click again later"
       : "it could not be reloaded";
-  return `Vern: not reloaded: ${bad.map((r) => `${nameOf(r.source)} (${why(r.attempt)})`).join("; ")}.`;
+  return `Vern: not reloaded: ${bad.map((r) => `${label(r.source)} (${why(r.attempt)})`).join("; ")}.`;
 }

@@ -153,6 +153,7 @@ describe("Add Another FieldWorks Project (#607)", () => {
           return state.pick;
         },
         retry: () => void calls.push("retry"),
+        label: (p: string) => `${p.split("/").at(-1)?.replace(".fwdata", "")} (p)`,
         say: (m: string) => void calls.push(m),
       },
     };
@@ -187,7 +188,7 @@ describe("Add Another FieldWorks Project (#607)", () => {
     const s = setting({ workspace: ["/p/a.fwdata"] });
     const h = host({ chosen: "/p/c.fwdata", listed: ["/p/a.fwdata"], open: ["/p/a.fwdata"] });
     await addProject(h.host, s.added, "/p/a.fwdata");
-    expect(h.calls).toEqual(["Vern: a is already open."]);
+    expect(h.calls).toEqual(["Vern: a (p) is already open."]);
   });
 
   it("knows a removal from an addition", () => {

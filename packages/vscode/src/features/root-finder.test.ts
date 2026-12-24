@@ -73,6 +73,7 @@ async function setup() {
       defaultProject: () => "p",
       engineFor: async () => ({ ok: true, value: engine }),
       nameOf: (p: string) => p,
+      label: (p: string) => p,
       lexiconNotices: { get: () => undefined, onChange: () => () => {} },
       onProjectChanged: () => ({ dispose() {} }),
       onGrammarsChanged: (l: () => void) => {

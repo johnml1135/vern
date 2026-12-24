@@ -47,6 +47,8 @@ export interface AnalysisDeps {
   routing(): Promise<{ catalog: readonly CatalogProject[]; defaultProject?: string }>;
   /** A project's name and index (the open project when none is named); undefined when it is not open. */
   grammar(project?: string): { name: string; source: string; index: ProjectIndex } | undefined;
+  /** What to call a project, by its copy or its own file (`ProjectNames`). */
+  label(project: string): string;
   /** A line for the Vern output channel. */
   log(line: string): void;
   /** Webview method names in call order, for the integration test. */
@@ -147,7 +149,7 @@ export function register(context: vscode.ExtensionContext, deps: AnalysisDeps): 
               ok: false,
               error: {
                 code: "no_project",
-                message: `the engine for ${deps.grammar(project)?.name ?? project} is not available`,
+                message: `the engine for ${deps.label(project)} is not available`,
               },
             };
       },
@@ -253,7 +255,14 @@ export function register(context: vscode.ExtensionContext, deps: AnalysisDeps): 
       ...(Object.keys(headwords).length > 0 ? { headwords } : {}),
       ...(c.analysis ? { analysis: c.analysis } : {}),
       ...(c.selection
-        ? { selection: withProjects(c.selection, deps.grammar, session.project?.cachedPath) }
+        ? {
+            selection: withProjects(
+              c.selection,
+              deps.grammar,
+              deps.label,
+              session.project?.cachedPath,
+            ),
+          }
         : {}),
       ...(c.busy ? { busy: true } : {}),
       ...(c.message ? { message: c.message } : {}),

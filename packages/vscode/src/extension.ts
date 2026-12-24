@@ -94,7 +94,7 @@ import {
   openBackupFile,
   pickerRows,
 } from "./project-choice.ts";
-import { toldApart } from "./project-names.ts";
+import { ProjectNames } from "./project-names.ts";
 import { POLL_MS, ProjectSession, SETTLE_MS, watchProjectFolder } from "./project-session.ts";
 import { defaultProjectsFolder, type ProjectEntry } from "./projects.ts";
 import type { RootFinderController } from "./root-finder-controller.ts";
@@ -265,7 +265,7 @@ export function activate(context: vscode.ExtensionContext): VernApi {
         change,
         time: change.kind === "current" ? "" : time(change.since),
       })),
-      projectLabels(changes.map((c) => c.source)),
+      names.among(changes.map((c) => c.source)),
     );
     if (!changeItem) return;
     if (!v) {
@@ -286,6 +286,15 @@ export function activate(context: vscode.ExtensionContext): VernApi {
     log: (line) => output.appendLine(line),
     warn: (message) => void vscode.window.showWarningMessage(message),
   };
+  /** The one place a project is named (#677). */
+  const names: ProjectNames = new ProjectNames(() => [
+    ...(session.project
+      ? [{ source: session.project.sourcePath, copy: session.project.cachedPath }]
+      : []),
+    ...extraProjects.map((p) => ({ source: p.source, copy: p.handle.cachedPath })),
+  ]);
+  const loadProblems = (source: string, problems: readonly string[]) =>
+    reportLoadProblems(names.file(source), problems, problemSink);
   // A reload of any grammar project, the open one or an extra, is everything or nothing (#327, #336): the serve on
   // the old copy is stopped before the reload returns, and before the views are told, so the two serves never run
   // side by side; no answer from before is served after it. grammar-reload.ts lists what is forgotten; the views
@@ -314,8 +323,9 @@ export function activate(context: vscode.ExtensionContext): VernApi {
       // The reload made a new cached copy; the serve on the old one is of no further use. See clearAnswersOf.
       await clearAnswersOf(previousCachedPath);
     },
-    (name, problems) => reportLoadProblems(name, problems, problemSink),
+    loadProblems,
     renderChanges,
+    (source) => names.label(source),
   );
   context.subscriptions.push(session);
 
@@ -389,31 +399,8 @@ export function activate(context: vscode.ExtensionContext): VernApi {
     session.project?.cachedPath === p
       ? session.project.sourcePath
       : extraProjects.find((x) => x.handle.cachedPath === p)?.source;
-  /** The own file of each copy named so far: a project picked before another keeps its serve and its status line. */
-  const sourcesSeen = new Map<string, string>();
-  /**
-   * What to call a project, given its copy or its own file. Two with one name are told apart (#606, #636), among
-   * the open projects and the `more` asked about.
-   */
-  const projectLabels = (more: readonly string[]) => {
-    const sources = new Map<string, string>();
-    for (const p of [
-      session.project?.cachedPath,
-      ...extraProjects.map((x) => x.handle.cachedPath),
-      ...more,
-    ]) {
-      if (p === undefined) continue;
-      const source = sourceOf(p) ?? sourcesSeen.get(p) ?? p;
-      sourcesSeen.set(p, source);
-      sources.set(p, source);
-    }
-    const own = [...new Set(sources.values())];
-    const names = toldApart(own.map((source) => ({ name: basename(source, ".fwdata"), source })));
-    const named = new Map(own.map((source, i) => [source, names[i] as string]));
-    return (path: string) => named.get(sources.get(path) ?? path) ?? basename(path, ".fwdata");
-  };
   const grammarLabels = (projects: readonly string[]) => {
-    const label = projectLabels(projects);
+    const label = names.among(projects);
     return new Map(projects.map((p) => [p, label(p)]));
   };
   const refusalTooltip = (markdown: string) => {
@@ -438,7 +425,7 @@ export function activate(context: vscode.ExtensionContext): VernApi {
           );
           return picked?.file;
         },
-        projectLabels(rootsRefusals().map((n) => n.project)),
+        names.among(rootsRefusals().map((n) => n.project)),
       );
       if (file) await vscode.window.showTextDocument(vscode.Uri.file(file));
     }),
@@ -455,7 +442,7 @@ export function activate(context: vscode.ExtensionContext): VernApi {
     if (!statusItem) return;
     const loaded = loadedStates();
     const picked = project();
-    const label = projectLabels([
+    const label = names.among([
       ...loaded.map((l) => l.project),
       ...roots.map((r) => r.project),
       ...(picked ? [picked] : []),
@@ -539,10 +526,9 @@ export function activate(context: vscode.ExtensionContext): VernApi {
     onReady: () => engineReady.fire(),
     // Import warnings of the project's serve (`ready.diagnostics`), each with its code in the log.
     onImportWarnings: (p, diagnostics) =>
-      reportLoadProblems(
-        basename(session.project?.cachedPath === p ? session.project.sourcePath : p),
+      loadProblems(
+        sourceOf(p) ?? p,
         diagnostics.map((d) => `${d.code}: ${d.description}`),
-        problemSink,
       ),
     dictionaries: () => spellDictionaries?.dictionaries.packs() ?? [],
     onPackRefused: (_project, language, message) =>
@@ -562,7 +548,7 @@ export function activate(context: vscode.ExtensionContext): VernApi {
     open: async (source) => {
       const handle = await openProject(source, { cacheDir: context.globalStorageUri.fsPath });
       const index = await ProjectIndex.build(handle.cachedPath, indexOptions);
-      reportLoadProblems(basename(source), [...handle.problems, ...index.problems()], problemSink);
+      loadProblems(source, [...handle.problems, ...index.problems()]);
       const scope = added.opened(source);
       if (scope) {
         const open = openGrammar();
@@ -570,12 +556,16 @@ export function activate(context: vscode.ExtensionContext): VernApi {
         const message =
           addedMessage(
             {
-              name: basename(source, ".fwdata"),
+              name: names.among([source])(source),
               project: handle.cachedPath,
               vernacular: vernacularOf(index),
             },
             open && main
-              ? { name: main.name, project: open.cachedPath, vernacular: vernacularOf(open.index) }
+              ? {
+                  name: names.among([source])(open.cachedPath),
+                  project: open.cachedPath,
+                  vernacular: vernacularOf(open.index),
+                }
               : undefined,
           ) + (scope === "global" ? " It is in your user settings, so every window uses it." : "");
         output.appendLine(message);
@@ -898,7 +888,7 @@ export function activate(context: vscode.ExtensionContext): VernApi {
                 return true;
               } catch (e) {
                 void vscode.window.showErrorMessage(
-                  `Vern: reload of ${basename(p.source, ".fwdata")} failed: ${String(e)}`,
+                  `Vern: reload of ${names.label(p.source)} failed: ${String(e)}`,
                 );
                 return false;
               }
@@ -906,7 +896,7 @@ export function activate(context: vscode.ExtensionContext): VernApi {
         })),
       ]);
       renderChanges();
-      const problems = reloadProblems(reports);
+      const problems = reloadProblems(reports, names.label);
       if (problems) void vscode.window.showWarningMessage(problems);
       if (reports.some((r) => r.attempt === "reloaded"))
         notifyUnsaved((m) => vscode.window.showInformationMessage(m));
@@ -980,6 +970,7 @@ export function activate(context: vscode.ExtensionContext): VernApi {
     languages,
     rpcCalls,
     openDocs: () => openDocs,
+    label: names.label,
   });
 
   const spellChanged = new vscode.EventEmitter<void>();
@@ -1102,6 +1093,7 @@ export function activate(context: vscode.ExtensionContext): VernApi {
     },
     routing,
     session,
+    label: names.label,
     openProjects: () => [
       ...(session.project ? [session.project.sourcePath] : []),
       ...extraProjects.map((p) => p.source),
@@ -1121,7 +1113,7 @@ export function activate(context: vscode.ExtensionContext): VernApi {
         await syncExtras();
         return (await currentCatalog()).flatMap(({ project: cached }) => {
           const g = grammarOf(cached);
-          return g ? [{ project: cached, name: g.name, ws: g.index.ws() }] : [];
+          return g ? [{ project: cached, name: names.label(cached), ws: g.index.ws() }] : [];
         });
       },
       engine: (p) => engineFor(p),
@@ -1309,6 +1301,7 @@ export function activate(context: vscode.ExtensionContext): VernApi {
           vscode.commands.executeCommand<string | undefined>("vern.pickProject", arg),
         listed: listedProjects,
         open: () => extraProjects.map((p) => p.source),
+        label: names.label,
         choose: async (exclude, unopened) =>
           chooseProject({ ...(await projectChoiceInput(addProjectUi)), exclude, unopened }),
         retry: resync,
@@ -1335,7 +1328,7 @@ export function activate(context: vscode.ExtensionContext): VernApi {
       arg?.path ??
       (
         await vscode.window.showQuickPick(
-          listed.map((p) => ({ label: basename(p, ".fwdata"), detail: p, path: p })),
+          listed.map((p) => ({ label: names.among(listed)(p), detail: p, path: p })),
           { placeHolder: "Remove a FieldWorks project from Vern (its files are not changed)" },
         )
       )?.path;
@@ -1576,6 +1569,7 @@ export function activate(context: vscode.ExtensionContext): VernApi {
     stems: stemStore,
     lexiconTaken: (p) => lexiconNotices.set(p, undefined),
     accepted: () => rootsTaken(),
+    label: names.label,
   });
 
   const words = registerWords(context, {
@@ -1588,7 +1582,8 @@ export function activate(context: vscode.ExtensionContext): VernApi {
     defaultProject: cachedPath,
     engineFor,
     loadedEngine: (p) => engineSession.readyEngine(p),
-    nameOf: (p) => grammarOf(p)?.name ?? basename(p, ".fwdata"),
+    label: names.label,
+    sharedLabel: names.shared,
     spell,
     dictionaryTags: () => spellDictionaries?.dictionaries.packs().map((p) => p.language) ?? [],
     dictionaryFlag: () => engineSession.dictionaryFlag(),
@@ -1606,6 +1601,7 @@ export function activate(context: vscode.ExtensionContext): VernApi {
     defaultProject: cachedPath,
     engineFor: (p) => engineFor(p),
     nameOf: (p) => grammarOf(p)?.name ?? basename(p, ".fwdata"),
+    label: names.label,
     indexOf: (p) => grammarOf(p)?.index,
     sourceOf,
     spell,

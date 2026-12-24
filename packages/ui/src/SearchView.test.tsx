@@ -855,12 +855,38 @@ describe("SearchView hits from several projects", () => {
         ...outcome,
         hits: [hit("/cache/a1/Indonesian.fwdata"), hit("/cache/b2/Malay.fwdata")],
       },
+      hitProjects: {
+        "/cache/a1/Indonesian.fwdata": "Indonesian",
+        "/cache/b2/Malay.fwdata": "Malay",
+      },
     });
     spy.mockRestore();
     expect(screen.getAllByText("baca")).toHaveLength(2);
     expect(screen.getByText("Indonesian")).toBeTruthy();
     expect(screen.getByText("Malay")).toBeTruthy();
     expect(errors).toEqual([]);
+  });
+});
+
+describe("SearchView hits from two projects of one name (#677)", () => {
+  it("names each as the host does, on the row and in its tooltip", async () => {
+    const hit = (project: string): WorkspaceOutcome["hits"][number] => ({
+      wordform: "baca",
+      answer: "maybe",
+      analyses: [],
+      occurrences: [],
+      occurrenceCount: 0,
+      perFile: {},
+      project,
+    });
+    view({
+      status: "done",
+      query: "x",
+      outcome: { ...outcome, hits: [hit("/s/1/tam.fwdata"), hit("/s/2/tam.fwdata")] },
+      hitProjects: { "/s/1/tam.fwdata": "tam (tam)", "/s/2/tam.fwdata": "tam (tam-old)" },
+    });
+    expect(screen.getByText("tam (tam-old)")).toBeTruthy();
+    expect(screen.getByTitle(/tam \(tam\)/)).toBeTruthy();
   });
 });
 

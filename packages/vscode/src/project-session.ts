@@ -62,7 +62,9 @@ export class ProjectSession implements vscode.Disposable {
   private readonly indexOpts: IndexOptions;
 
   private readonly onReloaded: ((previousCachedPath: string) => void | Promise<void>) | undefined;
-  private readonly onProblems: ((name: string, problems: string[]) => void) | undefined;
+  private readonly onProblems: ((source: string, problems: string[]) => void) | undefined;
+  /** What to call a project, by its own file. */
+  private readonly label: (source: string) => string;
 
   /**
    * `onReloaded` runs after a reload swaps in a new cached copy, with the path of the copy it replaced; `reload` waits
@@ -72,9 +74,11 @@ export class ProjectSession implements vscode.Disposable {
     cacheDir: string,
     indexOpts: IndexOptions,
     onReloaded?: (previousCachedPath: string) => void | Promise<void>,
-    onProblems?: (name: string, problems: string[]) => void,
+    onProblems?: (source: string, problems: string[]) => void,
     onChange?: (change: GrammarChange) => void,
+    label: (source: string) => string = (source) => basename(source, ".fwdata"),
   ) {
+    this.label = label;
     this.tracker = new GrammarChangeTracker({
       isStale: async () => (await this.project?.isStale()) ?? false,
       settled: async (ms) => (await this.project?.settled(ms)) ?? true,
@@ -155,7 +159,7 @@ export class ProjectSession implements vscode.Disposable {
       } catch (e) {
         this.reloadFailed = true;
         void vscode.window.showErrorMessage(
-          `Vern: reload of ${basename(project.sourcePath, ".fwdata")} failed: ${String(e)}`,
+          `Vern: reload of ${this.label(project.sourcePath)} failed: ${String(e)}`,
         );
         return false;
       }
@@ -163,7 +167,7 @@ export class ProjectSession implements vscode.Disposable {
   }
 
   private reportProblems(handle: ProjectHandle, index: ProjectIndex): void {
-    this.onProblems?.(basename(handle.sourcePath), [...handle.problems, ...index.problems()]);
+    this.onProblems?.(handle.sourcePath, [...handle.problems, ...index.problems()]);
   }
 
   /** Looks at the project's files now; a change shows on the status bar and nothing else happens. */

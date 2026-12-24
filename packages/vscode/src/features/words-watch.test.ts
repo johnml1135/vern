@@ -224,7 +224,8 @@ function setup(opts: { watch?: boolean; files?: Iterable<string> } = {}) {
       defaultProject: () => undefined,
       engineFor: async () => ({ ok: false, error: { code: "x", message: "x" } }),
       loadedEngine: () => undefined,
-      nameOf: (p: string) => p,
+      label: (p: string) => p,
+      sharedLabel: (p: string) => p,
       spell: {
         spellEngine: async () => ({
           dictionariesAvailable: false,

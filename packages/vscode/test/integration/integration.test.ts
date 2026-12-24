@@ -1939,6 +1939,16 @@ suite("vern integration on the tam sample", () => {
     assert.match(api.statusTooltip(), /tam \(tam\): loaded/);
     assert.match(api.statusTooltip(), /tam \(tam-old\): loaded/);
     await takeScreenshot("same-name-projects", { theme: "both", settleMs: 2500 });
+    // The Words view names the projects the same way (#677).
+    await vscode.commands.executeCommand("vern.words.refresh");
+    assert.deepEqual(
+      api
+        .wordsView()
+        .languages.map((l) => l.label)
+        .filter((l) => l.startsWith("tam"))
+        .sort(),
+      ["tam (tam)", "tam (tam-old)"],
+    );
 
     // Picking the other one as the main project: the first keeps its serve, and is still told apart by its own folder.
     await setSetting("grammarProjects", []);

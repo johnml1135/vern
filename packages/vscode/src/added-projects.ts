@@ -1,4 +1,3 @@
-import { basename } from "node:path";
 import { type CatalogProject, chooseGrammar } from "@vern/engine";
 import { comparable } from "./backup.ts";
 import { languageName } from "./spell-checker.ts";
@@ -166,6 +165,8 @@ export interface AddHost {
   choose(exclude: string[], unopened: string[]): Promise<string | undefined>;
   /** Opens the listed projects that are not open. */
   retry(): void;
+  /** What to call a project, by its own file. */
+  label(source: string): string;
   say(message: string): void;
 }
 
@@ -191,6 +192,6 @@ export async function addProject(
     return path;
   }
   if ((await added.add(path, chosen)) === "added") return path;
-  host.say(`Vern: ${basename(path, ".fwdata")} is already open.`);
+  host.say(`Vern: ${host.label((await find(open, path)) ?? path)} is already open.`);
   return undefined;
 }

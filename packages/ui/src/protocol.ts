@@ -184,6 +184,8 @@ export interface SearchState {
   /** The folder the search reads, relative to its workspace folder; absent: the whole workspace. */
   scope?: string;
   project?: string;
+  /** What to call each hit's project (`WorkspaceHit.project`), when more than one is searched. */
+  hitProjects?: Record<string, string>;
   /** Projects added since the shown search started: its results do not include them (#650). */
   notSearched?: string[];
   /** Projects removed that were open for the last search: its results were cleared, and this says why (#650). */

@@ -25,7 +25,10 @@ export interface RootFinderDeps {
   defaultProject(): string | undefined;
   /** A project's engine, loaded on first use. */
   engineFor(project: string): Promise<Result<PanGlossEngine>>;
+  /** The grammar's own name, which PanGloss takes a roots document under. */
   nameOf(project: string): string;
+  /** What to call a project on screen (`ProjectNames`). */
+  label(project: string): string;
   indexOf(project: string): ProjectIndex | undefined;
   /** The FieldWorks project the cached copy came from, for the write guard. */
   sourceOf(project: string): string | undefined;
@@ -126,7 +129,7 @@ export function register(
   const refreshProjects = async (read?: CatalogProject[]) => {
     const catalog = read ?? (await deps.catalog());
     offered = catalog;
-    projects = catalog.map((c) => ({ project: c.project, label: deps.nameOf(c.project) }));
+    projects = catalog.map((c) => ({ project: c.project, label: deps.label(c.project) }));
   };
 
   const handlers: Handlers = {

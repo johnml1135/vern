@@ -89,7 +89,9 @@ export interface WordsDeps {
   engineFor(project: string): Promise<Result<PanGlossEngine>>;
   /** An engine that is ready now; nothing is started. Other languages are asked only through these. */
   loadedEngine(project: string): PanGlossEngine | undefined;
-  nameOf(project: string): string;
+  /** What to call a project, on screen and in copied text and reports (`ProjectNames`). */
+  label(project: string): string;
+  sharedLabel(project: string): string;
   /** The spell engine of a project on the squiggles' shared cache, and the ignore lists. */
   spell: {
     spellEngine(project: string): Promise<SpellEngine | undefined>;
@@ -427,7 +429,7 @@ export function register(context: vscode.ExtensionContext, deps: WordsDeps): Wor
     if (!spell)
       return {
         ok: false,
-        error: { code: "engine_unavailable", message: `no engine for ${deps.nameOf(project)}` },
+        error: { code: "engine_unavailable", message: `no engine for ${deps.label(project)}` },
       };
     const catalog = await deps.catalog();
     const own = catalog.find((c) => c.project === project)?.vernacular ?? [];
@@ -458,6 +460,8 @@ export function register(context: vscode.ExtensionContext, deps: WordsDeps): Wor
       void controller.refresh();
     },
   );
+  const labelOf = (project: string | undefined, name: (p: string) => string) =>
+    project ? name(project) : "No grammar for the span's language";
   const reading: Pick<
     WordsControllerDeps,
     "scan" | "generation" | "classify" | "labelOf" | "log" | "engine"
@@ -466,7 +470,7 @@ export function register(context: vscode.ExtensionContext, deps: WordsDeps): Wor
     generation: () => shared.generation,
     engine: deps.engine,
     classify: guarded.classify,
-    labelOf: (project) => (project ? deps.nameOf(project) : "No grammar for the span's language"),
+    labelOf: (project) => labelOf(project, deps.label),
     log: deps.log,
   };
   const controller = new WordsController({
@@ -883,6 +887,9 @@ export function register(context: vscode.ExtensionContext, deps: WordsDeps): Wor
     deps.onGrammarsChanged(() => {
       // A view nobody opened has read nothing, so it asks for nothing here either.
       if (routed === undefined) return;
+      // A project of the same name may have come or gone: the groups are named again (#677).
+      render();
+      treeChanged.fire(undefined);
       void deps.catalog().then(follow);
     }),
     deps.spell.onIgnoreChanged((word) => {
@@ -1079,7 +1086,7 @@ export function register(context: vscode.ExtensionContext, deps: WordsDeps): Wor
               stems: roots.ok ? (roots.value?.entries.length ?? 0) : undefined,
             });
           }
-        projects.push({ name: deps.nameOf(c.project), state: engine.state, lists });
+        projects.push({ name: deps.sharedLabel(c.project), state: engine.state, lists });
       }
       return provenanceOf({
         projects,
@@ -1115,6 +1122,8 @@ export function register(context: vscode.ExtensionContext, deps: WordsDeps): Wor
             };
       return new WordsController({
         ...reading,
+        // A report leaves the window.
+        labelOf: (project) => labelOf(project, deps.sharedLabel),
         scan: scopedScan(shared, readWorkspace, keep, stamp),
         changed,
       });

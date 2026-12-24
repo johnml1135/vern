@@ -212,6 +212,14 @@ describe("reloadChanged: one click reloads every changed project, each on its ow
     expect(said).not.toContain("ind");
   });
 
+  it("names each project not reloaded as the rest of the window does (#677)", () => {
+    const said = reloadProblems(
+      [{ source: "/fw/tam-old/tam.fwdata", attempt: "failed" }],
+      () => "tam (tam-old)",
+    );
+    expect(said).toBe("Vern: not reloaded: tam (tam-old) (it could not be reloaded).");
+  });
+
   it("each project waits for its own files to settle", async () => {
     const w = projects();
     w.track("a", "b");
