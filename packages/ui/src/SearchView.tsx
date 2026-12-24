@@ -217,6 +217,48 @@ const HitRow = memo(function HitRow({
   ]
     .filter((x) => x !== "")
     .join(" \u00B7 ");
+  const parts: ReactNode[] = [
+    ...(hit.answer !== "confirmed"
+      ? [
+          <span className="vern-hit-part" key="answer">
+            {ANSWER_WORD[hit.answer]}
+          </span>,
+        ]
+      : []),
+    ...(project
+      ? [
+          <span className="vern-hit-part" key="project">
+            {project}
+          </span>,
+        ]
+      : []),
+    ...(hit.reason
+      ? [
+          <span className="vern-hit-part" key="reason">
+            {reasonText(hit.reason)}
+          </span>,
+        ]
+      : []),
+    ...(hit.via === "lowercase"
+      ? [
+          <span className="vern-hit-part" key="via">
+            found as lowercase
+          </span>,
+        ]
+      : []),
+    ...(more > 0
+      ? [
+          <span className="vern-hit-part" key="more">
+            +{more} more
+          </span>,
+        ]
+      : []),
+    ...hit.analyses.map((a) => (
+      <span className="vern-hit-part" key={a.id}>
+        {morphLine(a)}
+      </span>
+    )),
+  ];
   return (
     <TreeRow
       title={full}
@@ -228,24 +270,7 @@ const HitRow = memo(function HitRow({
           {place ? <span className="vern-muted"> :{place.line + 1}</span> : null}
         </>
       }
-      description={
-        <>
-          {hit.answer !== "confirmed" ? (
-            <span className="vern-hit-part">{ANSWER_WORD[hit.answer]}</span>
-          ) : null}
-          {project ? <span className="vern-hit-part">{project}</span> : null}
-          {hit.reason ? <span className="vern-hit-part">{reasonText(hit.reason)}</span> : null}
-          {hit.via === "lowercase" ? (
-            <span className="vern-hit-part">found as lowercase</span>
-          ) : null}
-          {more > 0 ? <span className="vern-hit-part">+{more} more</span> : null}
-          {hit.analyses.map((a) => (
-            <span className="vern-hit-part" key={a.id}>
-              {morphLine(a)}
-            </span>
-          ))}
-        </>
-      }
+      {...(parts.length > 0 ? { description: parts } : {})}
       {...(place ? { onClick: () => onOpen(place) } : {})}
     />
   );
@@ -353,6 +378,7 @@ function FileTree({
             <TreeRow
               icon="file"
               expanded={open}
+              title={g.path ?? "No location"}
               onToggle={() => toggle(key)}
               label={
                 <>

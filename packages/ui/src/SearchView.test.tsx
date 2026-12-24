@@ -3,7 +3,6 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import type { LexiconSearchRow, WorkspaceOutcome } from "@vern/engine";
 import { ADDED_STEMS_NOTE } from "@vern/engine/added-stems-note";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import themeCss from "./primitives/theme.css?inline";
 import type { EntryChoice, MorphemeSearchReply, SearchState } from "./protocol.ts";
 import css from "./SearchView.css?inline";
 import { SearchView } from "./SearchView.tsx";
@@ -233,6 +232,7 @@ describe("SearchView", () => {
     const file = tree.getByRole("treeitem", { name: /notes\/a\.txt/ });
     expect(file.getAttribute("aria-expanded")).toBe("true");
     expect(file.getAttribute("aria-level")).toBe("1");
+    expect(file.getAttribute("title")).toBe("notes/a.txt");
     expect(within(file).getByText("3")).toBeTruthy();
     const rows = tree.getAllByRole("treeitem");
     expect(rows.map((r) => r.getAttribute("aria-level"))).toEqual(["1", "2", "2", "2", "1", "2"]);
@@ -271,7 +271,9 @@ describe("SearchView", () => {
   it("lists a hit with no place under its own heading and shows its reason", () => {
     view({ status: "done", outcome });
     expect(screen.getByText("not parsed: the search was stopped first")).toBeTruthy();
-    expect(screen.getByRole("treeitem", { name: /No location/ })).toBeTruthy();
+    expect(screen.getByRole("treeitem", { name: /No location/ }).getAttribute("title")).toBe(
+      "No location",
+    );
     expect(screen.getByRole("region", { name: "No" }).textContent).toContain("No (4)");
     expect(screen.getByText("gloss read: 2 analyses in 1 entry")).toBeTruthy();
   });
@@ -284,16 +286,20 @@ describe("SearchView", () => {
   });
 
   it("keeps the found word readable and cuts the analysis first in narrow sidebars (#586)", () => {
-    const labelBlock = themeCss.match(/\.vern-tree-label\s*\{([^}]*)\}/)?.[1] ?? "";
+    const labelBlock = css.match(/\.vern-search\s+\.vern-tree-label\s*\{([^}]*)\}/)?.[1] ?? "";
     const cappedLabelBlock =
-      themeCss.match(
-        /\.vern-tree-row:has\(\.vern-tree-description\)\s*>\s*\.vern-tree-label\s*\{([^}]*)\}/,
+      css.match(
+        /\.vern-search\s+\.vern-tree-row:has\(\.vern-tree-description:not\(:empty\)\)\s*>\s*\.vern-tree-label\s*\{([^}]*)\}/,
       )?.[1] ?? "";
-    const descBlock = themeCss.match(/\.vern-tree-description\s*\{([^}]*)\}/)?.[1] ?? "";
-    const iconBlock = themeCss.match(/\.vern-tree-row\s*>\s*\.codicon\s*\{([^}]*)\}/)?.[1] ?? "";
+    const descBlock = css.match(/\.vern-search\s+\.vern-tree-description\s*\{([^}]*)\}/)?.[1] ?? "";
+    const emptyDescBlock =
+      css.match(/\.vern-search\s+\.vern-tree-description:empty\s*\{([^}]*)\}/)?.[1] ?? "";
+    const iconBlock =
+      css.match(/\.vern-search\s+\.vern-tree-row\s*>\s*\.codicon\s*\{([^}]*)\}/)?.[1] ?? "";
     const badgeBlock = css.match(/\.vern-search\s+\.vern-badge\s*\{([^}]*)\}/)?.[1] ?? "";
 
-    // Word keeps its natural width (flex-grow: 0, basis: auto) and caps at 70% only beside a description.
+    // Scoped to .vern-search so RootFinderView keeps its layout (#586).
+    // Word keeps its natural width (flex-grow: 0, basis: auto) and caps at 70% only beside a non-empty description.
     expect(labelBlock).toMatch(/flex:\s*0\s+1\s+auto/);
     expect(labelBlock).toMatch(/overflow:\s*hidden/);
     expect(labelBlock).toMatch(/text-overflow:\s*ellipsis/);
@@ -304,6 +310,7 @@ describe("SearchView", () => {
     expect(descBlock).toMatch(/overflow:\s*hidden/);
     expect(descBlock).toMatch(/text-overflow:\s*ellipsis/);
     expect(descBlock).toMatch(/white-space:\s*nowrap/);
+    expect(emptyDescBlock).toMatch(/display:\s*none/);
     // Icons and count badges never shrink or clip.
     expect(iconBlock).toMatch(/flex:\s*none|flex-shrink:\s*0/);
     expect(badgeBlock).toMatch(/flex:\s*none|flex-shrink:\s*0/);
@@ -312,6 +319,31 @@ describe("SearchView", () => {
     expect(css).toMatch(
       /\.vern-search\s+\.vern-tree-row\[aria-expanded\]\s*>\s*\.vern-tree-label\s*\{[^}]*display:\s*flex/,
     );
+  });
+
+  it("omits description for an untraced confirmed hit with no extra parts (#586)", () => {
+    const bareHit: WorkspaceOutcome["hits"][number] = {
+      wordform: "சென்றிருப்பார்களாம்",
+      answer: "confirmed",
+      analyses: [],
+      occurrences: [occ(0)],
+      occurrenceCount: 1,
+      perFile: { "notes/a.txt": 1 },
+    };
+    view({
+      status: "done",
+      outcome: {
+        ...outcome,
+        hits: [bareHit],
+        counts: { confirmed: 1, maybe: 0, undecided: 0, no: 0 },
+      },
+    });
+    const tree = within(screen.getByRole("tree", { name: "Results" }));
+    const fileRow = tree.getByRole("treeitem", { name: /notes\/a\.txt/ });
+    expect(fileRow.getAttribute("title")).toBe("notes/a.txt");
+    const hitRow = tree.getAllByRole("treeitem").find((r) => r.getAttribute("aria-level") === "2");
+    expect(hitRow?.querySelector(".vern-tree-label")?.textContent).toContain("சென்றிருப்பார்களாம்");
+    expect(hitRow?.querySelector(".vern-tree-description")).toBeNull();
   });
 
   it("shows both the full Tamil word and full analysis in the row hover tooltip (#586)", () => {

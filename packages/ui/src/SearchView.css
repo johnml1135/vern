@@ -45,12 +45,34 @@
 .vern-muted {
   color: var(--vern-muted);
 }
+.vern-search .vern-tree-row > .codicon {
+  flex: none;
+}
+.vern-search .vern-tree-label {
+  flex: 0 1 auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 .vern-search .vern-tree-row[aria-expanded] > .vern-tree-label {
   display: flex;
   align-items: center;
   gap: 4px;
   flex: 1 1 auto;
   min-width: 0;
+}
+/* Give the label (the found word) its full width up to most of the row so the description (analysis) cuts first (#586). */
+.vern-search .vern-tree-row:has(.vern-tree-description:not(:empty)) > .vern-tree-label {
+  max-width: 70%;
+}
+.vern-search .vern-tree-description {
+  flex: 1 1 0;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.vern-search .vern-tree-description:empty {
+  display: none;
 }
 .vern-file-name {
   min-width: 0;

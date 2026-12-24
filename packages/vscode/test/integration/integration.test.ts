@@ -409,13 +409,22 @@ suite("vern integration on the tam sample", () => {
         if (!searchWin) await sleep(200);
       }
       try {
-        const measured = await searchWin.measure(
-          '.vern-search .vern-tree-row[aria-level="2"] > .vern-tree-label',
-        );
-        const rootRows = measured.filter(
-          (r) => r.hasDescription && ROOT_FORMS.some((w) => r.text.startsWith(w)),
-        );
-        assert.ok(rootRows.length > 0, `expected traced root rows in ${JSON.stringify(measured)}`);
+        const deadline = Date.now() + 10_000;
+        let rootRows: Awaited<ReturnType<RichWindow["measure"]>> = [];
+        for (;;) {
+          const measured = await searchWin.measure(
+            '.vern-search .vern-tree-row[aria-level="2"] > .vern-tree-label',
+          );
+          rootRows = measured.filter(
+            (r) => r.hasDescription && ROOT_FORMS.some((w) => r.text.startsWith(w)),
+          );
+          if (rootRows.length > 0 && rootRows.every((r) => r.title.includes("செல்"))) break;
+          assert.ok(
+            Date.now() < deadline,
+            `timed out waiting for traced root rows in ${JSON.stringify(measured)}`,
+          );
+          await sleep(150);
+        }
         for (const r of rootRows) {
           assert.ok(r.clientWidth > 0, `${r.text} has zero width in row ${r.rowWidth}px`);
           assert.ok(
@@ -427,6 +436,16 @@ suite("vern integration on the tam sample", () => {
           assert.ok(
             r.title.includes("செல்"),
             `tooltip missing full analysis for ${r.text}: ${r.title}`,
+          );
+        }
+        const badges = await searchWin.measure(
+          '.vern-search .vern-tree-row[aria-level="1"] .vern-badge',
+        );
+        assert.ok(badges.length > 0, "expected file group count badges");
+        for (const b of badges) {
+          assert.ok(
+            b.right <= b.rowRight + 1,
+            `file group badge "${b.text}" clipped (${b.right}px > row right ${b.rowRight}px)`,
           );
         }
         console.log(

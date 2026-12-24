@@ -81,17 +81,28 @@ export class RichWindow {
     const pageTarget = targets.find((t) => t.type === "page" && t.url.includes("workbench"));
     assert.ok(pageTarget, `no workbench page in ${JSON.stringify(targets.map((t) => t.url))}`);
     const page = await Session.open(pageTarget.webSocketDebuggerUrl);
-    for (const t of targets.filter((x) => x.url.startsWith("vscode-webview:"))) {
-      const frame = await Session.open(t.webSocketDebuggerUrl);
-      const rich = await frame.evaluate<boolean>(
-        // A webview's service worker is a target too, and has no document.
-        `typeof document !== 'undefined' && !!document.getElementById('active-frame')?.contentDocument?.querySelector(${JSON.stringify(holding)})`,
-      );
-      const id = new URL(t.url).searchParams.get("id");
-      if (rich && id) return new RichWindow(page, frame, id);
-      frame.close();
+    try {
+      for (const t of targets.filter((x) => x.url.startsWith("vscode-webview:"))) {
+        const frame = await Session.open(t.webSocketDebuggerUrl);
+        let rich = false;
+        try {
+          rich = await frame.evaluate<boolean>(
+            // A webview's service worker is a target too, and has no document.
+            `typeof document !== 'undefined' && !!document.getElementById('active-frame')?.contentDocument?.querySelector(${JSON.stringify(holding)})`,
+          );
+        } catch (e) {
+          frame.close();
+          throw e;
+        }
+        const id = new URL(t.url).searchParams.get("id");
+        if (rich && id) return new RichWindow(page, frame, id);
+        frame.close();
+      }
+      throw new Error("no Rich editor webview");
+    } catch (e) {
+      page.close();
+      throw e;
     }
-    throw new Error("no Rich editor webview");
   }
 
   /** Where the webview's top left corner is in the window. */
@@ -179,23 +190,29 @@ export class RichWindow {
       text: string;
       title: string;
       width: number;
+      right: number;
       scrollWidth: number;
       clientWidth: number;
       rowWidth: number;
+      rowRight: number;
       hasDescription: boolean;
     }[]
   > {
     return this.frame.evaluate(
       `(() => { const d = document.getElementById('active-frame').contentDocument;
         return [...d.querySelectorAll(${JSON.stringify(selector)})].map((e) => {
+          const rect = e.getBoundingClientRect();
           const row = e.closest('.vern-tree-row');
+          const rowRect = row?.getBoundingClientRect();
           return {
             text: e.textContent?.trim() ?? '',
             title: row?.getAttribute('title') ?? '',
-            width: Math.round(e.getBoundingClientRect().width),
+            width: Math.round(rect.width),
+            right: Math.round(rect.right),
             scrollWidth: e.scrollWidth,
             clientWidth: e.clientWidth,
-            rowWidth: row ? Math.round(row.getBoundingClientRect().width) : 0,
+            rowWidth: rowRect ? Math.round(rowRect.width) : 0,
+            rowRight: rowRect ? Math.round(rowRect.right) : 0,
             hasDescription: !!row?.querySelector('.vern-tree-description'),
           };
         }); })()`,
