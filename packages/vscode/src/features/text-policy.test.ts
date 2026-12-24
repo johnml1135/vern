@@ -353,6 +353,45 @@ describe("Text Policy feature", () => {
     expect(documents()[1]).toBe(text("emails = true"));
   });
 
+  it("sends the old file when a folder is swapped back after a missed event and a grammar load (#697)", async () => {
+    const { engine } = await setup();
+    const documents = () =>
+      engine.textPolicyCalls.flatMap((c) => (c as { document?: string }).document ?? []);
+    const folder = { fsPath: join(root, ".pangloss") };
+    const text = (rules: string) =>
+      `format = "pangloss-text-policy/v1"\nlanguage = "swh"\n\n[non_word_rules]\n${rules}\n`;
+    mkdirSync(folder.fsPath);
+    writeFileSync(textPolicyPath(root, "swh"), text("urls = true"));
+    h.folder.create?.(folder);
+    await until(() => documents().length === 1, 2_000);
+    // File changed to emails without a watcher event, then a grammar loaded it.
+    writeFileSync(textPolicyPath(root, "swh"), text("emails = true"));
+    h.ready();
+    await until(() => documents().length === 2, 2_000);
+    // Folder swapped back to urls: matches what watchPangloss last saw, but not what PanGloss holds.
+    writeFileSync(textPolicyPath(root, "swh"), text("urls = true"));
+    h.folder.change?.(folder);
+    await until(() => documents().length === 3, 2_000);
+    expect(documents()[2]).toBe(text("urls = true"));
+  });
+
+  it("sends again when the .pangloss folder is deleted after a file arrived with no event (#697)", async () => {
+    const { engine } = await setup();
+    const folder = { fsPath: join(root, ".pangloss") };
+    mkdirSync(folder.fsPath);
+    writeFileSync(
+      textPolicyPath(root, "swh"),
+      'format = "pangloss-text-policy/v1"\nlanguage = "swh"\n',
+    );
+    // Grammar starts and loads the file without any watcher event having announced it.
+    h.ready();
+    await until(() => engine.textPolicyCalls.length === 1, 2_000);
+    rmSync(folder.fsPath, { recursive: true });
+    h.folder.delete?.(folder);
+    await until(() => engine.textPolicyCalls.length === 2, 2_000);
+    expect(engine.textPolicyCalls[1]).toEqual({ mode: "clear" });
+  });
+
   it("ignores a change when no folder is open", async () => {
     const { sent } = await setup({ folder: undefined });
     h.handlers.change?.({ fsPath: join(root, ".pangloss", "text-policy.swh.toml") });

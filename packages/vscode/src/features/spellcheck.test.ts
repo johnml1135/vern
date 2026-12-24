@@ -1,3 +1,6 @@
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import {
   type CheckVerdict,
   FakeEngine,
@@ -324,7 +327,12 @@ vi.mock("../spell-ignore.ts", () => ({
         to.add(w);
       }
       memLists.lists.set(lang ?? "", l);
-      this.cache.delete(lang ?? "");
+      // Mirror WordListStore.#write: the store caches what it just read from disk and wrote.
+      this.cache.set(lang ?? "", {
+        language: lang ?? "default",
+        accepted: [...l.accepted],
+        ignored: [...l.ignored],
+      });
       return { path: "", added: words.length, text: "" };
     }
     invalidate(path?: string) {
@@ -1752,6 +1760,68 @@ describe("features/spellcheck severity, ignore, hold-back, degradation, and fix-
         fire("watchChange", listFile("/ws/.pangloss/word-lists.en.toml"));
         await vi.advanceTimersByTimeAsync(10);
         expect(told).toEqual([]);
+      });
+
+      it("still tells the Words view about pulled words when Add word runs before the pull's file event (#697)", async () => {
+        const t = await setup();
+        h.state.root = "/ws";
+        memLists.lists.set("en", { accepted: new Set(["a"]), ignored: new Set() });
+        await t.feature.ignoredWords("/ws", "en");
+        const told: string[] = [];
+        t.feature.onIgnoreChanged((w) => told.push(w));
+        // A pull updates the file on disk before VS Code delivers its watcher event.
+        memLists.lists.set("en", { accepted: new Set(["a", "pulled"]), ignored: new Set() });
+        await cmd("vern.spell.addWord")(mkDoc("a.txt", 1, "mine").uri, "en", "mine");
+        fire("watchChange", listFile("/ws/.pangloss/word-lists.en.toml"));
+        await vi.advanceTimersByTimeAsync(10);
+        expect(told.sort()).toEqual(["mine", "pulled"]);
+      });
+
+      it("still tells the Words view about other pulled words when Add word picks a word already in the pull (#697)", async () => {
+        const t = await setup();
+        h.state.root = "/ws";
+        memLists.lists.set("en", { accepted: new Set(["a"]), ignored: new Set() });
+        await t.feature.ignoredWords("/ws", "en");
+        const told: string[] = [];
+        t.feature.onIgnoreChanged((w) => told.push(w));
+        memLists.lists.set("en", {
+          accepted: new Set(["a", "pulled", "other"]),
+          ignored: new Set(),
+        });
+        await cmd("vern.spell.addWord")(mkDoc("a.txt", 1, "pulled").uri, "en", "pulled");
+        fire("watchChange", listFile("/ws/.pangloss/word-lists.en.toml"));
+        await vi.advanceTimersByTimeAsync(10);
+        expect(told.sort()).toEqual(["other", "pulled"]);
+      });
+
+      it("passes a .pangloss folder create and delete through watchPangloss to listChanged (#697)", async () => {
+        const root = mkdtempSync(join(tmpdir(), "vern-spell-folder-"));
+        try {
+          const dir = join(root, ".pangloss");
+          const file = join(dir, "word-lists.en.toml");
+          h.state.root = root;
+          const t = await setup();
+          const told: string[] = [];
+          t.feature.onIgnoreChanged((w) => told.push(w));
+          await t.feature.ignoredWords(root, "en");
+          mkdirSync(dir);
+          writeFileSync(file, 'format = "pangloss-word-lists/v2"\nlanguage = "en"\n');
+          memLists.lists.set("en", { accepted: new Set(["pulled"]), ignored: new Set() });
+          fire("folderCreate", { fsPath: dir });
+          await vi.advanceTimersByTimeAsync(10);
+          expect(t.wordLists).toHaveLength(1);
+          expect(told).toEqual(["pulled"]);
+
+          told.length = 0;
+          rmSync(dir, { recursive: true });
+          memLists.lists.clear();
+          fire("folderDelete", { fsPath: dir });
+          await vi.advanceTimersByTimeAsync(10);
+          expect(t.wordLists).toHaveLength(2);
+          expect(told).toEqual(["pulled"]);
+        } finally {
+          rmSync(root, { recursive: true, force: true });
+        }
       });
 
       it("ignores a file of another folder and the project-less default file", async () => {

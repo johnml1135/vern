@@ -145,6 +145,8 @@ export interface SpellDeps {
   }[];
   /** The pangloss binary (for `import-fieldworks-words`), prepared; undefined when it could not be. */
   panglossBinary?(): Promise<string | undefined>;
+  /** The last document sent at grammar start for each list file path (before `pushLists` runs). */
+  listsSentAtStart?(): ReadonlyMap<string, string>;
   /** Tells the person of a list PanGloss refused. */
   listRefusals?: WordListRefusals;
   /** Where Added stems are kept and how they reach PanGloss; absent: the menu offers no Added stem entries. */
@@ -1195,6 +1197,8 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
     words: readonly string[],
   ): Promise<boolean> {
     const tag = listTag(lang);
+    // Captured before `store.addAll` refreshes the cache so pulled words already on disk are still reported (#697).
+    const before = await store.load(root, tag).catch(() => undefined);
     try {
       await store.addAll(root, tag, kind, words);
     } catch (e) {
@@ -1209,9 +1213,11 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
       );
       return false;
     }
+    const after = await store.load(root, tag).catch(() => undefined);
+    const changed = [...new Set([...words, ...changedWords(before, after)])];
     // Written: a list PanGloss then refuses is said by `pushLists`, and the word is still in the file.
-    if ((await pushLists(root, tag, true, words)) === "refused") return true;
-    for (const word of words) ignoreChanged.fire(word);
+    if ((await pushLists(root, tag, true, changed)) === "refused") return true;
+    for (const word of changed) ignoreChanged.fire(word);
     return true;
   }
 
@@ -1262,6 +1268,13 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
     }
     const languages = deps.vernacularLanguages?.() ?? [];
     try {
+      const before = new Map(
+        await Promise.all(
+          languages.map(
+            async (lang) => [lang, await store.load(root, lang).catch(() => undefined)] as const,
+          ),
+        ),
+      );
       const { done, failed } = await importFieldWorksWords({
         binary,
         dir,
@@ -1273,10 +1286,12 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
       const taken: ImportedWords[] = [];
       const unread: ImportedWords[] = [];
       for (const d of done) {
-        const push = await pushLists(root, d.lang, true, d.addedWords);
+        const after = await store.load(root, d.lang).catch(() => undefined);
+        const changed = [...new Set([...d.addedWords, ...changedWords(before.get(d.lang), after)])];
+        const push = await pushLists(root, d.lang, true, changed);
         if (push === "refused") continue;
         (push === "taken" ? taken : unread).push(d);
-        for (const word of d.addedWords) ignoreChanged.fire(word);
+        for (const word of changed) ignoreChanged.fire(word);
       }
       const addedIn = (list: readonly ImportedWords[]) => list.reduce((sum, d) => sum + d.added, 0);
       const filesOf = (list: readonly ImportedWords[]) => list.map((d) => d.file).join(", ");
@@ -1493,8 +1508,24 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
 
   const watchLists = (): vscode.Disposable => {
     const deleteWatcher = vscode.workspace.createFileSystemWatcher("**/*", true, true, false);
+    const heldList = (path: string): string | undefined => {
+      const key = samePath(path);
+      return lastSent.get(key) ?? deps.listsSentAtStart?.().get(key);
+    };
     const parts = [
-      watchPangloss(listsRoot, "word-lists.*.toml", (u) => void listChanged(u)),
+      watchPangloss(listsRoot, "word-lists.*.toml", (u) => void listChanged(u), {
+        extraPaths: () => {
+          const atStart = deps.listsSentAtStart?.();
+          return [...new Set([...lastSent.keys(), ...(atStart ? atStart.keys() : [])])];
+        },
+        differs: (path, text) => {
+          const held = heldList(path);
+          if (held === undefined) return false;
+          const tag = languageOfListFile(path);
+          if (!tag) return false;
+          return (text ?? emptyWordListsToml(tag)) !== held;
+        },
+      }),
       vscode.workspace.onWillSaveTextDocument((e) => {
         const path = e.document.uri.fsPath;
         // Only the files the watcher above reports, which is what takes them out again.

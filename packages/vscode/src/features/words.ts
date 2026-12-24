@@ -4,7 +4,6 @@ import {
   DEFAULT_MAX_WORDFORMS,
   DEFAULT_SEARCH_LIMITS,
   type Occurrence,
-  PANGLOSS_DIR,
   type PanGlossEngine,
   patchExceedsLimits,
   patchWorkspaceWords,
@@ -119,6 +118,11 @@ export interface WordsFeature {
   message(): string | undefined;
   /** Reads every word's class again after the grammar took new roots: a new root can make other forms parse too. */
   recheck(): Promise<void>;
+  /**
+   * Queues a verdict-only reclassification after a roots file changed on disk (vern#565, #697): debounced through the
+   * scan invalidator so a burst is one update, deferred while hidden, and combined with any file edits in the burst.
+   */
+  rootsChanged(): void;
   /** The words of the selected word rows of the tree. For tests. */
   selected(): string[];
   /**
@@ -737,8 +741,8 @@ export function register(context: vscode.ExtensionContext, deps: WordsDeps): Wor
   }
 
   /**
-   * The scan never reads Vern's own files (vern#565), but new roots change which words parse. A save by Vern itself has
-   * already rechecked; telling its watcher event from an edit outside is not reliable, so it classifies once more.
+   * The scan never reads Vern's own files (vern#565), but new roots change which words parse. Called from `rootsOnDisk`
+   * (#697) so a burst is one update and a hidden view waits until it is shown; no file is read for it.
    */
   function rootsChanged(): void {
     if (!started) return;
@@ -747,15 +751,11 @@ export function register(context: vscode.ExtensionContext, deps: WordsDeps): Wor
     invalidator.verdicts();
   }
 
-  /** VS Code may report a deleted or moved folder alone, with no event for the roots files in it. */
-  const isVernFolder = (uri: vscode.Uri) => uri.fsPath.split(/[\\/]/).at(-1) === PANGLOSS_DIR;
-
   /**
    * A file or folder appeared (or moved here): a file the scan would read is added; a folder, even an empty one, means
    * read everything after the quiet second, for it may hold folders and files that raised no events of their own.
    */
   async function appeared(uri: vscode.Uri): Promise<void> {
-    if (isVernFolder(uri)) return rootsChanged();
     if (deps.search.isScanned(uri)) return invalidator.created(uri.fsPath);
     try {
       if (
@@ -775,7 +775,6 @@ export function register(context: vscode.ExtensionContext, deps: WordsDeps): Wor
    */
   function deleted(uri: vscode.Uri): void {
     if (!started) return;
-    if (isVernFolder(uri)) rootsChanged();
     if (shared.inFlight) pendingDeletes.add(uri.fsPath);
     else invalidator.touch([uri.fsPath]);
   }
@@ -785,23 +784,18 @@ export function register(context: vscode.ExtensionContext, deps: WordsDeps): Wor
    * watcher feeds the same invalidator, so a burst of them is one update. It covers what the scan covers (the same
    * `isScanned` test, so the same excluded folders and file types). It exists only while a project is chosen: it
    * starts and stops with `ProjectScoped`, and since files changed while nothing watched, the first read after a
-   * start is a whole one.
+   * start is a whole one. Roots files are watched once by `rootsOnDisk` (`extension.ts`), not here (#697).
    */
   function watchFiles(): vscode.Disposable {
     shared.reset();
     controller.invalidate();
     started = false;
     if (treeView.visible) ensureStarted();
-    const roots = vscode.workspace.createFileSystemWatcher("**/.pangloss/roots.*.json");
     const watcher = vscode.workspace.createFileSystemWatcher("**/*");
     const changedOnDisk = (uri: vscode.Uri) => {
       if (started && deps.search.isScanned(uri)) invalidator.created(uri.fsPath);
     };
     const subs = [
-      roots,
-      roots.onDidChange(rootsChanged),
-      roots.onDidCreate(rootsChanged),
-      roots.onDidDelete(rootsChanged),
       watcher,
       watcher.onDidChange(changedOnDisk),
       watcher.onDidCreate((uri) => {
@@ -1068,6 +1062,7 @@ export function register(context: vscode.ExtensionContext, deps: WordsDeps): Wor
       if (!started) return;
       await reclassifyAll();
     },
+    rootsChanged,
     selected: () => treeView.selection.flatMap((n) => (n.kind === "word" ? [n.row.word] : [])),
     scanStale: (stamp) => stamp.generation !== shared.generation,
     async provenance() {

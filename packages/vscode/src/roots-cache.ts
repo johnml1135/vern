@@ -1,6 +1,14 @@
 import { basename } from "node:path";
-import { type LexiconDocument, readRoots, rootsPath } from "@vern/engine";
+import {
+  emptyDocument,
+  type LexiconDocument,
+  lexiconContent,
+  readRoots,
+  rootsPath,
+} from "@vern/engine";
 import { samePath } from "./spell-ignore.ts";
+
+const NOTHING_LEXICON = lexiconContent(emptyDocument("", "", null));
 
 export interface CachedRoots {
   doc: LexiconDocument | undefined;
@@ -120,6 +128,34 @@ export interface RootsOnDiskDeps<E extends { project: string }> {
 }
 
 /**
+ * True when any running project affected by `filePath` may hold different roots than what is on disk now (or the file
+ * cannot be read). Used by `watchPangloss` on folder events so a missed event followed by a grammar loading the newer
+ * file does not suppress a swap back (#697).
+ */
+export function rootsFileDiffers<
+  E extends { project: string; engine: { sentLexicon?(): { content: string } | undefined } },
+>(opts: {
+  folder: string;
+  filePath: string;
+  catalog: readonly { project: string }[];
+  startedEngines: readonly E[];
+  langOf(project: string): string | undefined;
+  read?: typeof readRoots;
+}): boolean {
+  const lang = /^roots\.(.+)\.json$/.exec(basename(opts.filePath))?.[1];
+  if (!lang) return false;
+  const affected = new Set(
+    projectsWithRootsFile(opts.catalog, opts.folder, opts.langOf, opts.filePath),
+  );
+  const up = opts.startedEngines.filter((e) => affected.has(e.project));
+  if (up.length === 0) return false;
+  const read = (opts.read ?? readRoots)(opts.folder, lang);
+  if (!read.ok) return true;
+  const content = read.value ? lexiconContent(read.value) : NOTHING_LEXICON;
+  return up.some((e) => (e.engine.sentLexicon?.()?.content ?? NOTHING_LEXICON) !== content);
+}
+
+/**
  * Handles a changed roots file on disk: clears its memo, sends it to running serves, and refreshes any
  * Analysis panel showing an affected project — including when no serve is running (#718).
  */
@@ -150,7 +186,7 @@ export function handleRootsOnDisk<E extends { project: string }>(
   return deps
     .sendRoots(up)
     .then((taken) => {
-      // As after Add Root. The Words view may have classified again before PanGloss had them.
+      // As after Add Root, via `rootsTaken` (the sole caller of Words recheck for roots changes, #697).
       if (taken) return deps.rootsTaken();
       // Nothing sent (unreadable file, or a typo fixed back to what PanGloss holds): still redraw cards.
       const runningAffected = affected.filter((p) => upSet.has(p));

@@ -99,12 +99,12 @@ import { ProjectNames } from "./project-names.ts";
 import { POLL_MS, ProjectSession, SETTLE_MS, watchProjectFolder } from "./project-session.ts";
 import { defaultProjectsFolder, type ProjectEntry } from "./projects.ts";
 import type { RootFinderController } from "./root-finder-controller.ts";
-import { handleRootsOnDisk, RootsCache } from "./roots-cache.ts";
+import { handleRootsOnDisk, RootsCache, rootsFileDiffers } from "./roots-cache.ts";
 import { sendRoots, unreadableRoots } from "./roots-send.ts";
 import { installedSampleProjects, SAMPLE_ROOTS_KEY } from "./sample-grammar.ts";
 import { entryChoices } from "./search-controller.ts";
 import type { SpellFinding } from "./spell-checker.ts";
-import { languageOfListFile } from "./spell-ignore.ts";
+import { languageOfListFile, samePath } from "./spell-ignore.ts";
 import { noticeOldWordLists } from "./spell-notices.ts";
 import { ProjectScoped, projectChosen } from "./startup.ts";
 import {
@@ -486,6 +486,8 @@ export function activate(context: vscode.ExtensionContext): VernApi {
   listRefusals.onChange(render);
   /** The file each list document sent to a starting serve was read from, to name it in a refusal. */
   const listsSent = new Map<string, string>();
+  /** The last document sent at grammar start for each list file path, so folder deletes/swaps see unseen files (#697). */
+  const sentListByPath = new Map<string, string>();
   // The engine side (binary, pool, router, settings snapshot) lives in EngineSession, which has no vscode import.
   const engineSession = new EngineSession({
     resolveBinary: () => resolveBinary(() => panGloss.resolution()),
@@ -741,7 +743,7 @@ export function activate(context: vscode.ExtensionContext): VernApi {
       startedEngines: (catalog) => engineSession.startedEngines(catalog),
       langOf: defaultTagOf,
       analysis,
-      recheckWords: () => void words.recheck(),
+      recheckWords: () => words.rootsChanged(),
       sendRoots: (up) => {
         const folder = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
         if (!folder) return Promise.resolve(false);
@@ -757,7 +759,7 @@ export function activate(context: vscode.ExtensionContext): VernApi {
           (p, notice) => lexiconNotices.set(p, notice),
         );
       },
-      rootsTaken,
+      rootsTaken: () => rootsTaken(true),
       log: (line) => output.appendLine(line),
     });
   };
@@ -766,6 +768,30 @@ export function activate(context: vscode.ExtensionContext): VernApi {
       () => vscode.workspace.workspaceFolders?.[0]?.uri.fsPath,
       "roots.*.json",
       rootsOnDisk,
+      {
+        extraPaths: () => {
+          const folder = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
+          if (!folder) return [];
+          const catalog = catalogOf(openGrammar(), extraProjects);
+          return engineSession.startedEngines(catalog).flatMap((e) => {
+            const lang = defaultTagOf(e.project);
+            const p = lang ? rootsPath(folder, lang) : undefined;
+            return p?.ok ? [p.value] : [];
+          });
+        },
+        differs: (filePath) => {
+          const folder = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
+          if (!folder) return false;
+          const catalog = catalogOf(openGrammar(), extraProjects);
+          return rootsFileDiffers({
+            folder,
+            filePath,
+            catalog,
+            startedEngines: engineSession.startedEngines(catalog),
+            langOf: defaultTagOf,
+          });
+        },
+      },
     ),
   );
 
@@ -785,6 +811,7 @@ export function activate(context: vscode.ExtensionContext): VernApi {
         const path = wordListPath(folder, tag);
         const document = readFileSync(path, "utf8");
         listsSent.set(document, path);
+        sentListByPath.set(samePath(path), document);
         return [{ document }];
       } catch (e) {
         if ((e as NodeJS.ErrnoException).code !== "ENOENT")
@@ -1066,6 +1093,7 @@ export function activate(context: vscode.ExtensionContext): VernApi {
   };
   const spell = registerSpell(context, {
     listRefusals,
+    listsSentAtStart: () => sentListByPath,
     shown,
     keyboard: spellKeyboard,
     dictionaries: spellDictionaries.dictionaries,
@@ -1585,11 +1613,12 @@ export function activate(context: vscode.ExtensionContext): VernApi {
   };
 
   /** PanGloss holds other roots: what was remembered about words is stale, and the views read it again. */
-  async function rootsTaken(): Promise<void> {
+  async function rootsTaken(fromDisk = false): Promise<void> {
     rootsCache.invalidate();
     spell.clearCaches();
     void spell.refreshAll();
-    await words.recheck();
+    if (fromDisk) words.rootsChanged();
+    else await words.recheck();
   }
 
   const roots = registerRoots(context, {

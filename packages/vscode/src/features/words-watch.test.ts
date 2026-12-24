@@ -421,7 +421,6 @@ describe("the Words view watches files changed outside VS Code (#470)", () => {
     expect(t.reads()).toBe(3);
   });
 
-  const rootsOf = () => h.watchers.find((x) => x.glob === "**/.pangloss/roots.*.json");
   const bucketOf = (t: ReturnType<typeof setup>) =>
     t.feature.controller.verdictOf("p", "kata")?.bucket;
   async function shown() {
@@ -435,39 +434,32 @@ describe("the Words view watches files changed outside VS Code (#470)", () => {
     return t;
   }
 
-  it("classifies again, reading no file, when a roots file changes (vern#565)", async () => {
+  it("classifies again, reading no file, when rootsChanged is called (vern#565, #697)", async () => {
     const t = await shown();
+    // Roots files are watched once by rootsOnDisk in extension.ts, not here.
+    expect(h.watchers.find((x) => x.glob === "**/.pangloss/roots.*.json")).toBeUndefined();
     let classifies = 1;
     for (const event of ["create", "change", "delete"] as const) {
       wf.bucket = event;
       // A burst is one update.
-      for (let i = 0; i < 5; i++) rootsOf()?.handlers[event]?.(uri("/ws/.pangloss/roots.ta.json"));
+      for (let i = 0; i < 5; i++) t.feature.rootsChanged();
       await settle();
       expect(bucketOf(t)).toBe(event);
       expect([t.reads(), wf.classifies]).toEqual([1, ++classifies]);
     }
-    // The scan's own watcher does nothing with it.
+    // The scan's own watcher does nothing with roots files or the .pangloss folder.
     t.w.handlers.change?.(uri("/ws/.pangloss/roots.ta.json"));
+    h.state.dirs.add("/ws/.pangloss");
+    t.w.handlers.create?.(uri("/ws/.pangloss"));
+    t.w.handlers.delete?.(uri("/ws/.pangloss"));
     await settle(5000);
     expect([t.reads(), wf.classifies]).toEqual([1, classifies]);
   });
 
-  it.each(["delete", "create"] as const)(
-    "classifies again, reading no file, on a %s of the whole .pangloss folder",
-    async (event) => {
-      const t = await shown();
-      h.state.dirs.add("/ws/.pangloss");
-      t.w.handlers[event]?.(uri("/ws/.pangloss"));
-      await settle();
-      expect(bucketOf(t)).toBe("not-accepted");
-      expect([t.reads(), wf.classifies]).toEqual([1, 2]);
-    },
-  );
-
   it("classifies again only when shown, reading no file, after roots change while hidden", async () => {
     const t = await shown();
     t.show(false);
-    rootsOf()?.handlers.change?.(uri("/ws/.pangloss/roots.ta.json"));
+    t.feature.rootsChanged();
     await settle(5000);
     expect([t.reads(), wf.classifies]).toEqual([1, 1]);
     expect(t.feature.controller.view().status).toBe("idle");
@@ -484,7 +476,7 @@ describe("the Words view watches files changed outside VS Code (#470)", () => {
     t.show(true);
     await settle(10);
     wf.aborted = false;
-    rootsOf()?.handlers.change?.(uri("/ws/.pangloss/roots.ta.json"));
+    t.feature.rootsChanged();
     await settle();
     release();
     await settle(10);
@@ -496,7 +488,7 @@ describe("the Words view watches files changed outside VS Code (#470)", () => {
   it("reads the changed file and classifies every word again when a file and roots change together", async () => {
     const t = await shown();
     t.w.handlers.change?.(uri("/ws/a.md"));
-    rootsOf()?.handlers.change?.(uri("/ws/.pangloss/roots.ta.json"));
+    t.feature.rootsChanged();
     await settle();
     expect(bucketOf(t)).toBe("not-accepted");
     expect(t.counts()).toMatchObject({ full: 1, patched: 1 });
@@ -697,9 +689,9 @@ describe("the Words view watches files changed outside VS Code (#470)", () => {
     const t = setup({ watch: false });
     expect(h.watchers.length).toBe(0); // no project: no watcher
     const watching = t.feature.watchFiles(); // a project is chosen
-    expect(h.watchers.map((w) => w.disposed)).toEqual([false, false]); // files, and roots
+    expect(h.watchers.map((w) => w.disposed)).toEqual([false]); // files only; roots are watched once in extension.ts
     watching.dispose(); // the project is lost
-    expect(h.watchers.map((w) => w.disposed)).toEqual([true, true]);
+    expect(h.watchers.map((w) => w.disposed)).toEqual([true]);
   });
 
   it("reads everything again at the first read after a start, since files changed while nothing watched", async () => {

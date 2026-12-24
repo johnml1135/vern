@@ -83,4 +83,39 @@ describe("watchPangloss", () => {
     h.on["folder create"]?.({ fsPath: join(root, "other", ".pangloss") });
     expect(told).toEqual([list()]);
   });
+
+  it("checks differs on a folder event so a swap back after a missed event is still passed on (#697)", () => {
+    let held = "a";
+    watchPangloss(
+      () => root,
+      "word-lists.*.toml",
+      (uri) => told.push(uri.fsPath),
+      { differs: (_path, text) => text !== held },
+    );
+    mkdirSync(dir);
+    writeFileSync(list(), "a");
+    folder("create");
+    expect(told).toEqual([list()]);
+    // A file event for "b" is missed, then a grammar loads "b".
+    held = "b";
+    // Folder swapped back to "a": text equals known ("a") but differs from held ("b").
+    folder("change");
+    expect(told).toEqual([list(), list()]);
+    // Once held agrees with disk, an unrelated write inside `.pangloss` sends nothing.
+    held = "a";
+    writeFileSync(join(dir, "roots.ta.json"), "{}");
+    folder("change");
+    expect(told).toEqual([list(), list()]);
+  });
+
+  it("checks extraPaths on a folder delete so a file that arrived without an event is still passed on (#697)", () => {
+    watchPangloss(
+      () => root,
+      "word-lists.*.toml",
+      (uri) => told.push(uri.fsPath),
+      { extraPaths: () => [list()] },
+    );
+    folder("delete");
+    expect(told).toEqual([list()]);
+  });
 });
