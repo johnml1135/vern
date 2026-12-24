@@ -1,4 +1,4 @@
-// markdown-it-fwmd/runs of johnml1135/Fieldworks-Markdown at 66a2e3782b796e403c1c55f387db423b095fe86e. MIT; see LICENSE.
+// markdown-it-fwmd/runs (+ fwmdSyntax, matchWritingSystem) of johnml1135/Fieldworks-Markdown at 66a2e3782b796e403c1c55f387db423b095fe86e. MIT; see LICENSE.
 // Built by scripts/vendor-fwmd-runs.mjs. Do not edit.
 var __create = Object.create;
 var __defProp = Object.defineProperty;
@@ -2952,7 +2952,9 @@ export {
   advanceDivs,
   canCutBefore,
   findCuts,
+  fwmdSyntax,
   isGlossFenceLine,
+  matchWritingSystem,
   normalizeLabel,
   readBlock,
   readBlockSteps,

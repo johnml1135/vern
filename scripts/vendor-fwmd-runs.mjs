@@ -48,7 +48,16 @@ try {
   mkdirSync(out, { recursive: true });
   await build({
     absWorkingDir: pkg,
-    entryPoints: ["src/runs.ts"],
+    stdin: {
+      contents: [
+        'export * from "./src/runs.ts";',
+        'export { fwmdSyntax } from "./src/plugin.ts";',
+        'export { matchWritingSystem } from "./src/ws.ts";',
+        "",
+      ].join("\n"),
+      resolveDir: pkg,
+      loader: "ts",
+    },
     outfile: join(out, "runs.js"),
     bundle: true,
     format: "esm",
@@ -58,15 +67,19 @@ try {
     external: ["markdown-it"],
     charset: "utf8",
     banner: {
-      js: `// markdown-it-fwmd/runs of ${pin.repo} at ${pin.commit}. MIT; see LICENSE.\n// Built by scripts/vendor-fwmd-runs.mjs. Do not edit.`,
+      js: `// markdown-it-fwmd/runs (+ fwmdSyntax, matchWritingSystem) of ${pin.repo} at ${pin.commit}. MIT; see LICENSE.\n// Built by scripts/vendor-fwmd-runs.mjs. Do not edit.`,
     },
   });
 
-  // The types: the compiler's own declarations for what runs.d.ts reaches.
+  // The types: the compiler's own declarations for what runs.d.ts reaches, plus the two re-exports added above.
   const types = join(tmp, "types");
   run("npx", ["tsc", "-p", "tsconfig.esm.json", "--emitDeclarationOnly", "--outDir", types], pkg);
   for (const name of ["runs", "check", "cut", "ws", "yaml"])
     copyFileSync(join(types, `${name}.d.ts`), join(out, `${name}.d.ts`));
+  writeFileSync(
+    join(out, "runs.d.ts"),
+    `${readFileSync(join(out, "runs.d.ts"), "utf8").trimEnd()}\nexport { matchWritingSystem, type WsMatch, type WsMatchReason } from './ws.js';\nimport type MarkdownIt from 'markdown-it';\nexport declare function fwmdSyntax(md: MarkdownIt): void;\n`,
+  );
 
   // The extension's API types, which FWMD publishes as `@fwmd/editor/vscode-api` from its next release. Both files hold
   // types only, so each is a declaration file as it stands.

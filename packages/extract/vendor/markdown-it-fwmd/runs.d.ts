@@ -163,3 +163,6 @@ export declare function readBlockSteps(block: string, at: BlockAt): Generator<vo
  * markdown-it-fwmd says a caller may cut.
  */
 export declare function readBlock(block: string, at: BlockAt): ReadResult;
+export { matchWritingSystem, type WsMatch, type WsMatchReason } from './ws.js';
+import type MarkdownIt from 'markdown-it';
+export declare function fwmdSyntax(md: MarkdownIt): void;
