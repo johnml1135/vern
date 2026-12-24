@@ -133,16 +133,6 @@ describe("buildWordReport (#25)", () => {
     expect(skipped).toContain("Unknown words"); // the rest stands
   });
 
-  it("says in the morpheme section that Added stems are not searched, only when there are some (#592)", () => {
-    const line = "Words built on stems you added in Vern are not found by Search yet.";
-    const found = { query: "PL", confirmed: [], maybe: 0 };
-    const section = buildWordReport({ ...input, morpheme: { ...found, addedStems: true } }).split(
-      "## Words with morpheme",
-    )[1];
-    expect(section).toContain(line);
-    expect(buildWordReport({ ...input, morpheme: found })).not.toContain(line);
-  });
-
   it("escapes pipes in table cells and backticks in code spans", () => {
     const r = buildWordReport({
       scope: "workspace",

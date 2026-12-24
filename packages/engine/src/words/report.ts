@@ -1,4 +1,3 @@
-import { ADDED_STEMS_NOTE } from "../added-stems-note.ts";
 import { formulaSafe } from "../internal/util.ts";
 import { languageBreakdown, wordCharacters } from "../language/breakdown.ts";
 import { coverageText } from "../search/coverage.ts";
@@ -29,7 +28,7 @@ export interface ReportLanguage {
 
 /** The optional "words with morpheme X" section: what a morpheme search over the same scope found. */
 export type ReportMorpheme =
-  | { query: string; confirmed: readonly MorphemeWord[]; maybe: number; addedStems?: true }
+  | { query: string; confirmed: readonly MorphemeWord[]; maybe: number }
   /** The search could not run (no `screen`, a refused query); the section says why and the rest stands. */
   | { query: string; skipped: string };
 
@@ -338,7 +337,6 @@ export function buildWordReport(input: ReportInput, opts: ReportOptions = {}): s
     out.push(`## Words with morpheme ${code(m.query)}`, "");
     if ("skipped" in m) out.push(`Skipped: ${m.skipped}`, "");
     else {
-      if (m.addedStems) out.push(ADDED_STEMS_NOTE, "");
       const words = [...m.confirmed].sort(
         (a, b) => b.count - a.count || (a.word < b.word ? -1 : 1),
       );

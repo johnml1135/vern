@@ -162,6 +162,8 @@ export function mapReadings(word: string, reply: Json): Result<WordReadings> {
         form: str(m.form),
         msa: str(m.msa),
         ...(typeof m.inflType === "string" ? { inflType: m.inflType } : {}),
+        ...(typeof m.suppliedEntry === "string" ? { suppliedEntry: m.suppliedEntry } : {}),
+        ...(typeof m.overridesEntry === "string" ? { overridesEntry: m.overridesEntry } : {}),
       })),
     );
   }

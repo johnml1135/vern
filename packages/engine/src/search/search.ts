@@ -143,7 +143,9 @@ export async function screenMorphemes(
   const screened = await screenSplitting(deps.engine, objects, wordforms, signal, tally);
   if (!screened.ok) return screened;
   const { rows, status } = screened.value;
-  if (status.state !== "followed") {
+  // An Added stem is absent from the screen's grammar, which then leaves words open for the parse (PanGloss#1582).
+  const open = status.state === "absent" && rows.some((r) => r.answer !== "no");
+  if (status.state !== "followed" && !open) {
     const members = status.members
       .map((m) => `${m.kind} ${m.id ?? ""}: ${m.status}${m.code ? ` (${m.code})` : ""}`)
       .join("; ");

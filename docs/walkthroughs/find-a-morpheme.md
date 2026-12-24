@@ -32,7 +32,7 @@ Press **Enter** on a highlighted row (or click it) to add that sense as a chip, 
 
 - Picking an affix narrows the search to that affix sense's MSA.
 - Picking a root narrows the search to that specific sense.
-- Search's list does not offer stems you added in Vern, and Search does not find words built on them yet ([#592](https://github.com/johnml1135/vern/issues/592)).
+- The list offers stems you added in Vern too; picking one lists every word built on it.
 
 ## In the dark theme
 

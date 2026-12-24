@@ -3264,61 +3264,48 @@ suite("vern integration on the tam sample", () => {
     }
   });
 
-  test("with an Added stem in force, Search says it does not find words built on it and does not offer it (vern#592)", async function () {
+  test("Search finds the words built on an Added stem, by an affix and by the stem itself (vern#592)", async function () {
     this.timeout(600_000);
-    // A made-up noun stem.
+    // A made-up noun stem with its accusative and dative, which no other file holds.
     const stem = "ஞொகி";
-    const gloss = "zzprobe";
+    const accusative = `${stem}யை`;
+    const words = [stem, accusative, `${stem}க்கு`];
+    /** The MSA of the accusative suffix யை in tam.fwdata. */
+    const accusativeMsa = "01a139df-93fd-55ba-e4e1-624787ccc0d2";
     const rootsFile = join(m.workspace, ".pangloss", "roots.ta.json");
+    const textFile = join(m.workspace, "0-added-stem.txt");
     const before = existsSync(rootsFile) ? readFileSync(rootsFile) : undefined;
     rmSync(rootsFile, { force: true });
-    const search = (query: string) =>
-      vscode.commands.executeCommand<ReturnType<VernApi["searchState"]>>("vern.searchMorphemes", {
-        query,
-      });
-    const offered = async (ask: VernApi["searchMorphemes"]) => {
-      const reply = await ask({ query: stem });
-      assert.strictEqual(reply.kind, "ok", JSON.stringify(reply));
-      return { forms: reply.outcome.rows.map((r) => r.form), addedStems: reply.addedStems };
+    const found = async (query: string) => {
+      const state = await vscode.commands.executeCommand<ReturnType<VernApi["searchState"]>>(
+        "vern.searchMorphemes",
+        { query },
+      );
+      assert.strictEqual(state?.status, "done", JSON.stringify(state?.error));
+      assert.ok(state.outcome, "an outcome");
+      return state.outcome.hits.filter((h) => h.answer === "confirmed").map((h) => h.wordform);
     };
     const others = ["vern.words", "vern.rootFinder", "vern.buildWord"];
     try {
-      const plain = await search(`entry:${m.entries.root}`);
-      assert.strictEqual(plain?.status, "done", JSON.stringify(plain?.error));
-      assert.strictEqual(plain.outcome?.addedStems, undefined, "no Added stem, no line");
-      await search(gloss);
-      // What the page is told: a failed search has no outcome to carry it.
-      assert.strictEqual(api.searchState().addedStems, undefined);
-
+      writeFileSync(textFile, `${words.join(" ")}\n`);
       const index = api.getIndex();
       assert.ok(index);
       const noun = classPickerFromIndex(index, "en").find((c) => c.label === "Noun");
       assert.ok(noun?.signature.pos, "the sample has a Noun class");
       await vscode.commands.executeCommand("vern.addRoot", {
         stem,
-        gloss,
+        gloss: "zzprobe",
         classId: noun.signature.pos.id,
       });
+      const reply = await api.searchMorphemes({ query: stem });
+      assert.strictEqual(reply.kind, "ok", JSON.stringify(reply));
+      const id = reply.outcome.rows.find((r) => r.form === stem)?.entryGuid;
+      assert.ok(id, "the picker offers the Added stem");
 
-      const picker = await offered(api.searchPickerMorphemes);
-      assert.ok(!picker.forms.includes(stem), `the Search picker offers ${picker.forms.join()}`);
-      assert.strictEqual(picker.addedStems, true);
-      // PanGloss does list it, so the picker's answer is Vern's doing; Build a Word takes this list.
-      assert.ok((await offered(api.searchMorphemes)).forms.includes(stem));
+      const byAffix = await found(`msa:${accusativeMsa}`);
+      assert.ok(byAffix.includes(accusative), `the affix search lists ${byAffix.slice(0, 20)}`);
 
-      await search(gloss);
-      const typed = api.searchState();
-      assert.strictEqual(typed.error?.code, "no_match", JSON.stringify(typed.error));
-      assert.strictEqual(typed.addedStems, true, "the line is under 'Nothing matches'");
-
-      const state = await search(`entry:${m.entries.root}`);
-      assert.strictEqual(state?.status, "done", JSON.stringify(state?.error));
-      assert.ok(state.outcome, "an outcome");
-      assert.strictEqual(state.outcome.addedStems, true);
-      assert.match(
-        exportSearch(state.outcome, "tsv").split("\n")[0] ?? "",
-        /Words built on stems you added in Vern are not found by Search yet\.$/,
-      );
+      assert.deepStrictEqual((await found(`entry:${id}`)).sort(), [...words].sort());
 
       await vscode.commands.executeCommand("workbench.action.closeAllEditors");
       await vscode.commands.executeCommand("vscode.moveViews", {
@@ -3329,6 +3316,7 @@ suite("vern integration on the tam sample", () => {
       await vscode.commands.executeCommand("vern.searchView.focus");
       await takeScreenshot("search-added-stems", { theme: "both", settleMs: 2000 });
     } finally {
+      rmSync(textFile, { force: true });
       if (before) writeFileSync(rootsFile, before);
       else rmSync(rootsFile, { force: true });
       await vscode.commands.executeCommand("vscode.moveViews", {

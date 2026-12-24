@@ -979,49 +979,9 @@ describe("SearchView takes the cursor when its webview gains focus", () => {
   });
 });
 
-describe("SearchView with Added stems (#592)", () => {
-  const LINE = "Words built on stems you added in Vern are not found by Search yet.";
+describe("SearchView's No group", () => {
   const done = (over: Partial<WorkspaceOutcome>) =>
     view({ status: "done", query: "AV", outcome: { ...outcome, ...over } });
-
-  it("says so with the result when a searched project has them", () => {
-    done({ addedStems: true });
-    expect(screen.getByText(LINE)).toBeTruthy();
-  });
-
-  it("says nothing when there are none", () => {
-    done({});
-    expect(screen.queryByText(LINE)).toBeNull();
-  });
-
-  it("says so under a failed search, so 'nothing matches' does not deny an Added stem", () => {
-    const error = { code: "no_match", message: 'no analysis has the gloss "zzprobe"' };
-    view({ status: "error", query: "zzprobe", error, addedStems: true });
-    expect(screen.getByText(LINE)).toBeTruthy();
-    cleanup();
-    view({ status: "error", query: "zzprobe", error });
-    expect(screen.queryByText(LINE)).toBeNull();
-  });
-
-  it("says so under 'No morphemes match' in the picker only when there are Added stems", async () => {
-    for (const addedStems of [true, false]) {
-      const reply: MorphemeSearchReply = {
-        kind: "ok",
-        outcome: {
-          rows: [],
-          totalMatched: 0,
-          didYouMean: null,
-          counts: { kind: {}, category: {}, slot: {} },
-        },
-        ...(addedStems ? { addedStems: true as const } : {}),
-      };
-      view({}, { onMorphemes: vi.fn(async () => reply) });
-      fireEvent.change(screen.getByLabelText("Query"), { target: { value: "zz" } });
-      await screen.findByText("No morphemes match.", { exact: false });
-      expect(screen.queryByText(LINE) !== null).toBe(addedStems);
-      cleanup();
-    }
-  });
 
   it("says PanGloss's grammar rules the No words out", () => {
     done({});

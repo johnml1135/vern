@@ -181,8 +181,6 @@ export interface VernApi {
   slowSearchParses(ms: number): void;
   /** Runs `search.morphemes` directly (for integration tests). */
   searchMorphemes(params: MorphemeSearchParams): Promise<MorphemeSearchReply>;
-  /** What the Search view's picker gets for `search.morphemes`: no Added stems (for integration tests). */
-  searchPickerMorphemes(params: MorphemeSearchParams): Promise<MorphemeSearchReply>;
   /** Test only: opens the Search view's MorphemePicker dropdown with a seed query/filter. */
   openMorphemePicker(params: MorphemeSearchParams | undefined): void;
   /** The Words view's current groups, filter and error (features/words.ts). */
@@ -1638,7 +1636,6 @@ export function activate(context: vscode.ExtensionContext): VernApi {
       if (context.extensionMode === vscode.ExtensionMode.Test) search.slowParses(ms);
     },
     searchMorphemes: (params) => search.searchMorphemes(params),
-    searchPickerMorphemes: (params) => search.pickerMorphemes(params),
     openMorphemePicker: (params) => {
       if (context.extensionMode === vscode.ExtensionMode.Test) search.openMorphemePicker(params);
     },

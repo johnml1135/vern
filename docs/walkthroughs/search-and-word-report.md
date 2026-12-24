@@ -1,6 +1,6 @@
 # Search for a morpheme and make a Word Report
 
-Who this is for: someone with a FieldWorks grammar and a folder of texts who wants the words that use a suffix, a root or a gloss, a count they can cite, and a report they can send on. One limit for now: words built on stems you added in Vern are not found ([#592](https://github.com/johnml1135/vern/issues/592); see [Added stems](#added-stems)). The pictures come from the public tam sample grammar (`vern-sample.pin.json`) and a generated corpus of 27,048 words in 281 files (`packages/vscode/test/suite/search-walkthrough.test.ts` makes them under a virtual display; the integration suite runs the same two searches in CI on its own corpus).
+Who this is for: someone with a FieldWorks grammar and a folder of texts who wants the words that use a suffix, a root or a gloss, a count they can cite, and a report they can send on. The pictures come from the public tam sample grammar (`vern-sample.pin.json`) and a generated corpus of 27,048 words in 281 files (`packages/vscode/test/suite/search-walkthrough.test.ts` makes them under a virtual display; the integration suite runs the same two searches in CI on its own corpus).
 
 ## 1. Search for a suffix
 
@@ -71,21 +71,18 @@ Run **Vern: Word Report** (the button in the Words title bar, or right-click a f
 
 ## Added stems
 
-If a project you search has stems you added in Vern (**Add Root**, the Root finder, or a spelling fix), Search does not find the words built on them yet. They are counted under **No**. The page says so with the result:
+Search finds words built on stems you added in Vern (**Add Root**, the Root finder, or a spelling fix): a search for a suffix lists their inflected forms, and picking the stem itself from the list lists every word built on it.
 
-![Search results with the line "Words built on stems you added in Vern are not found by Search yet." under the counts (light theme)](img/search-added-stems.light.png)
+![Search results for an Added stem: the stem and its two inflected forms, confirmed (light theme)](img/search-added-stems.light.png)
 ![The same, dark theme](img/search-added-stems.dark.png)
 
-- The same sentence is on the first line of **Copy as TSV** and **Save as CSV**, and in the Word Report's morpheme section.
-- Search's list does not offer those stems. If you type one and press **Search**, the page says nothing matches and shows the same sentence. While you type, the list can still show other entries that are spelled like it.
-- Spell check does accept words built on them. Without Added stems there is no such line.
-
-The cause is in PanGloss ([sillsdev/PanGloss#1582](https://github.com/sillsdev/PanGloss/issues/1582)); Vern does not work around it ([#592](https://github.com/johnml1135/vern/issues/592)).
+- While a project has Added stems, Search can rule no word out before parsing it, so it parses every word and takes longer: an affix search of the public Tamil sample's 2,842 distinct words took about five times as long ([#706](https://github.com/johnml1135/vern/issues/706)). The page counts the words as it parses them, and you can cancel.
+- Pick the stem from the list. Typing its gloss and pressing **Search** says nothing matches ([#707](https://github.com/johnml1135/vern/issues/707)).
 
 ## When something goes wrong
 
 - **No project open:** Search says "pick a FieldWorks project first".
-- **The grammar refuses the query** (a stale entry, or a query saved with a stem you added in Vern): the page says "The grammar did not accept this query" and names the ids to check. Nothing is parsed.
+- **The grammar refuses the query** (a stale entry, or a saved query naming a stem you have since removed): the page says "The grammar did not accept this query" and names the ids to check. Nothing is parsed.
 - **A parse fails or does not finish:** the word stays Maybe with "the parse failed (deadline)" or "the parse did not finish"; it is never counted as No.
 - **Cancel before the parsing starts:** the search is cancelled and no results are kept.
 
@@ -99,4 +96,4 @@ The cause is in PanGloss ([sillsdev/PanGloss#1582](https://github.com/sillsdev/P
 
 **Switching projects ([#644](https://github.com/johnml1135/vern/issues/644)).** Ana compares two related languages in one workspace: after she picks the other project, nothing on the page is from the first, so she cannot cite a count under the wrong name. Her typed query waits for her to press **Search**. Gap: there is no way to see the two projects' results side by side.
 
-**Added stems ([#592](https://github.com/johnml1135/vern/issues/592)).** Ana adds a name as a stem and then searches for a suffix: the line under the counts tells her the words built on that name are missing, so she does not cite the count as complete. The Academic's exported file carries the same sentence on its first line. The Translator, who adds stems for names, reads it in the Word Report's morpheme section. Gaps: the line cannot say which words or how many are missing ([sillsdev/PanGloss#1582](https://github.com/sillsdev/PanGloss/issues/1582)); it also shows when the files hold no word built on an added stem.
+**Added stems ([#592](https://github.com/johnml1135/vern/issues/592)).** Ana adds a name as a stem and then searches for a suffix: the words built on that name are in the list with the rest, so she can cite the count. The Academic's export has them as rows. The Translator, who adds stems for names, finds them in the Word Report's morpheme section. Gaps: on a large corpus the Academic waits much longer once a stem exists ([#706](https://github.com/johnml1135/vern/issues/706)); a typed gloss of an Added stem is not found ([#707](https://github.com/johnml1135/vern/issues/707)).

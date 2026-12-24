@@ -78,9 +78,14 @@ export interface AnalyzeOptions extends RequestOptions {
 
 /** One morph of an untraced reading: the source form, MSA and (optional) inflection type ids, nothing the trace adds. */
 export interface ReadingMorph {
+  /** Empty, as `msa` is, for the root of an Added stem. */
   form: string;
   msa: string;
   inflType?: string;
+  /** The root's id in the roots document, when it is an Added stem. */
+  suppliedEntry?: string;
+  /** The FieldWorks entry that Added stem overrides. */
+  overridesEntry?: string;
 }
 
 /**
@@ -119,6 +124,8 @@ export interface WordAnalysis {
 export interface ScreenObject {
   kind: string;
   id?: string;
+  /** Without it, an id the grammar does not hold refuses the query. */
+  mayBeAbsent?: boolean;
 }
 
 /** The screen's answer for one wordform and the query: `no` is proof, `maybe` is not excluded, `undecided` is unproven. */

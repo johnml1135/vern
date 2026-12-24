@@ -143,8 +143,6 @@ export type MorphemeSearchReply =
       kind: "ok";
       outcome: LexiconSearchOutcome;
       featureAbbreviations?: FeatureAbbreviations;
-      /** The Search view's picker only: the project has Added stems, which it does not offer. */
-      addedStems?: true;
     }
   | { kind: "no-project" }
   | { kind: "error"; message: string };
@@ -192,8 +190,6 @@ export interface SearchState {
   notSearched?: string[];
   /** Projects removed that were open for the last search: its results were cleared, and this says why (#650). */
   removed?: string[];
-  /** Set on a failed search when the open project has Added stems, which Search cannot find. */
-  addedStems?: true;
   /** Writing systems for EntryCard previews in the morpheme picker. */
   ws?: WsInfo[];
   /** Cached PanGloss `inventory.featureAbbreviations` for feature formatting and tooltips. */

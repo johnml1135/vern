@@ -195,15 +195,6 @@ describe("EngineSession", () => {
     expect(no.engines[0]?.stemsBatch ?? false).toBe(false);
   });
 
-  it("tells search how many Added stems the project's PanGloss was handed (#592)", async () => {
-    const roots = { entries: [{ id: "pgl_a", state: "active" }] } as unknown as LexiconDocument;
-    const { session } = setup({ lexiconOf: (p) => (p === "/p" ? roots : undefined) });
-    const withStems = await session.searchDepsFor("/p", lexicon);
-    const without = await session.searchDepsFor("/q", lexicon);
-    expect(withStems.ok && withStems.value.addedStems).toBe(1);
-    expect(without.ok && without.value.addedStems).toBe(0);
-  });
-
   it("hands search the project's own engine, which screens and confirms", async () => {
     const { session } = setup();
     const first = await session.searchDepsFor("/p", lexicon);

@@ -6,7 +6,6 @@ import type {
   WorkspaceHit,
   WorkspaceOutcome,
 } from "@vern/engine";
-import { ADDED_STEMS_NOTE } from "@vern/engine/added-stems-note";
 import type { Entry } from "@vern/fieldworks/types";
 import {
   Fragment,
@@ -697,7 +696,6 @@ export function SearchView({
         <Alert tone="error">
           <strong>{HEADLINES[state.error.code] ?? "The search failed"}</strong>
           <p>{state.error.message}</p>
-          {state.addedStems ? <p>{ADDED_STEMS_NOTE}</p> : null}
           <p className="vern-muted">{state.error.code}</p>
         </Alert>
       ) : null}
@@ -721,7 +719,6 @@ export function SearchView({
               ? `. Stopped: ${o.confirm.parsed} of ${o.confirm.survivors} words were parsed`
               : ""}
           </p>
-          {o.addedStems ? <p role="note">{ADDED_STEMS_NOTE}</p> : null}
           {running && o.hits.length < o.counts.confirmed + o.counts.maybe + o.counts.undecided ? (
             <p className="vern-muted" role="note">
               Listing the first {o.hits.length} words while the search runs; the counts above are

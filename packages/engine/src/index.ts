@@ -1,4 +1,3 @@
-export { ADDED_STEMS_NOTE, stemsInForce } from "./added-stems-note.ts";
 export { CachingEngine, DEFAULT_CACHE_LIMIT } from "./caching-engine.ts";
 export * from "./config/index.ts";
 export {

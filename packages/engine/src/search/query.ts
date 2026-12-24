@@ -22,7 +22,13 @@ function compileMorph(node: unknown): Result<ScreenObject> {
       `morph ${JSON.stringify(node.morph)}: only entry:ID and msa:ID can be screened; form:, root:, class tokens and bare guids are not supported`,
     );
   }
-  return { ok: true, value: { kind: m[1] === "entry" ? "root" : "affix", id: m[2] as string } };
+  const id = m[2] as string;
+  if (m[1] === "msa") return { ok: true, value: { kind: "affix", id } };
+  // An Added stem's id (`pgl_…`): the screen reads the grammar alone, which does not hold it.
+  return {
+    ok: true,
+    value: { kind: "root", id, ...(id.startsWith("pgl_") ? { mayBeAbsent: true } : {}) },
+  };
 }
 
 /**
@@ -56,7 +62,7 @@ export function morphMatches(
   restrict?: ReadonlyMap<string, ReadonlySet<string>>,
 ): boolean {
   if (o.kind === "root") {
-    if (!same(m.entryId, o.id)) return false;
+    if (!same(m.entryId, o.id) && !same(m.suppliedEntry, o.id)) return false;
     const only = restrict?.get((o.id as string).toLowerCase());
     return only === undefined || only.has(m.msaId.toLowerCase());
   }
@@ -77,7 +83,8 @@ export function readingUses(
   return reading.some((m) =>
     objects.some((o) => {
       if (o.kind === "root") {
-        if (!same(entryOfForm(m.form), o.id)) return false;
+        const entry = m.suppliedEntry === undefined ? entryOfForm(m.form) : m.overridesEntry;
+        if (!same(entry, o.id) && !same(m.suppliedEntry, o.id)) return false;
         const only = restrict?.get((o.id as string).toLowerCase());
         return only === undefined || only.has(m.msa.toLowerCase());
       }

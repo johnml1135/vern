@@ -1,14 +1,8 @@
-import {
-  type LexiconDocument,
-  type Result,
-  stemsInForce,
-  type WorkspaceOutcome,
-} from "@vern/engine";
+import type { LexiconDocument, Result, WorkspaceOutcome } from "@vern/engine";
 import type { Entry, MultiStr, WsInfo } from "@vern/fieldworks/types";
 import {
   ENTRY_CHOICE_LIMIT,
   type EntryChoice,
-  type MorphemeSearchReply,
   type SearchProgress,
   type SearchState,
   splitQuery,
@@ -290,36 +284,4 @@ export function entryChoices(
     else if (c.form.toLowerCase().includes(t)) within.push(c);
   }
   return [...starts, ...glossed, ...within].slice(0, ENTRY_CHOICE_LIMIT);
-}
-
-/**
- * The Search picker's reply without the Added stems, which Search cannot search for yet (vern#592). They are known by
- * the ids of the lexicon PanGloss was handed. Build a Word shows its own note for them, so it takes the reply as it is.
- */
-export function withoutAddedStems(
-  reply: MorphemeSearchReply,
-  lexicon: LexiconDocument | undefined,
-): MorphemeSearchReply {
-  if (reply.kind !== "ok" || stemsInForce(lexicon) === 0) return reply;
-  const ids = new Set(lexicon?.entries.map((e) => e.id));
-  const { outcome } = reply;
-  const kind = { ...outcome.counts.kind };
-  const category = { ...outcome.counts.category };
-  const rows = outcome.rows.filter((r) => {
-    if (!r.entryGuid || !ids.has(r.entryGuid)) return true;
-    if (kind[r.kind]) kind[r.kind] = (kind[r.kind] as number) - 1;
-    if (r.category && category[r.category])
-      category[r.category] = (category[r.category] as number) - 1;
-    return false;
-  });
-  return {
-    ...reply,
-    addedStems: true,
-    outcome: {
-      ...outcome,
-      rows,
-      totalMatched: outcome.totalMatched - (outcome.rows.length - rows.length),
-      counts: { ...outcome.counts, kind, category },
-    },
-  };
 }
