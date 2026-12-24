@@ -4,6 +4,8 @@ Releases are also listed, with generated notes, on the [GitHub releases page](ht
 
 ## Unreleased
 
+- **Search keeps the found word readable in a narrow sidebar.** In Search result rows, the analysis now truncates before the found word (which keeps its natural width up to 70% of the row), icons and file count badges stay unclipped, and hovering a row shows both the full word and the full analysis ([#586](https://github.com/johnml1135/vern/issues/586)).
+
 - **The hover now marks stems you added.** A word built on an added stem shows **(added)** beside the stem in **Lex. Entries** (or **Morphemes** when there is no **Lex. Entries** row), with a tooltip naming any FieldWorks entry it replaces, so you can tell added stems from dictionary entries without opening the Analysis panel ([#715](https://github.com/johnml1135/vern/issues/715)).
 
 - In a word report covering more than one language, the **Reasons** section now follows the total table with one table per language (and notes words with no reason yet under any language that has them), so projects with two vernaculars can read each language's reasons separately; single-language reports are unchanged ([#555](https://github.com/johnml1135/vern/issues/555)).

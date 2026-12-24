@@ -261,15 +261,26 @@ button.vern-pill[aria-pressed="true"] {
   flex: none;
   text-align: center;
 }
+.vern-tree-row > .codicon {
+  flex: none;
+}
 .vern-tree-label {
+  flex: 0 1 auto;
   overflow: hidden;
   text-overflow: ellipsis;
 }
+/* Give the label (the found word) its full width up to most of the row so the description (analysis) cuts first (#586). */
+.vern-tree-row:has(.vern-tree-description) > .vern-tree-label {
+  max-width: 70%;
+}
 .vern-tree-description {
+  flex: 1 1 0;
+  min-width: 0;
   margin-inline-start: 4px;
   color: var(--vern-muted);
   overflow: hidden;
   text-overflow: ellipsis;
+  white-space: nowrap;
   font-size: 0.9em;
 }
 

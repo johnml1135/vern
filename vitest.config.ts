@@ -37,8 +37,8 @@ export default defineConfig({
           environment: "happy-dom",
           testTimeout: 30_000,
           include: ["packages/ui/**/*.test.{ts,tsx}"],
-          // SearchView's test reads its stylesheet's text (no horizontal scrolling).
-          css: { include: [/SearchView\.css/] },
+          // SearchView's test reads its stylesheets' text (no horizontal scrolling, word width priority).
+          css: { include: [/SearchView\.css/, /theme\.css/] },
         },
       },
       {

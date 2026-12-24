@@ -45,8 +45,20 @@
 .vern-muted {
   color: var(--vern-muted);
 }
+.vern-search .vern-tree-row[aria-expanded] > .vern-tree-label {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex: 1 1 auto;
+  min-width: 0;
+}
 .vern-file-name {
   min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.vern-search .vern-badge {
+  flex-shrink: 0;
 }
 .vern-hit-word {
   background: var(--vscode-editor-findMatchHighlightBackground, transparent);

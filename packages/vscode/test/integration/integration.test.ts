@@ -394,6 +394,50 @@ suite("vern integration on the tam sample", () => {
       }
     }
     for (const w of ["வருவான்", "பார்த்தான்"]) assert.ok(!confirmed.has(w), `${w} does not use செல்`);
+    // In the narrow Search sidebar, each hit row keeps its found word unclipped and cuts the analysis first (#586).
+    const cdpPort = Number(process.env.VERN_INTEGRATION_CDP_PORT);
+    if (cdpPort) {
+      let searchWin: RichWindow | undefined;
+      for (let i = 0; !searchWin; i++) {
+        searchWin = await RichWindow.connect(
+          cdpPort,
+          '.vern-search .vern-tree-row[aria-level="2"] .vern-tree-description .vern-hit-part',
+        ).catch((e: unknown) => {
+          if (i >= 50) throw e;
+          return undefined;
+        });
+        if (!searchWin) await sleep(200);
+      }
+      try {
+        const measured = await searchWin.measure(
+          '.vern-search .vern-tree-row[aria-level="2"] > .vern-tree-label',
+        );
+        const rootRows = measured.filter(
+          (r) => r.hasDescription && ROOT_FORMS.some((w) => r.text.startsWith(w)),
+        );
+        assert.ok(rootRows.length > 0, `expected traced root rows in ${JSON.stringify(measured)}`);
+        for (const r of rootRows) {
+          assert.ok(r.clientWidth > 0, `${r.text} has zero width in row ${r.rowWidth}px`);
+          assert.ok(
+            r.scrollWidth <= r.clientWidth + 1,
+            `${r.text} truncated (${r.scrollWidth}px > ${r.clientWidth}px in ${r.rowWidth}px row)`,
+          );
+          const word = ROOT_FORMS.find((w) => r.text.startsWith(w));
+          assert.ok(word && r.title.includes(word), `tooltip missing ${word}: ${r.title}`);
+          assert.ok(
+            r.title.includes("செல்"),
+            `tooltip missing full analysis for ${r.text}: ${r.title}`,
+          );
+        }
+        console.log(
+          `[integration] Search hit row word widths: ${rootRows
+            .map((r) => `${r.text}=${r.clientWidth}/${r.scrollWidth}px (row ${r.rowWidth}px)`)
+            .join(", ")}`,
+        );
+      } finally {
+        searchWin.close();
+      }
+    }
     // The layout the later tests start from: the Search view shown alone, then the other views back.
     const others = ["vern.words", "vern.rootFinder"];
     for (const id of others) await vscode.commands.executeCommand(`${id}.removeView`);

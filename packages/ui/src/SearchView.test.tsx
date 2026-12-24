@@ -3,6 +3,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import type { LexiconSearchRow, WorkspaceOutcome } from "@vern/engine";
 import { ADDED_STEMS_NOTE } from "@vern/engine/added-stems-note";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import themeCss from "./primitives/theme.css?inline";
 import type { EntryChoice, MorphemeSearchReply, SearchState } from "./protocol.ts";
 import css from "./SearchView.css?inline";
 import { SearchView } from "./SearchView.tsx";
@@ -280,6 +281,113 @@ describe("SearchView", () => {
     expect(css).toMatch(/overflow-wrap:\s*anywhere/);
     expect(css).toMatch(/min-width:\s*0/);
     expect(css).not.toMatch(/white-space:\s*nowrap(?![^}]*text-overflow)/);
+  });
+
+  it("keeps the found word readable and cuts the analysis first in narrow sidebars (#586)", () => {
+    const labelBlock = themeCss.match(/\.vern-tree-label\s*\{([^}]*)\}/)?.[1] ?? "";
+    const cappedLabelBlock =
+      themeCss.match(
+        /\.vern-tree-row:has\(\.vern-tree-description\)\s*>\s*\.vern-tree-label\s*\{([^}]*)\}/,
+      )?.[1] ?? "";
+    const descBlock = themeCss.match(/\.vern-tree-description\s*\{([^}]*)\}/)?.[1] ?? "";
+    const iconBlock = themeCss.match(/\.vern-tree-row\s*>\s*\.codicon\s*\{([^}]*)\}/)?.[1] ?? "";
+    const badgeBlock = css.match(/\.vern-search\s+\.vern-badge\s*\{([^}]*)\}/)?.[1] ?? "";
+
+    // Word keeps its natural width (flex-grow: 0, basis: auto) and caps at 70% only beside a description.
+    expect(labelBlock).toMatch(/flex:\s*0\s+1\s+auto/);
+    expect(labelBlock).toMatch(/overflow:\s*hidden/);
+    expect(labelBlock).toMatch(/text-overflow:\s*ellipsis/);
+    expect(cappedLabelBlock).toMatch(/max-width:\s*70%/);
+    // Analysis has flex-basis 0 so it absorbs all overflow and truncates before the word does.
+    expect(descBlock).toMatch(/flex:\s*1\s+1\s+0/);
+    expect(descBlock).toMatch(/min-width:\s*0/);
+    expect(descBlock).toMatch(/overflow:\s*hidden/);
+    expect(descBlock).toMatch(/text-overflow:\s*ellipsis/);
+    expect(descBlock).toMatch(/white-space:\s*nowrap/);
+    // Icons and count badges never shrink or clip.
+    expect(iconBlock).toMatch(/flex:\s*none|flex-shrink:\s*0/);
+    expect(badgeBlock).toMatch(/flex:\s*none|flex-shrink:\s*0/);
+    // File group rows keep the count badge visible when long paths truncate.
+    expect(css).toMatch(/\.vern-file-name\s*\{[^}]*text-overflow:\s*ellipsis/);
+    expect(css).toMatch(
+      /\.vern-search\s+\.vern-tree-row\[aria-expanded\]\s*>\s*\.vern-tree-label\s*\{[^}]*display:\s*flex/,
+    );
+  });
+
+  it("shows both the full Tamil word and full analysis in the row hover tooltip (#586)", () => {
+    const tamilHit: WorkspaceOutcome["hits"][number] = {
+      wordform: "சென்றான்",
+      answer: "confirmed",
+      analyses: [
+        {
+          id: "a1",
+          index: 0,
+          surface: "சென்றான்",
+          guessed: false,
+          morphs: [
+            {
+              form: "செல்",
+              formWs: "ta",
+              headword: "செல்",
+              gloss: "go",
+              glossWs: "en",
+              kind: "stem",
+              guessed: false,
+              entryId: "e1",
+              formId: "f1",
+              msaId: "m1",
+            },
+            {
+              form: "த",
+              formWs: "ta",
+              headword: "த",
+              gloss: "PST",
+              glossWs: "en",
+              kind: "inflectional",
+              guessed: false,
+              entryId: "e2",
+              formId: "f2",
+              msaId: "m2",
+            },
+            {
+              form: "ஆன்",
+              formWs: "ta",
+              headword: "ஆன்",
+              gloss: "3SG.M",
+              glossWs: "en",
+              kind: "inflectional",
+              guessed: false,
+              entryId: "e3",
+              formId: "f3",
+              msaId: "m3",
+            },
+          ],
+        },
+      ],
+      occurrences: [occ(0)],
+      occurrenceCount: 1,
+      perFile: { "notes/a.txt": 1 },
+    };
+    view({
+      status: "done",
+      outcome: {
+        ...outcome,
+        hits: [tamilHit],
+        counts: { confirmed: 1, maybe: 0, undecided: 0, no: 0 },
+      },
+    });
+    const row = within(screen.getByRole("tree", { name: "Results" }))
+      .getAllByRole("treeitem")
+      .find((r) => r.getAttribute("aria-level") === "2");
+    expect(row).toBeTruthy();
+    expect(row?.querySelector(".vern-tree-label")?.textContent).toContain("சென்றான்");
+    expect(row?.querySelector(".vern-tree-label")?.textContent).toContain(":1");
+    expect(row?.querySelector(".vern-tree-description")?.textContent).toBe(
+      "செல் (go) + த (PST) + ஆன் (3SG.M)",
+    );
+    const title = row?.getAttribute("title") ?? "";
+    expect(title).toContain("சென்றான் :1");
+    expect(title).toContain("செல் (go) + த (PST) + ஆன் (3SG.M)");
   });
 
   it("says how many words were not screened in time", () => {

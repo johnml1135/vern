@@ -24,7 +24,7 @@ The search while it runs, with the morph lines of the first rows already in plac
 ![Search running, light: the first rows with their morph lines while the rest are still parsed](img/search-running-morph-lines.light.png)
 ![Search running, dark](img/search-running-morph-lines.dark.png)
 
-A picked suffix is marked on whole syllables: in என்பான் the mark covers பான், and no dotted circle appears inside the word.
+A picked suffix is marked on whole syllables: in என்பான் the mark covers பான், and no dotted circle appears inside the word. In a narrow sidebar, each row keeps the found word readable up to most of the row and cuts the analysis first; hovering shows both in full ([#586](https://github.com/johnml1135/vern/issues/586)).
 
 The results list, before this change (left) and after it (right), then in the dark theme. The rows are the same:
 

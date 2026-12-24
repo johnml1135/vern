@@ -33,6 +33,7 @@ Press **Enter** on a highlighted row (or click it) to add that sense as a chip, 
 - Picking an affix narrows the search to that affix sense's MSA.
 - Picking a root narrows the search to that specific sense.
 - The list offers stems you added in Vern too; picking one lists every word built on it. Typing a word class or a meaning and pressing **Search** does not look at those stems yet, and the results say so ([#707](https://github.com/johnml1135/vern/issues/707)).
+- In a narrow sidebar, each result row keeps the found word readable up to most of the row and cuts the analysis first; file count badges stay unclipped. Hovering a row shows both the full word and the full analysis ([#586](https://github.com/johnml1135/vern/issues/586)).
 
 ## In the dark theme
 

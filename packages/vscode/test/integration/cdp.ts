@@ -173,6 +173,35 @@ export class RichWindow {
     );
   }
 
+  /** Measures rendered widths for elements matching `selector` inside the webview document. */
+  async measure(selector: string): Promise<
+    {
+      text: string;
+      title: string;
+      width: number;
+      scrollWidth: number;
+      clientWidth: number;
+      rowWidth: number;
+      hasDescription: boolean;
+    }[]
+  > {
+    return this.frame.evaluate(
+      `(() => { const d = document.getElementById('active-frame').contentDocument;
+        return [...d.querySelectorAll(${JSON.stringify(selector)})].map((e) => {
+          const row = e.closest('.vern-tree-row');
+          return {
+            text: e.textContent?.trim() ?? '',
+            title: row?.getAttribute('title') ?? '',
+            width: Math.round(e.getBoundingClientRect().width),
+            scrollWidth: e.scrollWidth,
+            clientWidth: e.clientWidth,
+            rowWidth: row ? Math.round(row.getBoundingClientRect().width) : 0,
+            hasDescription: !!row?.querySelector('.vern-tree-description'),
+          };
+        }); })()`,
+    );
+  }
+
   /** The text of FieldWorks Markdown's notifications on screen. */
   async warnings(): Promise<string[]> {
     const all = await this.labels("window", ".notification-list-item-message");
