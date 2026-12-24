@@ -135,14 +135,22 @@ function contentStartOf(text: string, lineStart: number, lineEnd: number): numbe
   return i;
 }
 
-/** Range `[start, end)` of the line immediately before `lineStart`, or `undefined` at the start of the text. */
-function lineBefore(text: string, lineStart: number): [number, number] | undefined {
-  if (lineStart <= 0) return undefined;
+/** Range `[start, end)` of the line immediately before `lineStart`, clamped at `bodyFrom`. */
+function lineBefore(
+  text: string,
+  lineStart: number,
+  bodyFrom: number,
+): [number, number] | undefined {
+  if (lineStart <= bodyFrom) return undefined;
   let end = lineStart - 1;
-  if (text.charCodeAt(end) === 10 /* \n */ && end > 0 && text.charCodeAt(end - 1) === 13 /* \r */)
+  if (
+    text.charCodeAt(end) === 10 /* \n */ &&
+    end > bodyFrom &&
+    text.charCodeAt(end - 1) === 13 /* \r */
+  )
     end--;
   let start = end;
-  while (start > 0 && !isLineBreak(text.charCodeAt(start - 1))) start--;
+  while (start > bodyFrom && !isLineBreak(text.charCodeAt(start - 1))) start--;
   return [start, end];
 }
 
@@ -155,6 +163,8 @@ function cannotIntroduceCuts(old: CutRun, run: RunAt, p: number, q: number): boo
   // Keep `headLength` (front-matter skip and leading BOM skip) identical on both texts.
   if (old.start < run.context.bodyStart || run.start < run.context.bodyStart) return false;
   if ((old.start === 0 || run.start === 0) && (old.start !== run.start || p === 0)) return false;
+  // Match `headLength`: markdown-it strips one leading BOM at offset 0 before parsing line 0.
+  const bodyFrom = old.start === 0 && old.text.charCodeAt(0) === 0xfeff ? 1 : 0;
 
   const oldTo = old.text.length - q;
   const newTo = run.text.length - q;
@@ -163,7 +173,7 @@ function cannotIntroduceCuts(old: CutRun, run: RunAt, p: number, q: number): boo
 
   // With no line breaks in either changed slice, all edits lie on one line and all other lines are identical.
   let lineStart = p;
-  while (lineStart > 0 && !isLineBreak(old.text.charCodeAt(lineStart - 1))) lineStart--;
+  while (lineStart > bodyFrom && !isLineBreak(old.text.charCodeAt(lineStart - 1))) lineStart--;
   let oldLineEnd = oldTo;
   while (oldLineEnd < old.text.length && !isLineBreak(old.text.charCodeAt(oldLineEnd)))
     oldLineEnd++;
@@ -202,7 +212,7 @@ function cannotIntroduceCuts(old: CutRun, run: RunAt, p: number, q: number): boo
   }
 
   // A preceding line with `]:` can make this line the destination of a link reference definition.
-  let prev = lineBefore(old.text, lineStart);
+  let prev = lineBefore(old.text, lineStart, bodyFrom);
   if (prev !== undefined) {
     const close = old.text.indexOf("]:", prev[0]);
     if (close >= 0 && close < prev[1]) return false;
@@ -234,7 +244,7 @@ function cannotIntroduceCuts(old: CutRun, run: RunAt, p: number, q: number): boo
       if (rb < 0 || rb >= pe || (esc >= 0 && esc < pe)) return false;
     }
     labelChars += pe - fns + 1;
-    prev = lineBefore(old.text, ps);
+    prev = lineBefore(old.text, ps, bodyFrom);
   }
 
   return true;

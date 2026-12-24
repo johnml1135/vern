@@ -388,30 +388,60 @@ describe("soundness on boundary and dangerous edits (#662)", () => {
     const oldList = `- [a\n      - \n  ${"x".repeat(993)}\n  ]: http://u\n  {.note}\n\n- b\n- c\n`;
     const newList = `- [a\n      - \n  ${"x".repeat(994)}\n  ]: http://u\n  {.note}\n\n- b\n- c\n`;
     expectIncrementalMatchesFresh(oldList, newList, true, "list marker-only refdef continuation");
+
+    // Leading BOM at offset 0 is stripped by `headLength`; line-0 `[a` must still be seen.
+    const oldBom = `\uFEFF[a\n${"x".repeat(996)}\n]: http://u\n{.note}\n\n- b\n- c\n`;
+    const newBom = `\uFEFF[a\n${"x".repeat(997)}\n]: http://u\n{.note}\n\n- b\n- c\n`;
+    expectIncrementalMatchesFresh(oldBom, newBom, true, "BOM line-0 refdef label");
+    expectIncrementalMatchesFresh(oldBom, newBom, false, "BOM line-0 refdef label (md)");
+
+    const oldBomMarker = `\uFEFF[a\n    1. \n${"x".repeat(992)}\n]: http://u\n{.note}\n\n- b\n- c\n`;
+    const newBomMarker = `\uFEFF[a\n    1. \n${"x".repeat(993)}\n]: http://u\n{.note}\n\n- b\n- c\n`;
+    expectIncrementalMatchesFresh(oldBomMarker, newBomMarker, true, "BOM line-0 refdef + marker");
+
+    // Prose edit after leading BOM on line 0 still fast-skips cleanly.
+    const bomProse = expectIncrementalMatchesFresh(
+      "\uFEFFkitabu changu\nnyumba mtoto\n",
+      "\uFEFFkitabu chxangu\nnyumba mtoto\n",
+      true,
+      "BOM line-0 prose fast-skip",
+    );
+    expect(bomProse.calls).toBe(0);
   });
 
-  it("matches fresh scanBlocks on >128 KB documents where a false skip produces oversize blocks", () => {
+  it("matches fresh scanBlocks on >128 KB documents where a false skip produces wrong cuts or oversize blocks", () => {
     const format = blockFormatOf(fwmdExtractor);
-    const cases: [string, string, string][] = [
+    const cases: [string, string, string, boolean][] = [
       [
         "135 KB trailing-pipe table header",
         `a|\n:---|:---\n${"| kitabu changu | nyumba mtoto |\n".repeat(4100)}`,
         `a|b\n:---|:---\n${"| kitabu changu | nyumba mtoto |\n".repeat(4100)}`,
+        true,
       ],
       [
         "140 KB list with marker-only refdef continuation",
         `- [a\n      - \n  ${"x".repeat(993)}\n  ]: http://u\n  {.note}\n\n${"- kitabu changu nyumba mtoto\n".repeat(4800)}`,
         `- [a\n      - \n  ${"x".repeat(994)}\n  ]: http://u\n  {.note}\n\n${"- kitabu changu nyumba mtoto\n".repeat(4800)}`,
+        true,
+      ],
+      [
+        "140 KB BOM line-0 refdef label",
+        `\uFEFF[a\n${"x".repeat(996)}\n]: http://u\n{.note}\n\n- b\n${"  kitabu changu nyumba mtoto\n".repeat(4800)}- c\n`,
+        `\uFEFF[a\n${"x".repeat(997)}\n]: http://u\n{.note}\n\n- b\n${"  kitabu changu nyumba mtoto\n".repeat(4800)}- c\n`,
+        false,
       ],
     ];
-    for (const [label, oldText, newText] of cases) {
+    for (const [label, oldText, newText, checkMultiBlock] of cases) {
       const prev = scanString(oldText, format).outline;
       expect(prev.blocks.length, `${label} prev`).toBe(1);
       expect(prev.blocks[0]?.oversize, `${label} prev oversize`).toBe("block");
 
       const inc = scanString(newText, format, { previous: prev }).outline;
       const fresh = scanString(newText, format).outline;
-      expect(fresh.blocks.length, `${label} fresh blocks`).toBeGreaterThan(1);
+      if (checkMultiBlock) expect(fresh.blocks.length, `${label} fresh blocks`).toBeGreaterThan(1);
+      expect(inc.runs?.map((r) => [r.start, r.text.length, r.cuts.length])).toEqual(
+        fresh.runs?.map((r) => [r.start, r.text.length, r.cuts.length]),
+      );
       expect(inc.blocks.map((b) => [b.start, b.end, b.oversize])).toEqual(
         fresh.blocks.map((b) => [b.start, b.end, b.oversize]),
       );
@@ -483,6 +513,7 @@ describe("random edit fuzzer against fresh findCuts (#662)", () => {
     "!",
     "^",
     "é",
+    "\uFEFF",
     "{.note}",
     "  {.note}",
     "]:",
@@ -515,6 +546,8 @@ describe("random edit fuzzer against fresh findCuts (#662)", () => {
     "<![CDATA[\nfoo ] ]>\n\n- a\n- b\n",
     "<![CDATA[\nfoo ]a]>\n\n- a\n- b\n",
     `[a\n    - \n${"x".repeat(993)}\n]: http://u\n{.note}\n\n- b\n- c\n`,
+    `\uFEFF[a\n${"x".repeat(996)}\n]: http://u\n{.note}\n\n- b\n- c\n`,
+    `\uFEFF[a\n    1. \n${"x".repeat(992)}\n]: http://u\n{.note}\n\n- b\n- c\n`,
     "[a\n    - \nbar]a: http://u\n2. a\n2. b\n2. c\n",
     "[a\n    - \nbar] : http://u\n2. a\n2. b\n2. c\n",
     "[^fn]: alpha beta\n  gamma delta\n\n  - a\n  - b\n",
@@ -528,7 +561,8 @@ describe("random edit fuzzer against fresh findCuts (#662)", () => {
     for (let i = 0; i < 2000; i++) {
       const fwmd = i % 2 === 0;
       const base = pick(TEMPLATES);
-      const oldText = r() < 0.2 ? base.replace(/\n/g, "\r\n") : base;
+      const withEol = r() < 0.2 ? base.replace(/\n/g, "\r\n") : base;
+      const oldText = r() < 0.25 && !withEol.startsWith("\uFEFF") ? `\uFEFF${withEol}` : withEol;
       const at = Math.floor(r() * (oldText.length + 1));
       const del = Math.floor(r() * Math.min(6, oldText.length - at + 1));
       const ins = r() < 0.15 ? "" : pick(ALPHABET);
