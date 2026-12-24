@@ -1824,6 +1824,59 @@ describe("features/spellcheck severity, ignore, hold-back, degradation, and fix-
         }
       });
 
+      it("does not let an earlier pushLists mask a newer start-loaded list when swapping back (#697)", async () => {
+        const root = mkdtempSync(join(tmpdir(), "vern-spell-swap-"));
+        try {
+          const dir = join(root, ".pangloss");
+          const file = join(dir, "word-lists.en.toml");
+          const v2 = "accepted:a,v2|ignored:";
+          const v3 = "accepted:a,v3|ignored:";
+          h.state.root = root;
+          const t = await setup();
+          mkdirSync(dir);
+          writeFileSync(file, v2);
+          memLists.lists.set("en", { accepted: new Set(["a", "v2"]), ignored: new Set() });
+          fire("watchChange", listFile(file));
+          await vi.advanceTimersByTimeAsync(10);
+          expect(t.wordLists).toHaveLength(1);
+
+          // File moves to v3 without a watcher event, then a restarted grammar loads v3.
+          t.feature.noteListSent(file, v3);
+          // Folder swaps back to v2: matches watchPangloss's known text, but not the start-loaded v3.
+          writeFileSync(file, v2);
+          fire("folderChange", { fsPath: dir });
+          await vi.advanceTimersByTimeAsync(10);
+          expect(t.wordLists).toHaveLength(2);
+          expect(t.wordLists[1]).toEqual({ document: v2 });
+        } finally {
+          rmSync(root, { recursive: true, force: true });
+        }
+      });
+
+      it("drops start-loaded entries on ENOENT and forgetListSent so an unseen file triggers no spurious delete (#697)", async () => {
+        const root = mkdtempSync(join(tmpdir(), "vern-spell-forget-"));
+        try {
+          const dir = join(root, ".pangloss");
+          const file = join(dir, "word-lists.en.toml");
+          h.state.root = root;
+          const t = await setup();
+          // File was never seen by watchPangloss, only recorded via noteListSent at grammar start.
+          t.feature.noteListSent(file, "accepted:a|ignored:");
+          t.feature.noteListSent(file, undefined);
+          fire("folderDelete", { fsPath: dir });
+          await vi.advanceTimersByTimeAsync(10);
+          expect(t.wordLists).toHaveLength(0);
+
+          t.feature.noteListSent(file, "accepted:a|ignored:");
+          t.feature.forgetListSent();
+          fire("folderDelete", { fsPath: dir });
+          await vi.advanceTimersByTimeAsync(10);
+          expect(t.wordLists).toHaveLength(0);
+        } finally {
+          rmSync(root, { recursive: true, force: true });
+        }
+      });
+
       it("ignores a file of another folder and the project-less default file", async () => {
         const t = await setup();
         h.state.root = "/ws";

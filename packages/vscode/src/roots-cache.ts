@@ -171,12 +171,13 @@ export function handleRootsOnDisk<E extends { project: string }>(
   const upSet = new Set(up.map((e) => e.project));
   const affected = projectsWithRootsFile(catalog, folder, deps.langOf, deps.filePath);
   const down = affected.filter((p) => !upSet.has(p));
+  let downReadable = false;
   if (down.length > 0) {
     const lang = /^roots\.(.+)\.json$/.exec(basename(deps.filePath))?.[1];
     const read = lang ? (deps.read ?? readRoots)(folder, lang) : undefined;
     // A broken file redraws the unreadable card without spawning a serve that cannot take it.
-    const readable = read === undefined || read.ok;
-    deps.analysis?.rootsChanged(down, { reanalyze: readable });
+    downReadable = read === undefined || read.ok;
+    deps.analysis?.rootsChanged(down, { reanalyze: downReadable });
   }
   // With no serve up, the next one reads the file itself; Words and an open Analysis panel are stale.
   if (up.length === 0) {
@@ -188,6 +189,8 @@ export function handleRootsOnDisk<E extends { project: string }>(
     .then((taken) => {
       // As after Add Root, via `rootsTaken` (the sole caller of Words recheck for roots changes, #697).
       if (taken) return deps.rootsTaken();
+      // A stopped project using this file may still hold stale verdicts in Words while another serve is up (#697).
+      if (downReadable) deps.recheckWords();
       // Nothing sent (unreadable file, or a typo fixed back to what PanGloss holds): still redraw cards.
       const runningAffected = affected.filter((p) => upSet.has(p));
       if (runningAffected.length > 0)

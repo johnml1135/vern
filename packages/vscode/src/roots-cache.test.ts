@@ -296,6 +296,27 @@ describe("handleRootsOnDisk", () => {
     expect(t.rootsChanged).toHaveBeenCalledWith(["/p/ta"], { reanalyze: true });
     expect(t.sendRoots).toHaveBeenCalledWith([{ project: "/p/sw" }]);
     expect(t.rootsTaken).not.toHaveBeenCalled();
+    expect(t.recheckWords).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not recheck words when a down project's file is unreadable while another serve is up (#697)", async () => {
+    const t = setup({
+      up: ["/p/sw"],
+      taken: false,
+      readResult: { ok: false, error: { code: "invalid_json", message: "boom" } },
+    });
+    await t.run();
+    expect(t.rootsChanged).toHaveBeenCalledWith(["/p/ta"], { reanalyze: false });
+    expect(t.sendRoots).toHaveBeenCalledWith([{ project: "/p/sw" }]);
+    expect(t.rootsTaken).not.toHaveBeenCalled();
+    expect(t.recheckWords).not.toHaveBeenCalled();
+  });
+
+  it("rechecks words only via rootsTaken when a running serve took a file shared with a down project (#697)", async () => {
+    const t = setup({ up: ["/p/ta"], taken: true });
+    await t.run();
+    expect(t.rootsTaken).toHaveBeenCalledTimes(1);
+    expect(t.recheckWords).not.toHaveBeenCalled();
   });
 
   it("redraws cards when a running serve took nothing (e.g. typo fixed back to held content)", async () => {

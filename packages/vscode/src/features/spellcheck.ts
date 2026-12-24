@@ -145,8 +145,6 @@ export interface SpellDeps {
   }[];
   /** The pangloss binary (for `import-fieldworks-words`), prepared; undefined when it could not be. */
   panglossBinary?(): Promise<string | undefined>;
-  /** The last document sent at grammar start for each list file path (before `pushLists` runs). */
-  listsSentAtStart?(): ReadonlyMap<string, string>;
   /** Tells the person of a list PanGloss refused. */
   listRefusals?: WordListRefusals;
   /** Where Added stems are kept and how they reach PanGloss; absent: the menu offers no Added stem entries. */
@@ -164,6 +162,13 @@ export interface SpellFeature {
   refreshAll(): Promise<void>;
   /** Forget what the spell engines and render memos remember when a dictionary, grammar, or language source changed. */
   clearCaches(): void;
+  /**
+   * Records the list document loaded at grammar start for `path` (or clears it when `document` is undefined on ENOENT)
+   * so the one `lastSent` map always holds the latest text sent to PanGloss (#697).
+   */
+  noteListSent(path: string, document: string | undefined): void;
+  /** Clears `lastSent` on grammar reload or close project so removed files are not re-sent as stale diffs (#697). */
+  forgetListSent(): void;
   /** A project's spell engine, sharing its refused cost-table keys with the other engines of the project. */
   spellEngine(project: string): Promise<SpellEngine | undefined>;
   /** The words on the word lists of a workspace folder and language, accepted and ignored alike (empty when none or unreadable). */
@@ -1508,18 +1513,11 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
 
   const watchLists = (): vscode.Disposable => {
     const deleteWatcher = vscode.workspace.createFileSystemWatcher("**/*", true, true, false);
-    const heldList = (path: string): string | undefined => {
-      const key = samePath(path);
-      return lastSent.get(key) ?? deps.listsSentAtStart?.().get(key);
-    };
     const parts = [
       watchPangloss(listsRoot, "word-lists.*.toml", (u) => void listChanged(u), {
-        extraPaths: () => {
-          const atStart = deps.listsSentAtStart?.();
-          return [...new Set([...lastSent.keys(), ...(atStart ? atStart.keys() : [])])];
-        },
+        extraPaths: () => [...lastSent.keys()],
         differs: (path, text) => {
-          const held = heldList(path);
+          const held = lastSent.get(samePath(path));
           if (held === undefined) return false;
           const tag = languageOfListFile(path);
           if (!tag) return false;
@@ -1694,6 +1692,14 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
     clearCaches: () => {
       spellEngines.clear();
       controller.clearMemos();
+    },
+    noteListSent: (path, document) => {
+      const key = samePath(path);
+      if (document === undefined) lastSent.delete(key);
+      else lastSent.set(key, document);
+    },
+    forgetListSent: () => {
+      lastSent.clear();
     },
     spellEngine,
     ignoredWords,

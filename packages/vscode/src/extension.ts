@@ -104,7 +104,7 @@ import { sendRoots, unreadableRoots } from "./roots-send.ts";
 import { installedSampleProjects, SAMPLE_ROOTS_KEY } from "./sample-grammar.ts";
 import { entryChoices } from "./search-controller.ts";
 import type { SpellFinding } from "./spell-checker.ts";
-import { languageOfListFile, samePath } from "./spell-ignore.ts";
+import { languageOfListFile } from "./spell-ignore.ts";
 import { noticeOldWordLists } from "./spell-notices.ts";
 import { ProjectScoped, projectChosen } from "./startup.ts";
 import {
@@ -313,6 +313,7 @@ export function activate(context: vscode.ExtensionContext): VernApi {
         lexiconNotices,
         listRefusals,
         rootsCache,
+        sentLists: { clear: () => spell.forgetListSent() },
         spell,
         search,
         analysis,
@@ -486,8 +487,6 @@ export function activate(context: vscode.ExtensionContext): VernApi {
   listRefusals.onChange(render);
   /** The file each list document sent to a starting serve was read from, to name it in a refusal. */
   const listsSent = new Map<string, string>();
-  /** The last document sent at grammar start for each list file path, so folder deletes/swaps see unseen files (#697). */
-  const sentListByPath = new Map<string, string>();
   // The engine side (binary, pool, router, settings snapshot) lives in EngineSession, which has no vscode import.
   const engineSession = new EngineSession({
     resolveBinary: () => resolveBinary(() => panGloss.resolution()),
@@ -807,14 +806,15 @@ export function activate(context: vscode.ExtensionContext): VernApi {
       (c) => c.project === cached,
     )?.vernacular;
     return [...new Set(tags ?? [])].flatMap((tag): WordListsRequest[] => {
+      const path = wordListPath(folder, tag);
       try {
-        const path = wordListPath(folder, tag);
         const document = readFileSync(path, "utf8");
         listsSent.set(document, path);
-        sentListByPath.set(samePath(path), document);
+        spell.noteListSent(path, document);
         return [{ document }];
       } catch (e) {
-        if ((e as NodeJS.ErrnoException).code !== "ENOENT")
+        if ((e as NodeJS.ErrnoException).code === "ENOENT") spell.noteListSent(path, undefined);
+        else
           output.appendLine(`Vern: could not read the ${tag} word lists: ${(e as Error).message}`);
         return [];
       }
@@ -1093,7 +1093,6 @@ export function activate(context: vscode.ExtensionContext): VernApi {
   };
   const spell = registerSpell(context, {
     listRefusals,
-    listsSentAtStart: () => sentListByPath,
     shown,
     keyboard: spellKeyboard,
     dictionaries: spellDictionaries.dictionaries,
