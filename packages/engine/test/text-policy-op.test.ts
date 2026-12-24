@@ -122,7 +122,7 @@ describe("mapTextPolicy", () => {
     ...over,
   });
 
-  it("reads the recorded v0.49.0 answer: the eleven switches, the stamp and the provenance", () => {
+  it("reads the recorded v0.50.0 answer: the eleven switches, the stamp and the provenance", () => {
     const lines = readFileSync(recorded, "utf8").trim().split("\n");
     const set = JSON.parse(lines[3] as string).response;
     const r = mapTextPolicy({ id: "1", ...set });
@@ -177,7 +177,7 @@ describe("mapTextPolicy", () => {
 });
 
 describe("ServeEngine textPolicy", () => {
-  it("replays the recorded v0.49.0 exchange: get, set, get, an unchanged set, refusals, clear", async () => {
+  it("replays the recorded v0.50.0 exchange: get, set, get, an unchanged set, refusals, clear", async () => {
     const e = engine();
     const states: EngineState[] = [];
     e.onStateChange((s) => states.push(s));

@@ -19,7 +19,7 @@ import { mapTextPolicy } from "./spell/text-policy-map.ts";
 import { mapWordLists } from "./spell/word-lists-map.ts";
 import { mapStemPreview, mapStems } from "./stems.ts";
 import { mapTemplates } from "./templates.ts";
-import { mapFull, mapLight, mapReadings } from "./trace-details.ts";
+import { mapFull, mapLight, mapReadings, nameSupplied } from "./trace-details.ts";
 import type {
   AnalyzeOptions,
   CheckOptions,
@@ -171,6 +171,9 @@ export interface ServeEngineOptions {
   onWordListsTaken?: (request: WordListsRequest) => void;
 }
 
+/** A roots document as one `client` was sent it. */
+type Sent = SentLexicon & { client: ServeClient; doc: LexiconDocument };
+
 /** The pack set and what is on disk for it: a changed language, prefix, or `.aff`/`.dic`/manifest stat differs. */
 function packSignature(packs: readonly DictionaryPack[]): string {
   const part = (p: DictionaryPack) => {
@@ -226,8 +229,8 @@ export class ServeEngine implements PanGlossEngine {
    * The roots `client` was last sent, answered or not, and the last it took. A refusal goes back to the taken ones,
    * never to another send still unanswered, which may be refused too.
    */
-  #lexiconSent: (SentLexicon & { client: ServeClient }) | undefined;
-  #lexiconTaken: (SentLexicon & { client: ServeClient }) | undefined;
+  #lexiconSent: Sent | undefined;
+  #lexiconTaken: Sent | undefined;
   /** The project `#wordLists` were sent to. */
   #wordListsOf: string | undefined;
 
@@ -362,7 +365,7 @@ export class ServeEngine implements PanGlossEngine {
       let inputsStamp = info.inputsStamp;
       if (doc) {
         try {
-          this.#lexiconSent = { client, content: lexiconContent(doc) };
+          this.#lexiconSent = { client, content: lexiconContent(doc), doc };
           const answer = mapLexicon(await client.request("lexicon", { document: toWire(doc) }));
           if (!answer.ok) throw new ServeError(answer.error.code, answer.error.message);
           const report = answer.value;
@@ -549,7 +552,11 @@ export class ServeEngine implements PanGlossEngine {
       if (reply.stopReason === "cancelled" || reply.status === "CANCELLED") {
         return fail("cancelled", "analysis cancelled");
       }
-      return detail === "full" ? mapFull(word, reply) : mapLight(word, reply);
+      if (detail !== "full") return mapLight(word, reply);
+      const full = mapFull(word, reply);
+      return full.ok
+        ? { ok: true, value: nameSupplied(full.value, this.#lexiconTaken?.doc) }
+        : full;
     } catch (e) {
       return this.#failed(client, e);
     }
@@ -948,7 +955,7 @@ export class ServeEngine implements PanGlossEngine {
         "this PanGloss does not list lexicon in its ready capabilities",
       );
     const client = ready.value;
-    const sent: SentLexicon & { client: ServeClient } = { client, content: lexiconContent(doc) };
+    const sent: Sent = { client, content: lexiconContent(doc), doc };
     this.#lexiconSent = sent;
     const refused = () => {
       if (this.#lexiconSent === sent) this.#lexiconSent = this.#lexiconTaken;

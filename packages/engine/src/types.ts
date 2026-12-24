@@ -36,6 +36,11 @@ export interface Morph {
   formId: string;
   msaId: string;
   inflTypeId?: string;
+  /**
+   * The root is an Added stem (its id in the roots document): it has no FieldWorks form or MSA, and `entryId` is the
+   * entry it overrides, else empty.
+   */
+  suppliedEntry?: string;
   /** The sense the gloss came from (the gloss's `sourceId`), when the engine says. */
   senseId?: string;
 }

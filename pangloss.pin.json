@@ -1,37 +1,37 @@
 {
   "schema": 1,
   "repo": "sillsdev/PanGloss",
-  "tag": "v0.49.0",
+  "tag": "v0.50.0",
   "assets": {
     "darwin-arm64": {
       "name": "pangloss-osx-arm64",
-      "sha256": "11e5afcb8c1a2c2d3cf5d03e901ca7e1efcc222686cc24506bdbefaa76376e10",
-      "size": 21295984
+      "sha256": "dccc1208a270b906767d0ccf8a80bfc2c015faeaf944d49102096b147fa73bae",
+      "size": 21466384
     },
     "darwin-x64": {
       "name": "pangloss-osx-x64",
-      "sha256": "e88ca14b82992f4f7a81eb28ed53e0b620cc491e6b69bf257c69a90f0dc6c57e",
-      "size": 23705200
+      "sha256": "25c59c6b3b587e8cfdd486968c2cee6dad6cccd60789030ed96794845670d8d5",
+      "size": 23907272
     },
     "linux-arm64": {
       "name": "pangloss-linux-arm64",
-      "sha256": "507f1da05348ba951a30afc7b1b326f985455a37aeedfe393c9286ca1df9b0cc",
-      "size": 22591536
+      "sha256": "1c43350c72521555cacf2a31e55a14a98a829e234fcd17f63bd7341223e7f529",
+      "size": 22776720
     },
     "linux-x64": {
       "name": "pangloss-linux-x64",
-      "sha256": "ffd56bf2e5ae2747f3de3114caa716c0c0bead12f1b077316bfcee898a6ec3cd",
-      "size": 25513400
+      "sha256": "d7316f15c80a6fd90406b23233863f42331014e0d79917338c40c92d8aa9d4bb",
+      "size": 25731256
     },
     "win32-arm64": {
       "name": "pangloss-win-arm64.exe",
-      "sha256": "25aa59d2b19c6e04f1acf23457d23ee16dfd50a67282bdca1beb5481daaa90f4",
-      "size": 20145664
+      "sha256": "9a16fd434dfeb15137e755d26c56e979ff9072d09bd87a505cff34c1691c9457",
+      "size": 20307456
     },
     "win32-x64": {
       "name": "pangloss-win-x64.exe",
-      "sha256": "9aee0175305b38ab3b52dbffe896ff519aded0e9f4dc0a29bd2f4c7cbf059f5c",
-      "size": 24794624
+      "sha256": "2581c4ac94fb59c8e7dd96885893c8aeaf654006ce85dd9eb2d072caa22342cf",
+      "size": 25009664
     }
   },
   "notices": {
@@ -39,7 +39,7 @@
       "sha256": "f75dfee2b7607ac8a6815d677c103c69a6ac6141544cf2ba74f1f9497ecd1c04"
     },
     "THIRD_PARTY_NOTICES.md": {
-      "sha256": "419b1f6e7516639db7d18c33a3c916114bc5a47974cce495049944d2ec76c268"
+      "sha256": "91a1a6ccfef19f026954ab3469da53dac1b53906fcb11712428f6e8a25191c31"
     }
   },
   "serveSchema": "pangloss.serve/4"

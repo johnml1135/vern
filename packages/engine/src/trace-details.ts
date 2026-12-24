@@ -1,4 +1,5 @@
 import { isObj } from "./internal/util.ts";
+import type { LexiconDocument } from "./roots/types.ts";
 import type {
   Analysis,
   AnalysisDetail,
@@ -48,6 +49,7 @@ export function mapMorph(raw: unknown): Morph {
   const msa = isObj(m.msa) ? m.msa : {};
   const cat = isObj(msa.category) ? msa.category : undefined;
   const slot = isObj(msa.slot) ? msa.slot : isObj(m.slot) ? m.slot : undefined;
+  const supplied = typeof id.suppliedEntry === "string" ? id.suppliedEntry : undefined;
   return {
     form: form.text,
     formWs: form.ws,
@@ -57,13 +59,14 @@ export function mapMorph(raw: unknown): Morph {
     ...(cat
       ? { category: { abbr: str(cat.abbreviation), name: str(cat.name), id: str(cat.id) } }
       : {}),
-    kind: KINDS[str(msa.kind)] ?? "other",
+    kind: supplied !== undefined ? "stem" : (KINDS[str(msa.kind)] ?? "other"),
     ...(slot
       ? { slot: { id: str(slot.id), name: str(slot.name), optional: slot.optional === true } }
       : {}),
     // `quality: "guessed"` is the expected spelling; the guesser never fired in the recordings.
     guessed: (m.guessedString ?? null) !== null || id.quality === "guessed",
-    entryId: str(id.entryId),
+    entryId: str(supplied !== undefined ? id.overridesEntry : id.entryId),
+    ...(supplied !== undefined ? { suppliedEntry: supplied } : {}),
     formId: str(id.formId),
     msaId: str(id.msaId),
     ...(typeof id.inflTypeId === "string" ? { inflTypeId: id.inflTypeId } : {}),
@@ -71,6 +74,28 @@ export function mapMorph(raw: unknown): Morph {
       ? { senseId: m.gloss.sourceId }
       : {}),
   };
+}
+
+/**
+ * Gives each Added stem's root its stem and gloss: the trace names only the entry's id, and the roots document the
+ * engine was sent holds the rest.
+ */
+export function nameSupplied(a: WordAnalysis, doc: LexiconDocument | undefined): WordAnalysis {
+  if (!doc || !a.analyses.some((x) => x.morphs.some((m) => m.suppliedEntry !== undefined)))
+    return a;
+  const name = (m: Morph): Morph => {
+    const e = doc.entries.find((x) => x.id === m.suppliedEntry);
+    return e
+      ? {
+          ...m,
+          form: e.stem,
+          headword: e.stem,
+          gloss: e.gloss,
+          glossWs: doc.glossLanguage ?? "",
+        }
+      : m;
+  };
+  return { ...a, analyses: a.analyses.map((x) => ({ ...x, morphs: x.morphs.map(name) })) };
 }
 
 /** `reply` is a serve `result` line for `parse` with `traceDetails:true`. */
