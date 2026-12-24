@@ -49,7 +49,7 @@ No command or setting of Vern is renamed or removed.
 - The file in your active editor is now checked first, starting at your cursor, as it was meant to be. A file visible beside it is checked alongside it; files you have open but cannot see now wait until the active file is finished, until you click one ([#583](https://github.com/johnml1135/vern/issues/583), [#675](https://github.com/johnml1135/vern/issues/675)).
 - **Check anyway** now lasts while you edit that part of the file, also if you split it in two, until VS Code closes the document. It used to be forgotten at your next edit inside the part. In a very large part each keystroke then checks all of it again, and Vern can be slow to answer while it does ([#629](https://github.com/johnml1135/vern/issues/629)). To stop, put the cursor in the part and choose **Stop checking this part** from the Quick Fix menu ([#671](https://github.com/johnml1135/vern/issues/671)).
 - Far down a long list, a code block opened on a list item's line or left open in an item no longer gets a Markdown file refused as too long, and an HTML tag left open in an item no longer gets commented-out text checked.
-- In a `*.fw.md`, `.fwmd` or `fwmd: 1` file, text such as `a \{.v}{.v}` or `a \{lang=ta}{lang=ta}` no longer makes Vern run out of memory when it reads the file, and in text such as `[w]{.a}x.b}` the `x.b}` is no longer skipped. FieldWorks Markdown 0.5.0, which Vern installs, still has the out-of-memory fault in its own preview ([#690](https://github.com/johnml1135/vern/issues/690)).
+- In a `*.fw.md`, `.fwmd` or `fwmd: 1` file, text such as `a \{.v}{.v}` or `a \{lang=ta}{lang=ta}` no longer makes Vern run out of memory when it reads the file, and in text such as `[w]{.a}x.b}` the `x.b}` is no longer skipped. FieldWorks Markdown 0.5.0, which Vern installs, still has the out-of-memory fault in its preview and its Rich Text Editor ([#690](https://github.com/johnml1135/vern/issues/690)).
 
 ### Shared word lists, roots and Text Policy
 
@@ -66,7 +66,7 @@ No command or setting of Vern is renamed or removed.
 
 ### FieldWorks Markdown: known faults in 0.5.0
 
-- Its preview runs out of memory on `\{.v}{.v}` ([#690](https://github.com/johnml1135/vern/issues/690)).
+- Its preview and its Rich Text Editor run out of memory on `\{.v}{.v}` ([#690](https://github.com/johnml1135/vern/issues/690)).
 - A private-use character U+E000, which some fonts for minority scripts use, is shown as `{`, and editing that line saves `{` in its place ([Fieldworks-Markdown#173](https://github.com/johnml1135/Fieldworks-Markdown/issues/173)).
 - Editing a line that has an escaped `\{` before a `{...}` block can drop the backslash, and the text in the braces then no longer shows ([Fieldworks-Markdown#174](https://github.com/johnml1135/Fieldworks-Markdown/issues/174)).
 - Large files are slow, with no warning ([Fieldworks-Markdown#56](https://github.com/johnml1135/Fieldworks-Markdown/issues/56)).
