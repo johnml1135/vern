@@ -195,7 +195,11 @@ async function runStream(
       omitted.oversize +
       omitted.overTotal;
     const first = lanes.values().next().value as Lane | undefined;
+    const unsearched = [...lanes.values()].some(
+      (l) => l.resolved.byStem && (l.deps.addedStems?.size ?? 0) > 0,
+    );
     return {
+      ...(unsearched ? { addedStemsUnsearched: true as const } : {}),
       hits: listed,
       counts,
       deadlineSettled,
@@ -567,7 +571,7 @@ export async function searchWorkspaceStream(
   candidates: Iterable<FileCandidate> | AsyncIterable<FileCandidate>,
   opts: StreamOptions & { vernacular?: VernacularFilter } = {},
 ): Promise<Result<WorkspaceOutcome>> {
-  const resolved = resolveQuery(query, deps.lexicon as Lexicon);
+  const resolved = resolveQuery(query, deps.lexicon as Lexicon, deps.addedStems);
   if (!resolved.ok) return resolved;
   const lane = newLane(undefined, deps, resolved.value, opts.vernacular);
   return runStream(
@@ -633,7 +637,7 @@ export async function searchWorkspaceStreamRouted(
         if (!lane) {
           const d = await deps.depsFor(project);
           if (!d.ok) return d;
-          const resolved = resolveQuery(query, d.value.lexicon);
+          const resolved = resolveQuery(query, d.value.lexicon, d.value.addedStems);
           if (!resolved.ok) return resolved;
           const entry = catalog.find((p) => p.project === project);
           if (!entry)

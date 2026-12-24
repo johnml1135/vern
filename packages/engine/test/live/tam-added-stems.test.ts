@@ -7,6 +7,7 @@ import { join } from "node:path";
 import { ProjectIndex } from "@vern/fieldworks";
 import { describe, expect, it } from "vitest";
 import {
+  addedStemIds,
   addRoot,
   CachingEngine,
   emptyDocument,
@@ -55,18 +56,30 @@ describe.skipIf(!bin || !tam)("Search with an Added stem on the tam sample (#592
       if (!sent.ok) throw new Error(sent.error.message);
 
       const files = [{ path: "a.txt", text: WORDS.join(" "), languageId: "plaintext" }];
+      const addedStems = addedStemIds(added.value.document);
       const confirmed = async (morph: string) => {
         const found = await searchFiles(
-          { engine, lexicon },
+          { engine, lexicon, addedStems },
           { version: "motif.query.v2", from: "wordforms", where: { morph } },
           files,
         );
         if (!found.ok) throw new Error(found.error.message);
         const hits = found.value.hits.filter((h) => h.answer === "confirmed");
-        return { hits, words: hits.map((h) => h.wordform).sort() };
+        return {
+          hits,
+          words: hits.map((h) => h.wordform).sort(),
+          unsearched: found.value.addedStemsUnsearched,
+        };
       };
 
-      expect((await confirmed(`msa:${ACC_MSA}`)).words).toEqual([ACC]);
+      const byAffix = await confirmed(`msa:${ACC_MSA}`);
+      expect(byAffix.words).toEqual([ACC]);
+      expect(byAffix.unsearched).toBeUndefined();
+
+      // By word class the stem's words are missed, and the answer says so (vern#707).
+      const byClass = await confirmed("root.class:n");
+      expect(byClass.words).toEqual(["மரத்தை"]);
+      expect(byClass.unsearched).toBe(true);
       const stem = await confirmed(`entry:${added.value.entry.id}`);
       expect(stem.words).toEqual([STEM, ACC, DAT].sort());
 

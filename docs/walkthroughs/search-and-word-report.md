@@ -71,13 +71,23 @@ Run **Vern: Word Report** (the button in the Words title bar, or right-click a f
 
 ## Added stems
 
-Search finds words built on stems you added in Vern (**Add Root**, the Root finder, or a spelling fix): a search for a suffix lists their inflected forms, and picking the stem itself from the list lists every word built on it.
+Which searches find words built on stems you added in Vern (**Add Root**, the Root finder, or a spelling fix):
+
+| You search for | Words on Added stems |
+| --- | --- |
+| A prefix or suffix, or its gloss | Found: their inflected forms are listed |
+| The stem itself, picked from the list (`entry:`) | Found: every word built on it |
+| A word class (`root.class:Verb`) | Not looked at |
+| A meaning a stem has, typed as a gloss | Not looked at |
 
 ![Search results for an Added stem: the stem and its two inflected forms, confirmed (light theme)](img/search-added-stems.light.png)
 ![The same, dark theme](img/search-added-stems.dark.png)
 
 - While a project has Added stems, Search can rule no word out before parsing it, so it parses every word and takes longer: an affix search of the public Tamil sample's 2,842 distinct words took about five times as long ([#706](https://github.com/johnml1135/vern/issues/706)). The page counts the words as it parses them, and you can cancel.
-- Pick the stem from the list. Typing its gloss and pressing **Search** says nothing matches ([#707](https://github.com/johnml1135/vern/issues/707)).
+- A search by word class or meaning still lists the words on FieldWorks stems, and says under the counts, on the first line of an export and in the Word Report that Added stems were not looked at. Their words are counted under **No**. To find them, pick the stem from the list ([#707](https://github.com/johnml1135/vern/issues/707)). A search that mixes the two kinds says it too.
+
+![A search by word class in a project with an Added stem: the note under the counts (light theme)](img/search-added-stems-class.light.png)
+![The same, dark theme](img/search-added-stems-class.dark.png)
 
 ## When something goes wrong
 
@@ -96,4 +106,4 @@ Search finds words built on stems you added in Vern (**Add Root**, the Root find
 
 **Switching projects ([#644](https://github.com/johnml1135/vern/issues/644)).** Ana compares two related languages in one workspace: after she picks the other project, nothing on the page is from the first, so she cannot cite a count under the wrong name. Her typed query waits for her to press **Search**. Gap: there is no way to see the two projects' results side by side.
 
-**Added stems ([#592](https://github.com/johnml1135/vern/issues/592)).** Ana adds a name as a stem and then searches for a suffix: the words built on that name are in the list with the rest, so she can cite the count. The Academic's export has them as rows. The Translator, who adds stems for names, finds them in the Word Report's morpheme section. Gaps: on a large corpus the Academic waits much longer once a stem exists ([#706](https://github.com/johnml1135/vern/issues/706)); a typed gloss of an Added stem is not found ([#707](https://github.com/johnml1135/vern/issues/707)).
+**Added stems ([#592](https://github.com/johnml1135/vern/issues/592)).** Ana adds a name as a stem and then searches for a suffix: the words built on that name are in the list with the rest, so she can cite the count. When she searches by word class or meaning instead, a line under the counts says the name's words were not looked at. The Academic's export has them as rows. The Translator, who adds stems for names, finds them in the Word Report's morpheme section. Gaps: on a large corpus the Academic waits much longer once a stem exists ([#706](https://github.com/johnml1135/vern/issues/706)); a search by word class or meaning leaves Added stems out ([#707](https://github.com/johnml1135/vern/issues/707)).

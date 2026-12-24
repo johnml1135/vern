@@ -5,6 +5,8 @@ import type { Query, QueryExpr, Result } from "../types.ts";
 export interface MsaMatch {
   entryId: string;
   msaIds: string[];
+  /** False when none of these is a stem's analysis: the gloss is an affix's alone. */
+  stem?: boolean;
 }
 
 /**
@@ -33,6 +35,8 @@ export interface ResolvedQuery {
   query: unknown;
   resolved: ResolvedToken[];
   restrict: MsaRestriction;
+  /** A word class, or a meaning a stem has, was looked up: the FieldWorks project's entries answer it, no Added stem. */
+  byStem?: true;
 }
 
 /** Entries (lowercase ids) whose matches are limited to these MSAs (lowercase ids): the analyses the gloss or category named. */
@@ -56,12 +60,21 @@ const GUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
  * refuse; a bare guid is an id in Motif, not a gloss, so it passes through too. A token that matches
  * nothing is `no_match`, never an empty search. A bare token Motif also reads as a morph kind or an
  * inflection class is refused (`unsupported_query`): resolving only its gloss meaning would answer a
- * narrower question than Motif.
+ * narrower question than Motif. `addedStems` words the `no_match` for a project whose Added stems the lexicon lacks.
  */
-export function resolveQuery(q: unknown, lexicon: Lexicon): Result<ResolvedQuery> {
+export function resolveQuery(
+  q: unknown,
+  lexicon: Lexicon,
+  addedStems?: ReadonlySet<string>,
+): Result<ResolvedQuery> {
+  let byStem = false;
   const none = (query: unknown) => ({
     ok: true as const,
-    value: { query, resolved: [] as ResolvedToken[], restrict: new Map() as MsaRestriction },
+    value: {
+      query,
+      resolved: [] as ResolvedToken[],
+      restrict: new Map() as MsaRestriction,
+    },
   });
   if (!isObj(q) || q.where === undefined) return none(q);
   const where = q.where;
@@ -123,13 +136,17 @@ export function resolveQuery(q: unknown, lexicon: Lexicon): Result<ResolvedQuery
     }
     const matches = cat ? lexicon.stemMsasByCategory(token) : lexicon.msasByGloss(token);
     if (matches.length === 0) {
+      const none = cat
+        ? `no stem has the category ${JSON.stringify(token)} or one below it`
+        : `no analysis has the gloss ${JSON.stringify(token)} in an analysis writing system`;
       return fail(
         "no_match",
-        cat
-          ? `no stem has the category ${JSON.stringify(token)} or one below it`
-          : `no analysis has the gloss ${JSON.stringify(token)} in an analysis writing system`,
+        addedStems?.size
+          ? `${none} in the FieldWorks project. Stems you added in Vern are not searched by word class or meaning yet: pick the stem from the list`
+          : none,
       );
     }
+    byStem ||= cat !== null || matches.some((m) => m.stem !== false);
     resolved.push({
       token,
       kind: cat ? "category" : "gloss",
@@ -149,7 +166,10 @@ export function resolveQuery(q: unknown, lexicon: Lexicon): Result<ResolvedQuery
   // An entry named outright is searched whole, whatever a gloss or category also said about it.
   for (const id of unrestricted) restrict.delete(id);
   const query = { ...q, where: out.length === 1 ? out[0] : { or: out } };
-  return { ok: true, value: { query, resolved, restrict } };
+  return {
+    ok: true,
+    value: { query, resolved, restrict, ...(byStem ? { byStem: true as const } : {}) },
+  };
 }
 
 const isQueryExpr = (v: unknown): v is QueryExpr =>

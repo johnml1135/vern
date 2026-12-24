@@ -163,7 +163,7 @@ describe("gloss rules, one writing-system order at a time", () => {
           sense(104, `<AUni ws="en">other</AUni>`, false),
       },
     );
-    expect(x.msasByGloss("RECIP")).toEqual(hit);
+    expect(x.msasByGloss("RECIP")).toEqual([{ ...hit[0], stem: false }]);
     expect(x.stemMsasByCategory("RECIP")).toEqual([]);
   });
 

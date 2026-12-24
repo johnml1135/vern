@@ -19,6 +19,8 @@ import type {
 export interface MsaMatch {
   entryId: string;
   msaIds: string[];
+  /** False when none of these is a stem's analysis: the gloss is an affix's alone. */
+  stem?: boolean;
 }
 
 export interface IndexOptions {
@@ -335,7 +337,10 @@ export class ProjectIndex {
     for (const [entryId, msaIds] of this.entryMsas()) {
       const entry = this.entries.get(entryId) as RawEntry;
       const hit = msaIds.filter((m) => test(entry, m));
-      if (hit.length > 0) out.push({ entryId, msaIds: hit });
+      if (hit.length > 0) {
+        const affix = !hit.some((m) => this.msas.get(m)?.kind === "stem");
+        out.push({ entryId, msaIds: hit, ...(affix ? { stem: false } : {}) });
+      }
     }
     return out;
   }

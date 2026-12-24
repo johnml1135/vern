@@ -3,6 +3,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import {
+  ADDED_STEMS_NOTE,
   buildWordCountsTsv,
   buildWordReport,
   primaryLanguage,
@@ -120,6 +121,15 @@ describe("buildWordReport (#25)", () => {
     expect(buildWordReport({ scope: "workspace", languages: l })).toContain(
       "Primary language: none",
     );
+  });
+
+  it("says in the morpheme section when its search did not look at Added stems (vern#707)", () => {
+    const got = buildWordReport({
+      ...input,
+      morpheme: { query: "root.class:n", confirmed: [], maybe: 0, addedStemsUnsearched: true },
+    });
+    expect(got).toContain(ADDED_STEMS_NOTE);
+    expect(buildWordReport(input)).not.toContain(ADDED_STEMS_NOTE);
   });
 
   it("skips the morpheme section when no morpheme is given, and says why when the search could not run", () => {

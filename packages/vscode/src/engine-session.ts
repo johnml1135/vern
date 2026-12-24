@@ -2,6 +2,7 @@ import { execFile } from "node:child_process";
 import { resolve, sep } from "node:path";
 import { promisify } from "node:util";
 import {
+  addedStemIds,
   type CatalogProject,
   type ConfigFileSystem,
   type ConfigLimits,
@@ -424,7 +425,8 @@ export class EngineSession {
     const got = await this.#engineAndSnapshot(project);
     if (!got.ok) return got;
     if (!project || !lexicon) return noProject(`project ${project} is not open`);
-    return { ok: true, value: { engine: got.value.engine, lexicon } };
+    const addedStems = addedStemIds(this.#deps.lexiconOf?.(project));
+    return { ok: true, value: { engine: got.value.engine, lexicon, addedStems } };
   }
 
   /** A setting changed: drop the pool and snapshot; the next request builds afresh. */

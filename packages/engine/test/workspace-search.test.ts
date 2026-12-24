@@ -94,6 +94,7 @@ describe("resolveQuery", () => {
         query: { ...q("x"), where: { morph: `entry:${ROOT_BACA}` } },
         resolved: [{ token: "Read", kind: "gloss", entries: 1, msas: 1 }],
         restrict: new Map([[ROOT_BACA, new Set([MSA_BACA])]]),
+        byStem: true,
       },
     });
   });
@@ -467,6 +468,52 @@ describe("searchFiles", () => {
       ["one.txt", 0],
       ["one.txt", 1],
     ]);
+  });
+
+  // Words on an Added stem are missed by a search by word class or by meaning: the lexicon that resolves those is the
+  // FieldWorks project's alone (vern#707).
+  it.each([
+    ["root.class:verb", true],
+    ["read", true],
+    ["msa:m1|read", true],
+    ["3sg", false],
+    [`entry:${ROOT_BACA}`, false],
+    ["msa:m1", false],
+  ])("with Added stems, %s says they were not looked at: %s", async (items, said) => {
+    const { screen } = screenOf({});
+    const affixToo: Lexicon = {
+      ...lexicon,
+      msasByGloss: (g) =>
+        g === "3sg" ? [{ entryId: "s", msaIds: ["m9"], stem: false }] : lexicon.msasByGloss(g),
+    };
+    const parsed = parseQueryText(items);
+    if (!parsed.ok) throw new Error(parsed.error.message);
+    const deps = { engine: withScreen(await engine(), screen), lexicon: affixToo };
+    const files = [{ path: "a.txt", text: "membaca" }];
+    const none = await searchFiles(deps, parsed.value, files);
+    expect(none.ok && none.value.addedStemsUnsearched).toBeUndefined();
+    const added = await searchFiles(
+      { ...deps, addedStems: new Set(["pgl_one"]) },
+      parsed.value,
+      files,
+    );
+    expect(added.ok && added.value.addedStemsUnsearched).toBe(said ? true : undefined);
+  });
+
+  it.each([
+    ["zzprobe", 'no analysis has the gloss "zzprobe"'],
+    ["root.class:adverb", 'no stem has the category "adverb"'],
+  ])("with Added stems, the no-match message for %s points to the list", async (items, start) => {
+    const parsed = parseQueryText(items);
+    if (!parsed.ok) throw new Error(parsed.error.message);
+    const { screen } = screenOf({});
+    const r = await searchFiles(
+      { engine: withScreen(await engine(), screen), lexicon, addedStems: new Set(["pgl_one"]) },
+      parsed.value,
+      [{ path: "a.txt", text: "membaca" }],
+    );
+    expect(!r.ok && r.error.message).toContain(start);
+    expect(!r.ok && r.error.message).toContain("pick the stem from the list");
   });
 
   it("returns an unmatched gloss as an error and screens nothing", async () => {

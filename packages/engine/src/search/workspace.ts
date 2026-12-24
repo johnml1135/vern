@@ -61,6 +61,8 @@ export interface WorkspaceOutcome {
   tokens: SearchCounts;
   /** How far the confirming parses got (#221). */
   confirm: ConfirmOutcome;
+  /** A search by word class or meaning in a project with Added stems, whose words it did not look at (vern#707). */
+  addedStemsUnsearched?: true;
 }
 
 /** Searched and total of one kind: both distinct words and files. A total that is more than searched means the answer is partial. */

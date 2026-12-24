@@ -20,6 +20,8 @@ export interface SearchDeps {
    * `analyze`: one serve, one grammar.
    */
   engine: Pick<PanGlossEngine, "analyze" | "readings" | "screen">;
+  /** The ids of the Added stems this PanGloss was handed (`addedStemIds`). */
+  addedStems?: ReadonlySet<string>;
 }
 
 export type SearchCounts = Record<SearchAnswer, number>;
@@ -131,7 +133,7 @@ export interface Screened {
  * that only a parse (`confirmWord`) can settle.
  */
 export async function screenMorphemes(
-  deps: { engine: Pick<PanGlossEngine, "screen"> },
+  deps: Pick<SearchDeps, "addedStems"> & { engine: Pick<PanGlossEngine, "screen"> },
   query: unknown,
   wordforms: string[],
   signal?: AbortSignal,
@@ -184,7 +186,7 @@ export interface ConfirmOptions {
  * A failed trace is an empty list (the word stays confirmed with no morph line); a cancel is the `cancelled` error.
  */
 export async function traceWord(
-  deps: Pick<SearchDeps, "engine">,
+  deps: Pick<SearchDeps, "engine" | "addedStems">,
   objects: ScreenObject[],
   wordform: string,
   opts: Pick<ConfirmOptions, "signal" | "restrict"> = {},

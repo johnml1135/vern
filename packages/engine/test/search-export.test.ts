@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { exportNote, exportSearch, type WorkspaceHit } from "../src/index.ts";
+import { ADDED_STEMS_NOTE, exportNote, exportSearch, type WorkspaceHit } from "../src/index.ts";
 
 const hit = (over: Partial<WorkspaceHit> & { wordform: string }): WorkspaceHit => ({
   answer: "confirmed",
@@ -137,5 +137,16 @@ describe("exportSearch (#227)", () => {
     expect(csv).toContain('"\'\r=1"');
     expect(csv).toContain("\r\nசெல்கிறான்,");
     expect(csv).not.toContain("\r\n\t");
+  });
+});
+
+describe("an export of a search that did not look at Added stems (vern#707)", () => {
+  it("says so on its first line", () => {
+    const outcome = {
+      coverage: { words: { searched: 1, total: 1 }, files: { searched: 1, total: 1 } },
+      confirm: { survivors: 0, parsed: 0, stopped: false },
+    };
+    expect(exportNote({ ...outcome, addedStemsUnsearched: true })).toContain(ADDED_STEMS_NOTE);
+    expect(exportNote(outcome)).not.toContain(ADDED_STEMS_NOTE);
   });
 });

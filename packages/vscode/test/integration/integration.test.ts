@@ -3276,6 +3276,7 @@ suite("vern integration on the tam sample", () => {
     const textFile = join(m.workspace, "0-added-stem.txt");
     const before = existsSync(rootsFile) ? readFileSync(rootsFile) : undefined;
     rmSync(rootsFile, { force: true });
+    let unsearched: true | undefined;
     const found = async (query: string) => {
       const state = await vscode.commands.executeCommand<ReturnType<VernApi["searchState"]>>(
         "vern.searchMorphemes",
@@ -3283,6 +3284,7 @@ suite("vern integration on the tam sample", () => {
       );
       assert.strictEqual(state?.status, "done", JSON.stringify(state?.error));
       assert.ok(state.outcome, "an outcome");
+      unsearched = state.outcome.addedStemsUnsearched;
       return state.outcome.hits.filter((h) => h.answer === "confirmed").map((h) => h.wordform);
     };
     const others = ["vern.words", "vern.rootFinder", "vern.buildWord"];
@@ -3315,6 +3317,13 @@ suite("vern integration on the tam sample", () => {
       await vscode.commands.executeCommand("workbench.action.closePanel");
       await vscode.commands.executeCommand("vern.searchView.focus");
       await takeScreenshot("search-added-stems", { theme: "both", settleMs: 2000 });
+      assert.strictEqual(unsearched, undefined, "a search for the stem itself is complete");
+
+      // By word class the stem's words are not looked at, and the view says so (vern#707).
+      const byClass = await found("root.class:n");
+      assert.ok(!byClass.includes(accusative));
+      assert.strictEqual(unsearched, true);
+      await takeScreenshot("search-added-stems-class", { theme: "both", settleMs: 2000 });
     } finally {
       rmSync(textFile, { force: true });
       if (before) writeFileSync(rootsFile, before);
