@@ -532,6 +532,42 @@ describe("RootFinderView notes dropped ticks and unfinished edits (#661)", () =>
     expect(notesText()).toContain("Cleared your unfinished edit for stem0.");
   });
 
+  it("notes an unfinished edit when only the stem was changed on reload", () => {
+    const p = props(base({ project: "/p", projects: [{ project: "/p", label: "Swahili" }] }));
+    const { rerender } = render(<RootFinderView {...p} />);
+    fireEvent.click(screen.getByRole("button", { name: "Edit root stem0" }));
+    fireEvent.change(screen.getByLabelText("Stem"), { target: { value: "stemEdited" } });
+
+    rerender(<RootFinderView {...p} state={reloaded("/p-reloaded")} />);
+    expect(notesText()).toContain("Cleared your unfinished edit for stem0.");
+  });
+
+  it("shows no extra dropped note for whitespace-only gloss or padded unchanged stem", () => {
+    const p = props(base({ project: "/p", projects: [{ project: "/p", label: "Swahili" }] }));
+    const { rerender } = render(<RootFinderView {...p} />);
+    fireEvent.click(screen.getByRole("button", { name: "Edit root stem0" }));
+    fireEvent.change(screen.getByLabelText("Stem"), { target: { value: "  stem0  " } });
+    fireEvent.change(screen.getByLabelText("Gloss"), { target: { value: "   " } });
+
+    rerender(<RootFinderView {...p} state={reloaded("/p-reloaded")} />);
+    expect(notesText()).toEqual(["Swahili was reloaded, so its candidate roots were dropped."]);
+  });
+
+  it("keeps a fresh reload note when a filter debounce timer started before the reload fires", () => {
+    vi.useFakeTimers();
+    const p = props(base({ project: "/p", projects: [{ project: "/p", label: "Swahili" }] }));
+    const { rerender } = render(<RootFinderView {...p} />);
+    fireEvent.click(screen.getByLabelText("Select stem0"));
+    fireEvent.change(screen.getByLabelText("Word filter (regular expression)"), {
+      target: { value: "^k" },
+    });
+    // Reload arrives before the 250 ms debounce fires.
+    rerender(<RootFinderView {...p} state={reloaded("/p-reloaded")} />);
+    expect(notesText()).toContain("Cleared 1 tick.");
+    act(() => void vi.advanceTimersByTime(300));
+    expect(notesText()).toContain("Cleared 1 tick.");
+  });
+
   it("shows no extra dropped note on reload when nothing was ticked or edited", () => {
     const p = props(base({ project: "/p", projects: [{ project: "/p", label: "Swahili" }] }));
     const { rerender } = render(<RootFinderView {...p} />);

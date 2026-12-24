@@ -111,7 +111,7 @@ function isDirtyDraft(draft: (Draft & { key: string }) | undefined, row: RootRow
   return (
     draft !== undefined &&
     draft.key === row.key &&
-    (draft.stem !== row.stem || draft.classId !== row.classId || draft.gloss !== "")
+    (draft.stem.trim() !== row.stem || draft.classId !== row.classId || draft.gloss.trim() !== "")
   );
 }
 
@@ -439,7 +439,6 @@ export function RootFinderView(props: RootFinderViewProps) {
     if (sent.current.pattern === pattern && sent.current.ci === ci) return;
     const t = setTimeout(() => {
       sent.current = { pattern, ci };
-      setDroppedNote(undefined);
       onFilter({ pattern, caseInsensitive: ci });
     }, FILTER_DEBOUNCE_MS);
     return () => clearTimeout(t);
@@ -552,10 +551,22 @@ export function RootFinderView(props: RootFinderViewProps) {
             label="Word filter (regular expression)"
             value={pattern}
             placeholder="regular expression over the unknown words"
-            onChange={setPattern}
+            onChange={(value) => {
+              // Clear here rather than in the debounce timer so a timer started before a reload cannot hide its note.
+              setDroppedNote(undefined);
+              setPattern(value);
+            }}
             onEnter={() => canRun && run()}
             toggles={[
-              { text: "Aa", label: "Match case", pressed: matchCase, onToggle: setMatchCase },
+              {
+                text: "Aa",
+                label: "Match case",
+                pressed: matchCase,
+                onToggle: (pressed) => {
+                  setDroppedNote(undefined);
+                  setMatchCase(pressed);
+                },
+              },
             ]}
           />
           <Badge title="The filter is always a regular expression">.*</Badge>
