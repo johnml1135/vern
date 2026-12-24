@@ -918,6 +918,7 @@ suite("vern integration on the tam sample", () => {
           diag.range,
           vscode.CodeActionKind.QuickFix.value,
         )) ?? [];
+      const seenActionTitles = new Set(actions.map((a) => a.title));
       if (cdpPort > 0) workbench = await Workbench.connect(cdpPort);
       const deadline = Date.now() + 30_000;
       let warnings: string[] = [];
@@ -932,8 +933,9 @@ suite("vern integration on the tam sample", () => {
         // If a refresh or cancellation aborted the first code action request before logging, re-ask once.
         if (!logSeen && !retried) {
           retried = true;
+          const firstTitles = actions.map((a) => a.title);
           console.log(
-            `[integration] refusal not logged after first executeCodeActionProvider (#634); actions=${JSON.stringify(actions.map((a) => a.title))}, retrying once`,
+            `[integration] refusal not logged after first executeCodeActionProvider (#634); actions=${JSON.stringify(firstTitles)}, retrying once`,
           );
           actions =
             (await vscode.commands.executeCommand<vscode.CodeAction[]>(
@@ -942,6 +944,7 @@ suite("vern integration on the tam sample", () => {
               diag.range,
               vscode.CodeActionKind.QuickFix.value,
             )) ?? [];
+          for (const a of actions) seenActionTitles.add(a.title);
           continue;
         }
         if (Date.now() >= deadline) {
@@ -956,7 +959,7 @@ suite("vern integration on the tam sample", () => {
             logSeen,
             warningSeen,
             warnings,
-            actions: actions.map((a) => a.title),
+            actions: [...seenActionTitles],
             spell: api.spellStatusText(),
             engines: api.loadedProjects().map((p) => p.state.kind),
             diagnosticsAtCursor: vscode.languages
@@ -972,9 +975,10 @@ suite("vern integration on the tam sample", () => {
         }
         await sleep(100);
       }
+      const allTitles = [...seenActionTitles];
       assert.ok(
-        !actions.some((a) => a.title.startsWith("Change to")),
-        `no suggestions when suggest is refused: ${JSON.stringify(actions.map((a) => a.title))}`,
+        !allTitles.some((t) => t.startsWith("Change to")),
+        `no suggestions when suggest is refused: ${JSON.stringify(allTitles)}`,
       );
       if (workbench) {
         const refusalWarnings = warnings.filter((w) => w.includes(refusalText));

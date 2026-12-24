@@ -177,17 +177,28 @@ export class RichWindow {
     );
   }
 
-  /** The nearest `data-vscode-context` attribute around the element at a point of the window inside the editor (#594). */
+  /** The nearest `data-vscode-context` attribute around the element at a point of the window inside the editor (#594). Never throws. */
   async contextAt(at: Point): Promise<string | null> {
-    const o = await this.origin();
-    return this.frame.evaluate<string | null>(
-      `(() => { const f = document.getElementById('active-frame'); const r = f.getBoundingClientRect();
-        const e = f.contentDocument.elementFromPoint(${at.x - o.x} - r.x, ${at.y - o.y} - r.y);
-        return e?.closest?.('[data-vscode-context]')?.getAttribute('data-vscode-context') ?? null; })()`,
-    );
+    let o: Point;
+    try {
+      o = await this.origin();
+    } catch (e) {
+      return `origin unavailable: ${e instanceof Error ? e.message : String(e)}`;
+    }
+    try {
+      return await this.frame.evaluate<string | null>(
+        `(() => { const f = document.getElementById('active-frame'); const d = f?.contentDocument;
+          if (!f || !d) return 'frame or contentDocument unavailable';
+          const r = f.getBoundingClientRect();
+          const e = d.elementFromPoint(${at.x - o.x} - r.x, ${at.y - o.y} - r.y);
+          return e?.closest?.('[data-vscode-context]')?.getAttribute('data-vscode-context') ?? null; })()`,
+      );
+    } catch (e) {
+      return `contextAt failed: ${e instanceof Error ? e.message : String(e)}`;
+    }
   }
 
-  /** Observed DOM state of VS Code's context menu for timeout diagnostics (#594). */
+  /** Observed DOM state of VS Code's context menu inside `.context-view` for timeout diagnostics (#594). */
   async contextMenuState(): Promise<{
     contextViews: number;
     menus: number;
@@ -198,12 +209,14 @@ export class RichWindow {
     return this.page.evaluate(
       `(() => {
         const views = [...document.querySelectorAll('.context-view')];
-        const menus = [...document.querySelectorAll('.context-view .monaco-menu, .monaco-menu')];
-        const items = [...document.querySelectorAll('.context-view .action-label, .monaco-menu .action-label')]
-          .map((e) => e.textContent.trim());
+        const menus = [...document.querySelectorAll('.context-view .monaco-menu')];
+        const items = [...document.querySelectorAll('.context-view .action-label')]
+          .map((e) => e.textContent?.trim() ?? '')
+          .filter((s) => s.length > 0);
         const ae = document.activeElement;
+        const cls = ae && typeof ae.className === 'string' ? ae.className.trim() : '';
         const activeElement = ae
-          ? ae.tagName + (ae.className ? '.' + String(ae.className).trim().replace(/\\s+/g, '.') : '')
+          ? ae.tagName + (cls ? '.' + cls.replace(/\\s+/g, '.') : '')
           : 'none';
         return {
           contextViews: views.length,

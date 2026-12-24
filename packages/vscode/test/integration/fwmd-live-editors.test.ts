@@ -245,14 +245,17 @@ suite("vern follows FieldWorks Markdown's Rich Text Editor", () => {
         was = JSON.stringify(now);
         return still && (await window.topAt(now)) !== "nothing" ? now : undefined;
       }, "the word to stay where it is drawn");
-      const menuSelector = ".context-view .action-label, .monaco-menu .action-label";
+      const menuSelector = ".context-view .action-label";
+      const wanted = "Vern: Show Analysis";
       const readMenu = async () => window.contextMenuState();
+      const safeTopAt = async () =>
+        window.topAt(at).catch((e: unknown) => `topAt failed: ${String(e)}`);
       const firstAttempt: { state?: Awaited<ReturnType<typeof readMenu>> } = {};
       const waitForItems = async (ms: number) => {
         const deadline = Date.now() + ms;
         for (;;) {
           const state = await readMenu();
-          if (state.items.length > 0) return state;
+          if (state.items.includes(wanted)) return state;
           if (Date.now() >= deadline) return state;
           await sleep(100);
         }
@@ -276,7 +279,7 @@ suite("vern follows FieldWorks Markdown's Rich Text Editor", () => {
       }
       if (state.items.length === 0) {
         const diag = {
-          topAt: await window.topAt(at),
+          topAt: await safeTopAt(),
           contextAt: await window.contextAt(at),
           firstAttempt: firstAttempt.state,
           finalAttempt: state,
@@ -284,16 +287,16 @@ suite("vern follows FieldWorks Markdown's Rich Text Editor", () => {
         const label = state.menus > 0 ? "the context menu is empty" : "the context menu is missing";
         assert.fail(`${label} (#594); ${JSON.stringify(diag)}`);
       }
-      if (!state.items.includes("Vern: Show Analysis")) {
+      if (!state.items.includes(wanted)) {
         const diag = {
-          topAt: await window.topAt(at),
+          topAt: await safeTopAt(),
           contextAt: await window.contextAt(at),
           state,
         };
-        assert.fail(`the context menu lacks "Vern: Show Analysis" (#594); ${JSON.stringify(diag)}`);
+        assert.fail(`the context menu lacks "${wanted}" (#594); ${JSON.stringify(diag)}`);
       }
       await takeScreenshot("fwmd-rich-context-menu", { settleMs: 500, keepNotifications: true });
-      const item = await window.find("window", menuSelector, "Vern: Show Analysis");
+      const item = await window.find("window", menuSelector, wanted);
       assert.strictEqual(api.lastAnalysis()?.word, "அவன்", "nothing was analysed before the item");
       await window.click(item);
       await until(() => api.lastAnalysis()?.word === "சென்றான்", "the right-clicked word", 20_000);
