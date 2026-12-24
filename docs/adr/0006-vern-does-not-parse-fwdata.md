@@ -9,7 +9,7 @@ Status: Accepted (owner decision)
 
 ## Decision
 
-Vern treats the **engine** (PanGloss) as the sole reader of `.fwdata` and `.fwbackup` files. Vern switches existing callers to PanGloss ops (`lexiconSearch`, `inventory`, `ready.writingSystems`), files PanGloss issues for the remaining metadata gaps (entry-card lookup, writing-system exemplars and punctuation, optional `msaClass` on `generate`), and deletes `packages/fieldworks`'s XML reader and `.fwbackup` unpacking once those ship (keeping only snapshot-copy isolation where needed for live `.fwdata` locks).
+Vern treats the **engine** (PanGloss) as the sole reader of `.fwdata` and `.fwbackup` files. Vern switches existing callers to PanGloss ops (`lexiconSearch`, `inventory`, `ready.writingSystems`), tracks the remaining metadata gaps in PanGloss (entry-card lookup [sillsdev/PanGloss#1751](https://github.com/sillsdev/PanGloss/issues/1751), writing-system exemplars and punctuation [sillsdev/PanGloss#1745](https://github.com/sillsdev/PanGloss/issues/1745), optional `msaClass` on `generate` [sillsdev/PanGloss#1748](https://github.com/sillsdev/PanGloss/issues/1748)), and deletes `packages/fieldworks`'s XML reader and `.fwbackup` unpacking once those ship (keeping only snapshot-copy isolation where needed for live `.fwdata` locks).
 
 ## Considered Options
 
