@@ -316,6 +316,13 @@ export function orderedLanguages(
 const dedupeKey = (project: string, languages: readonly string[], word: string): string =>
   `${project}\0${languages.join("\u0001")}\0${word}`;
 
+interface Span {
+  readonly start: number;
+  readonly end: number;
+}
+
+const overlaps = (a: Span, b: Span): boolean => a.start < b.end && a.end > b.start;
+
 const shiftOversize = (d: OversizeDiagnostic, block: Block): OversizeDiagnostic => ({
   code: d.code,
   message: d.message,
@@ -601,7 +608,47 @@ export class SpellController<D extends SpellDoc> {
   #isOversizeOptedIn(docKey: string, block: Block): boolean {
     if (block.oversize === undefined) return false;
     const chosen = this.#checkOversizeAnyway.get(docKey) ?? [];
-    return chosen.some((r) => block.start < r.end && block.end > r.start);
+    return chosen.some((r) => overlaps(block, r));
+  }
+
+  /**
+   * The choices behind the checked part at [start, end]. A part split or joined since it was chosen goes as one piece:
+   * every choice and too-long part that overlaps, directly or through another. None where nothing too long is left.
+   */
+  #choicesAt(key: string, start: number, end: number): readonly Span[] {
+    const chosen = this.#checkOversizeAnyway.get(key);
+    if (!chosen) return [];
+    const parts = (this.#snapshots.get(key)?.outline.blocks ?? []).filter((b) =>
+      this.#isOversizeOptedIn(key, b),
+    );
+    const all: Span[] = [...chosen, ...parts];
+    const piece = all.filter((p) => p.start <= end && p.end >= start);
+    // The loop also visits what it adds.
+    for (const p of piece) {
+      for (const q of all) if (!piece.includes(q) && overlaps(p, q)) piece.push(q);
+    }
+    if (!parts.some((p) => piece.includes(p))) return [];
+    return chosen.filter((r) => piece.includes(r));
+  }
+
+  /** Whether any part of the document was chosen to be checked although too long. */
+  hasChosenParts(key: string): boolean {
+    return this.#checkOversizeAnyway.has(key);
+  }
+
+  /** Whether [start, end] is in a part that is checked only because the person asked for it. */
+  checkedAnywayAt(key: string, start: number, end: number): boolean {
+    return this.#choicesAt(key, start, end).length > 0;
+  }
+
+  /** Takes back `setCheckOversizeAnyway` for the part at [start, end]; the new run aborts one still reading it. */
+  stopCheckingAnyway(doc: D, start: number, end: number): void {
+    const dropped = this.#choicesAt(doc.key, start, end);
+    if (dropped.length === 0) return;
+    const left = (this.#checkOversizeAnyway.get(doc.key) ?? []).filter((r) => !dropped.includes(r));
+    if (left.length > 0) this.#checkOversizeAnyway.set(doc.key, left);
+    else this.#checkOversizeAnyway.delete(doc.key);
+    this.schedule(doc, 0);
   }
 
   /**
@@ -885,7 +932,9 @@ export class SpellController<D extends SpellDoc> {
     let blocksDone = 0;
     for (const item of queue) {
       const block = outline.blocks[item.idx] as Block;
-      const hit = this.#validMemoEntry(block, memo);
+      // What a chosen part found is not for one with the same text that is not chosen.
+      const skip = block.oversize !== undefined && !this.#isOversizeOptedIn(doc.key, block);
+      const hit = skip ? undefined : this.#validMemoEntry(block, memo);
       if (hit) {
         snapshot.blocks[item.idx] = hit;
         wordsDone += hit.wordCount;
@@ -1256,8 +1305,9 @@ export class SpellController<D extends SpellDoc> {
       // Reuse already-resolved identical Block.key within this run.
       const runHit = runBlocks.get(block.key);
       const anyway = this.#isOversizeOptedIn(doc.key, block);
-      // A part that was not chosen may have the same text as one that was.
-      if (runHit && !(runHit.oversize && anyway)) {
+      // Of two too-long parts with the same text, only the chosen one is checked.
+      const unchosen = block.oversize !== undefined && !anyway;
+      if (runHit && (block.oversize === undefined || (runHit.oversize === undefined) === anyway)) {
         snapshot.blocks[item.idx] = runHit;
         dirty = true;
         wordsDone += runHit.wordCount;
@@ -1280,7 +1330,7 @@ export class SpellController<D extends SpellDoc> {
       }
 
       // If another block with the exact same Block.key is already queued in currentBatch, wait for it in flushBatch.
-      if (pendingKeys.has(block.key)) {
+      if (pendingKeys.has(block.key) && !unchosen) {
         currentBatch.push({ idx: item.idx, block, interactive: item.interactive });
         continue;
       }

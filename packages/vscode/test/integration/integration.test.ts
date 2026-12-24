@@ -3411,6 +3411,25 @@ suite("vern integration on the tam sample", () => {
     const typed = quote.lineAt(quotes >> 1).range.end;
     quoteEditor.revealRange(new vscode.Range(typed, typed), vscode.TextEditorRevealType.InCenter);
     await takeScreenshot("spell-check-anyway", { theme: "light", settleMs: 2000 });
+    // And back again, from anywhere in the part (#671). At the line's start, where no word's own fixes join the menu.
+    const inPart = new vscode.Position(quotes >> 1, 0);
+    quoteEditor.selection = new vscode.Selection(inPart, inPart);
+    await vscode.commands.executeCommand("editor.action.quickFix");
+    await takeScreenshot("spell-check-stop", { theme: "light", settleMs: 2000 });
+    await vscode.commands.executeCommand("hideCodeActionWidget");
+    const inside = await vscode.commands.executeCommand<vscode.CodeAction[]>(
+      "vscode.executeCodeActionProvider",
+      quote.uri,
+      new vscode.Range(inPart, inPart),
+    );
+    const stop = inside.find((a) => a.title === "Stop checking this part")?.command;
+    assert.ok(stop, "Stop checking this part is offered");
+    await vscode.commands.executeCommand(stop.command, ...(stop.arguments ?? []));
+    await until(
+      () => tooLong().length === 1 && api.spellFindings(quote.uri).length === 0,
+      "the underlines gone and the quote said to be too long again",
+      60_000,
+    );
     await vscode.commands.executeCommand("workbench.action.files.revert");
     await vscode.commands.executeCommand("workbench.action.closeAllEditors");
     rmSync(dir, { recursive: true, force: true });

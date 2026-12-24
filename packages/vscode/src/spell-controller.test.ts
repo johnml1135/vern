@@ -1844,6 +1844,139 @@ describe("SpellController block render memo, inputsStamp, dedupe, and degradatio
     expect(t.published.at(-1)?.[2]?.map((d) => d.start)).toEqual([0]);
   });
 
+  describe("Stop checking this part (vern#671)", () => {
+    const long = (key: string, start: number, end: number, w: string): BlockSpec => ({
+      key,
+      start,
+      end,
+      words: [word(w, start)],
+      oversize: "line",
+    });
+    const notices = (t: ReturnType<typeof makeMultiSetup>) =>
+      t.published.at(-1)?.[2]?.map((d) => d.start);
+    const marked = (t: ReturnType<typeof makeMultiSetup>) =>
+      t.c.findings(doc.key).map((f) => f.word);
+    const run = async () => {
+      await vi.advanceTimersByTimeAsync(10);
+    };
+
+    it("takes back the underlines and the counts, and brings the notice back, for that part only", async () => {
+      const specs = [long("a", 0, 100_050, "bad1"), long("b", 100_100, 200_100, "bad2")];
+      const t = makeMultiSetup({ specs: () => specs, stamp: () => "a".repeat(64) });
+      t.c.schedule(doc, 0);
+      await run();
+      expect(t.c.checkedAnywayAt(doc.key, 5, 5)).toBe(false);
+      t.c.setCheckOversizeAnyway(doc, { start: 0, end: 100_050 });
+      t.c.setCheckOversizeAnyway(doc, { start: 100_100, end: 200_100 });
+      await run();
+      expect(marked(t)).toEqual(["bad1", "bad2"]);
+      expect(t.c.checkedAnywayAt(doc.key, 5, 5)).toBe(true);
+      expect(t.c.checkedAnywayAt(doc.key, 100_050, 100_050)).toBe(true);
+      expect(t.c.checkedAnywayAt(doc.key, 100_070, 100_070)).toBe(false);
+
+      t.c.stopCheckingAnyway(doc, 5, 5);
+      await run();
+      expect(marked(t)).toEqual(["bad2"]);
+      expect(notices(t)).toEqual([0]);
+      expect(t.shares.at(-1)?.[1]).toMatchObject({ unknown: 1, complete: false });
+      expect(t.c.checkedAnywayAt(doc.key, 5, 5)).toBe(false);
+
+      // Chosen again: checked again.
+      t.c.setCheckOversizeAnyway(doc, { start: 0, end: 100_050 });
+      await run();
+      expect(marked(t)).toEqual(["bad1", "bad2"]);
+    });
+
+    it("cancels a running check of the part", async () => {
+      let release = () => {};
+      const held = new Promise<void>((r) => {
+        release = r;
+      });
+      const specs = [long("a", 0, 100_050, "bad1")];
+      const t = makeMultiSetup({ specs: () => specs, checkDelay: () => held });
+      t.c.schedule(doc, 0);
+      await run();
+      t.c.setCheckOversizeAnyway(doc, { start: 0, end: 100_050 });
+      await run();
+      expect(t.c.isInRun(doc.key)).toBe(true);
+      t.c.stopCheckingAnyway(doc, 5, 5);
+      await run();
+      release();
+      await run();
+      expect(marked(t)).toEqual([]);
+      expect(notices(t)).toEqual([0]);
+    });
+
+    it("stops both halves of a part split after the choice, from either half", async () => {
+      let specs = [long("a", 0, 250_000, "bad1")];
+      const t = makeMultiSetup({ specs: () => specs });
+      t.c.schedule(doc, 0);
+      await run();
+      t.c.setCheckOversizeAnyway(doc, { start: 0, end: 250_000 });
+      await run();
+      specs = [long("l", 0, 120_000, "bad1"), long("r", 120_001, 250_000, "bad2")];
+      t.c.schedule({ ...doc, version: 2 }, 0);
+      await run();
+      expect(marked(t)).toEqual(["bad1", "bad2"]);
+      t.c.stopCheckingAnyway({ ...doc, version: 2 }, 200_000, 200_000);
+      await run();
+      expect(marked(t)).toEqual([]);
+      expect(notices(t)).toEqual([0, 120_001]);
+    });
+
+    it("stops the whole of two chosen parts joined into one, and offers nothing where neither half is too long", async () => {
+      let specs = [long("a", 0, 100_050, "bad1"), long("b", 100_051, 200_100, "bad2")];
+      const t = makeMultiSetup({ specs: () => specs });
+      t.c.schedule(doc, 0);
+      await run();
+      t.c.setCheckOversizeAnyway(doc, { start: 0, end: 100_050 });
+      t.c.setCheckOversizeAnyway(doc, { start: 100_051, end: 200_100 });
+      await run();
+      specs = [long("ab", 0, 200_100, "bad1")];
+      t.c.schedule({ ...doc, version: 2 }, 0);
+      await run();
+      t.c.stopCheckingAnyway({ ...doc, version: 2 }, 5, 5);
+      await run();
+      expect(marked(t)).toEqual([]);
+      expect(notices(t)).toEqual([0]);
+      // The second choice went with it: parting them again checks neither.
+      specs = [long("a", 0, 100_050, "bad1"), long("b", 100_051, 200_100, "bad2")];
+      t.c.schedule({ ...doc, version: 3 }, 0);
+      await run();
+      expect(marked(t)).toEqual([]);
+
+      t.c.setCheckOversizeAnyway(doc, { start: 0, end: 100_050 });
+      const short = { key: "s", start: 0, end: 50, words: [word("bad3", 0)] };
+      specs = [short];
+      t.c.schedule({ ...doc, version: 4 }, 0);
+      await run();
+      expect(t.c.checkedAnywayAt(doc.key, 5, 5)).toBe(false);
+    });
+
+    it.each([0, 1])(
+      "keeps the choice of the other of two parts with the same text (%i)",
+      async (stop) => {
+        const specs = [long("same", 0, 100_050, "bad"), long("same", 100_100, 200_100, "bad")];
+        specs[1] = { ...specs[1], words: [word("bad", 100_100)] } as BlockSpec;
+        const t = makeMultiSetup({ specs: () => specs, stamp: () => "a".repeat(64) });
+        t.c.schedule(doc, 0);
+        await run();
+        for (const s of specs) t.c.setCheckOversizeAnyway(doc, { start: s.start, end: s.end });
+        await run();
+        const at = (specs[stop] as BlockSpec).start + 5;
+        t.c.stopCheckingAnyway(doc, at, at);
+        for (const version of [1, 2]) {
+          t.c.schedule({ ...doc, version }, 0);
+          await run();
+          expect(notices(t)).toEqual([(specs[stop] as BlockSpec).start]);
+          expect(t.c.findings(doc.key).map((f) => f.start)).toEqual([
+            (specs[1 - stop] as BlockSpec).start,
+          ]);
+        }
+      },
+    );
+  });
+
   it("orders caret + visible blocks first in interactive lane and remaining blocks in background lane", async () => {
     const specs: BlockSpec[] = [
       { key: "k0", start: 0, end: 10, words: [word("w0", 0)] },

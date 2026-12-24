@@ -207,6 +207,7 @@ export const NEXT_COMMAND = "vern.spell.nextMisspelling";
 export const PREVIOUS_COMMAND = "vern.spell.previousMisspelling";
 export const CHECK_WHOLE_FILE_COMMAND = "vern.spell.checkWholeFile";
 export const CHECK_OVERSIZE_COMMAND = "vern.spell.checkOversizeAnyway";
+export const STOP_OVERSIZE_COMMAND = "vern.spell.stopCheckingOversize";
 
 /** How long a scroll must rest before the diagnostics follow it. */
 const WINDOW_FOLLOW_MS = 120;
@@ -930,7 +931,7 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
   };
 
   const provider: vscode.CodeActionProvider = {
-    async provideCodeActions(doc, _range, ctx, token) {
+    async provideCodeActions(doc, at, ctx, token) {
       const abort = new AbortController();
       token.onCancellationRequested(() => abort.abort());
       const actions: vscode.CodeAction[] = [];
@@ -1047,6 +1048,21 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
             arguments: [{ word: r.finding.word, project: r.finding.project }],
           };
           actions.push(show);
+        }
+        // Last, so a word's own fixes stay first. A checked part has no notice to hang it on.
+        const key = doc.uri.toString();
+        if (controller.hasChosenParts(key)) {
+          const span = [doc.offsetAt(at.start), doc.offsetAt(at.end)] as const;
+          if (controller.checkedAnywayAt(key, ...span)) {
+            const title = "Stop checking this part";
+            const a = new vscode.CodeAction(title, vscode.CodeActionKind.QuickFix);
+            a.command = {
+              command: STOP_OVERSIZE_COMMAND,
+              title,
+              arguments: [doc.uri, ...span],
+            };
+            actions.push(a);
+          }
         }
       }
       const all = controller.scriptFixes(asDoc(doc));
@@ -1535,6 +1551,13 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
         if (!d || d.isClosed) return;
         const range = start === undefined || end === undefined ? undefined : { start, end };
         controller.setCheckOversizeAnyway(track(d), range);
+      },
+    ),
+    vscode.commands.registerCommand(
+      STOP_OVERSIZE_COMMAND,
+      (uri: vscode.Uri, start: number, end: number) => {
+        const d = docByUri(uri);
+        if (d && !d.isClosed) controller.stopCheckingAnyway(track(d), start, end);
       },
     ),
     { dispose: () => registration?.dispose() },

@@ -2081,6 +2081,51 @@ describe("features/spellcheck severity, ignore, hold-back, degradation, and fix-
       expect(codes()).toEqual(["blocks.line-too-long"]);
     });
 
+    it("offers Stop checking this part where the cursor is in a checked one, and takes the choice back (vern#671)", async () => {
+      await setup();
+      const longLine = `${"a".repeat(100_010)} bad`;
+      const d = mkDoc("long.txt", 1, `bad\n\n${longLine}`);
+      h.state.docs = [d];
+      const diags = await shown(d);
+      const notice = diags.filter((x) => String(x.code).startsWith("blocks."));
+      type Act = { title: string; command?: { command: string; arguments: unknown[] } };
+      const actionsAt = async (line: number, character: number) => {
+        const at = new vscode.Position(line, character);
+        return (await h.state.provider?.provideCodeActions(
+          d,
+          new vscode.Range(at, at),
+          { diagnostics: [], only: undefined },
+          { onCancellationRequested: () => {} },
+        )) as Act[];
+      };
+      const stops = async (line: number, character: number) =>
+        (await actionsAt(line, character)).filter((a) => a.title === "Stop checking this part");
+      expect(await stops(2, 10)).toEqual([]);
+
+      const run = async (a: Act | undefined) => {
+        await (h.state.commands.get(a?.command?.command ?? "") as (...x: unknown[]) => void)(
+          ...(a?.command?.arguments ?? []),
+        );
+        await vi.advanceTimersByTimeAsync(600);
+      };
+      const offered = (await h.state.provider?.provideCodeActions(
+        d,
+        (notice[0] as { range?: vscode.Range }).range,
+        { diagnostics: notice, only: undefined },
+        { onCancellationRequested: () => {} },
+      )) as Act[];
+      await run(offered[0]);
+      const codes = () =>
+        (h.state.diagnostics.get("file:///long.txt") as { code: string }[]).map((x) => x.code);
+      expect(codes()).toEqual(["notRecognized", "notRecognized", "notRecognized"]);
+      expect(await stops(0, 1)).toEqual([]);
+
+      const [stop] = await stops(2, 10);
+      await run(stop);
+      expect(codes()).toEqual(["notRecognized", "blocks.line-too-long"]);
+      expect(await stops(2, 10)).toEqual([]);
+    });
+
     it("degrades > 20 MB file to visible blocks only and checks whole file after Check whole anyway", async () => {
       const t = await setup();
       const pad = "ok ".repeat(100);
