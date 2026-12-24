@@ -4115,13 +4115,18 @@ suite("vern integration on the tam sample", () => {
       await takeScreenshot("analysis-skipped-no-lang-light", { theme: "light", settleMs: 1500 });
       await takeScreenshot("analysis-skipped-no-lang-dark", { theme: "dark", settleMs: 1500 });
 
+      // Selecting only untagged words runs cleanly without throwing or clearing the prior selection list
+      // (the exact information toast wording is verified by analysis-skipped.test.ts).
       const uFrom = content.indexOf(untaggedOnly);
       editor.selection = new vscode.Selection(
         doc.positionAt(uFrom),
         doc.positionAt(uFrom + untaggedOnly.length),
       );
       await vscode.commands.executeCommand("vern.showAnalysis");
-      assert.strictEqual(api.lastSelection()?.skippedNoLanguage, 3);
+      assert.deepStrictEqual(
+        api.lastSelection()?.items.map((i) => i.word),
+        ["சென்றான்"],
+      );
     } finally {
       await vscode.commands.executeCommand("workbench.action.closeAllEditors");
       rmSync(file, { force: true });

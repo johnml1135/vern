@@ -41,6 +41,10 @@ Right-click a word and choose **Vern: Show Analysis**. The panel then follows yo
 - The morphemes and glosses of the word at the cursor.
 - When you select words or analyze the whole `*.fw.md` file, text with no language marked is skipped and the panel says how many words were skipped. If you select only words with no language marked, Vern shows a message with that count instead of saying there are no vernacular words there.
 
+![The Analysis panel noting 3 words with no language marked were skipped alongside the analyzed Tamil word](img/analysis-skipped-no-lang.light.png)
+
+![The same in the dark theme](img/analysis-skipped-no-lang.dark.png)
+
 **If it does not work**
 
 - The menu has no Vern item: no project is chosen.
