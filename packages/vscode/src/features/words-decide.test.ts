@@ -310,8 +310,18 @@ async function setup(opts?: {
       dictionaryTags: () => [],
       dictionaryFlag: () => false,
       engine: { epoch: () => 0, settled: () => Promise.resolve() },
-      onProjectEvent: (l: (e: { kind: string }) => void) => {
-        h.state.projectChangedListener = () => l({ kind: "opened" });
+      onProjectEvent: (l: (e: { kind: string; set: unknown }) => void) => {
+        h.state.projectChangedListener = () =>
+          l({
+            kind: "opened",
+            set: {
+              entries: [],
+              defaultCopy: undefined,
+              defaultSource: undefined,
+              catalog: [],
+              sources: [],
+            },
+          });
         return { dispose() {} };
       },
       addRoots: async () => undefined,

@@ -420,6 +420,7 @@ export function activate(context: vscode.ExtensionContext): VernApi {
         });
       }
     },
+    onReopened: () => resync(),
     onExtrasChanged: trackExtras,
   });
   context.subscriptions.push(registry);
@@ -1215,7 +1216,7 @@ export function activate(context: vscode.ExtensionContext): VernApi {
     routing,
     session,
     label: names.label,
-    openProjects: () => registry.snapshot().sources as string[],
+    openProjects: () => [...registry.snapshot().sources],
     onProjectEvent: (l) => registry.onEvent(l),
     restored: restoring,
     languages,
@@ -1302,10 +1303,7 @@ export function activate(context: vscode.ExtensionContext): VernApi {
   );
 
   async function openPicked(path: string): Promise<boolean> {
-    const wasClosed = closed();
-    const ok = await registry.openPrimary(path);
-    if (ok && wasClosed) resync();
-    return ok;
+    return registry.openPrimary(path);
   }
 
   /** "Close project": true when a project was closed, false when none was chosen. */

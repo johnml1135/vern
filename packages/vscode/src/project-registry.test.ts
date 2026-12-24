@@ -52,6 +52,9 @@ function makeRig(opts: {
   let primaryChange: GrammarChange = { kind: "current" };
   let beforePrimaryOpen: ((source: string) => void | Promise<void>) | undefined;
   let beforeExtraOpen: ((source: string) => void | Promise<void>) | undefined;
+  let onRememberOpen: ((source: string) => Promise<void>) | undefined;
+  let onRememberClosed: (() => Promise<void>) | undefined;
+  let reopenCount = 0;
 
   const extraHandles = new Map<
     string,
@@ -178,14 +181,19 @@ function makeRig(opts: {
       configuredRaw: () => rawConfigured,
       async rememberOpen(source) {
         calls.push(`state.open:${source}`);
+        await onRememberOpen?.(source);
         savedProject = source;
         closed = false;
       },
       async rememberClosed() {
         calls.push("state.close");
+        await onRememberClosed?.();
         savedProject = undefined;
         closed = true;
       },
+    },
+    onReopened() {
+      reopenCount++;
     },
     startScoped(add) {
       scopedStarts++;
@@ -237,6 +245,18 @@ function makeRig(opts: {
     },
     setBeforeExtraOpen(fn: typeof beforeExtraOpen) {
       beforeExtraOpen = fn;
+    },
+    setOnRememberOpen(fn: typeof onRememberOpen) {
+      onRememberOpen = fn;
+    },
+    setOnRememberClosed(fn: typeof onRememberClosed) {
+      onRememberClosed = fn;
+    },
+    get reopenCount() {
+      return reopenCount;
+    },
+    get isClosed() {
+      return closed;
     },
   };
 }
@@ -544,5 +564,113 @@ describe("ProjectRegistry eviction and close contract (#327, #336, #697, #494)",
     r.registry.dispose();
     listener.dispose();
     expect(disposeSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it("emits opened immediately before rememberOpen resolves so listeners never see half-mutated state", async () => {
+    const r = makeRig({
+      files: { [tam]: { copyPrefix: "/cache/tam", tags: ["ta"] } },
+    });
+    let releaseRemember!: () => void;
+    let seenBeforeRemember = false;
+    r.setOnRememberOpen(
+      () =>
+        new Promise<void>((resolve) => {
+          releaseRemember = resolve;
+        }),
+    );
+    r.registry.onEvent((e) => {
+      if (e.kind === "opened") seenBeforeRemember = true;
+    });
+
+    const pending = r.registry.openPrimary(tam);
+    await vi.waitFor(() => expect(releaseRemember).toBeDefined());
+    expect(seenBeforeRemember).toBe(true);
+    expect(r.registry.defaultSource()).toBe(tam);
+
+    releaseRemember();
+    expect(await pending).toBe(true);
+  });
+
+  it("detects wasClosed inside openPrimary during overlapping close -> openPrimary and invokes onReopened (#494, #702)", async () => {
+    const r = makeRig({
+      files: {
+        [tam]: { copyPrefix: "/cache/tam", tags: ["ta"] },
+        [swh]: { copyPrefix: "/cache/swh", tags: ["sw"] },
+      },
+    });
+    await r.registry.openPrimary(tam);
+    expect(r.isClosed).toBe(false);
+
+    let releaseClose!: () => void;
+    r.setOnRememberClosed(
+      () =>
+        new Promise<void>((resolve) => {
+          releaseClose = resolve;
+        }),
+    );
+    const closing = r.registry.close();
+    // openPrimary is queued while close() has NOT yet set closed = true.
+    const reopening = r.registry.openPrimary(swh);
+    await vi.waitFor(() => expect(releaseClose).toBeDefined());
+    releaseClose();
+    await Promise.all([closing, reopening]);
+
+    expect(r.reopenCount).toBe(1);
+    expect(r.registry.defaultSource()).toBe(swh);
+  });
+
+  it("emits set-changed when startup pending extras all fail to open (#702)", async () => {
+    const tamOld = "/fw/tam-old/tam.fwdata";
+    const r = makeRig({
+      files: {
+        [tam]: { copyPrefix: "/cache/tam", tags: ["ta"] },
+        [tamOld]: { copyPrefix: "/cache/tam-old", tags: ["ta"], failOpen: new Error("boom") },
+      },
+      initialListed: [tamOld],
+    });
+    await r.registry.restorePrimary(tam);
+    r.events.length = 0;
+
+    await r.registry.syncExtras();
+    expect(r.events.map((e) => e.kind)).toEqual(["set-changed"]);
+    expect(r.registry.names.label(tam)).toBe("tam");
+  });
+
+  it("attributes concurrent reloadExtra calls to their own source and newCopy", async () => {
+    const ceb = "/fw/ceb/ceb.fwdata";
+    const r = makeRig({
+      files: {
+        [tam]: { copyPrefix: "/cache/tam", tags: ["ta"] },
+        [swh]: { copyPrefix: "/cache/swh", tags: ["sw"] },
+        [ceb]: { copyPrefix: "/cache/ceb", tags: ["ceb"] },
+      },
+    });
+    await r.registry.openPrimary(tam);
+    r.setListed([swh, ceb]);
+    await r.registry.syncExtras();
+    const [swhExtra, cebExtra] = r.registry.extras();
+    const oldSwh = swhExtra?.handle.cachedPath as string;
+    const oldCeb = cebExtra?.handle.cachedPath as string;
+    r.events.length = 0;
+
+    await Promise.all([r.registry.reloadExtra(swh), r.registry.reloadExtra(ceb)]);
+    const reloaded = r.events.filter((e) => e.kind === "reloaded");
+    expect(reloaded).toHaveLength(2);
+    expect(reloaded).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          kind: "reloaded",
+          source: swh,
+          oldCopy: oldSwh,
+          newCopy: swhExtra?.handle.cachedPath,
+        }),
+        expect.objectContaining({
+          kind: "reloaded",
+          source: ceb,
+          oldCopy: oldCeb,
+          newCopy: cebExtra?.handle.cachedPath,
+        }),
+      ]),
+    );
   });
 });

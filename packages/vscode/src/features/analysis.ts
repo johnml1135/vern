@@ -119,7 +119,10 @@ export function register(context: vscode.ExtensionContext, deps: AnalysisDeps): 
       if (!hasProject()) return undefined;
       const copy = project ?? grammarKey();
       const engine = await deps.ensureEngine(project);
-      if (project === undefined && engine) boundDefaultCopy = copy;
+      // Only bind if the default copy did not move across the await (#718).
+      if (project === undefined && engine && copy !== undefined && grammarKey() === copy) {
+        boundDefaultCopy = copy;
+      }
       return engine;
     },
     stillOpen: (project) => deps.grammar(project) !== undefined,

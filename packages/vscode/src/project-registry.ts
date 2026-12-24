@@ -74,6 +74,8 @@ export interface ProjectRegistryDeps {
   startScoped?: (add: (d: Stoppable) => void) => void;
   /** Runs after `scoped.update(...)` so the host can sync context keys and first-use notices. */
   onScopedChanged?: (info: { chosen: boolean; started: boolean }) => void;
+  /** Runs inside `openPrimary` after reopening from a closed workspace so configured extras come back atomically (#494, #702). */
+  onReopened?: () => void;
   /** Runs after the extra projects list changes so the host can sync folder watchers and change trackers. */
   onExtrasChanged?: (extras: readonly GrammarProject[]) => void;
 }
@@ -146,8 +148,6 @@ export class ProjectRegistry implements Stoppable {
   #closingSource: string | undefined;
   /** Collects extras dropped during an active `#syncExtras()` run, flushed after `#extras` updates. */
   #pendingRemoved: { oldCopy: string; source?: string; release: Promise<void> }[] = [];
-  /** Tracks the extra being reloaded so `onReplaced(oldCopy)` knows its `source` and `newCopy`. */
-  #pendingReload: GrammarProject | undefined;
 
   constructor(deps: ProjectRegistryDeps) {
     this.#deps = deps;
@@ -162,10 +162,10 @@ export class ProjectRegistry implements Stoppable {
     this.#grammarProjects = new GrammarProjects({
       open: (source) => deps.extras.open(source),
       reindex: (cached) => deps.extras.reindex(cached),
-      onReplaced: async (previousCachedPath) => {
-        const reloading = this.#pendingReload;
+      onReplaced: async (previousCachedPath, project) => {
         await this.invalidate(previousCachedPath, {
-          ...(reloading ? { newCopy: reloading.handle.cachedPath, source: reloading.source } : {}),
+          newCopy: project.handle.cachedPath,
+          source: project.source,
         });
       },
       onRemoved: (cachedPath) => {
@@ -193,7 +193,19 @@ export class ProjectRegistry implements Stoppable {
           await deps.state.rememberClosed();
         },
         stopScoped: () => this.syncScoped(),
-        releaseOpen: () => deps.primary.close(),
+        releaseOpen: () => {
+          const oldCopy = this.#closingCopy;
+          const oldSource = this.#closingSource;
+          deps.primary.close();
+          this.#extras = [];
+          // Emit immediately when live state clears so listeners never observe half-closed state mid-await.
+          this.#emit({
+            kind: "closed",
+            ...(oldCopy !== undefined ? { oldCopy } : {}),
+            ...(oldSource !== undefined ? { source: oldSource } : {}),
+            set: this.snapshot(),
+          });
+        },
         releaseExtras: async () => {
           this.#closing = true;
           try {
@@ -209,7 +221,6 @@ export class ProjectRegistry implements Stoppable {
         resumeEngines: () => deps.engine.resume(),
         forgetAnswers: async () => {
           const oldCopy = this.#closingCopy;
-          const oldSource = this.#closingSource;
           this.#closingCopy = undefined;
           this.#closingSource = undefined;
           deps.workspaceInputs.clearAll();
@@ -217,12 +228,6 @@ export class ProjectRegistry implements Stoppable {
           for (const fn of this.#invalidators) {
             await fn({ reason: "close", ...(oldCopy !== undefined ? { oldCopy } : {}) });
           }
-          this.#emit({
-            kind: "closed",
-            ...(oldCopy !== undefined ? { oldCopy } : {}),
-            ...(oldSource !== undefined ? { source: oldSource } : {}),
-            set: this.snapshot(),
-          });
         },
       },
       () => deps.state.isChosen(),
@@ -381,24 +386,26 @@ export class ProjectRegistry implements Stoppable {
       if (wasClosed) this.#pickingDepth++;
       try {
         if (!(await this.#deps.primary.open(source))) return false;
+        const next = this.#deps.primary.project;
+        const nextIndex = this.#deps.primary.index;
+        // Emit immediately after primary state mutates, before awaiting workspaceState persistence.
+        if (next && (next.cachedPath !== oldCopy || nextIndex !== oldIndex)) {
+          this.#emit({
+            kind: "opened",
+            ...(oldCopy !== undefined ? { oldCopy } : {}),
+            ...(oldSource !== undefined ? { oldSource } : {}),
+            newCopy: next.cachedPath,
+            source: next.sourcePath,
+            set: this.snapshot(),
+          });
+        }
         await this.#deps.state.rememberOpen(source);
         if (wasClosed) this.#extrasSynced = false;
       } finally {
         if (wasClosed) this.#pickingDepth--;
       }
       this.syncScoped();
-      const next = this.#deps.primary.project;
-      const nextIndex = this.#deps.primary.index;
-      if (next && (next.cachedPath !== oldCopy || nextIndex !== oldIndex)) {
-        this.#emit({
-          kind: "opened",
-          ...(oldCopy !== undefined ? { oldCopy } : {}),
-          ...(oldSource !== undefined ? { oldSource } : {}),
-          newCopy: next.cachedPath,
-          source: next.sourcePath,
-          set: this.snapshot(),
-        });
-      }
+      if (wasClosed) this.#deps.onReopened?.();
       return true;
     });
   }
@@ -408,14 +415,9 @@ export class ProjectRegistry implements Stoppable {
     return this.#deps.primary.tryReload();
   }
 
-  /** Reloads one additional project; `onReplaced` runs `invalidate(previousCachedPath)`. */
-  async reloadExtra(source: string): Promise<void> {
-    this.#pendingReload = this.#extras.find((p) => p.source === source);
-    try {
-      await this.#grammarProjects.reloadProject(source);
-    } finally {
-      this.#pendingReload = undefined;
-    }
+  /** Reloads one additional project; `onReplaced` runs `invalidate(previousCachedPath, project)`. */
+  reloadExtra(source: string): Promise<void> {
+    return this.#grammarProjects.reloadProject(source);
   }
 
   /**
@@ -425,6 +427,7 @@ export class ProjectRegistry implements Stoppable {
   async syncExtras(): Promise<readonly GrammarProject[]> {
     const configured = this.#deps.state.listed();
     const beforeSources = this.#extras.map((p) => p.source);
+    const hadPendingStartup = !this.#extrasSynced && configured.length > 0;
     this.#syncDepth++;
     let removed: { oldCopy: string; source?: string; release: Promise<void> }[] = [];
     try {
@@ -439,7 +442,6 @@ export class ProjectRegistry implements Stoppable {
     }
     this.#deps.onExtrasChanged?.(this.#extras);
     const setChanged = this.#openSetChanged(this.#extras);
-    await Promise.all(removed.map((r) => r.release));
     const snapshot = this.snapshot();
     for (const r of removed) {
       this.#emit({
@@ -455,9 +457,10 @@ export class ProjectRegistry implements Stoppable {
     const addedOrReordered =
       afterSources.some((s) => !beforeSources.includes(s)) ||
       keptAfter.some((s, i) => s !== keptBefore[i]);
-    if (addedOrReordered || (removed.length === 0 && setChanged)) {
+    if (addedOrReordered || (removed.length === 0 && (setChanged || hadPendingStartup))) {
       this.#emit({ kind: "set-changed", set: snapshot });
     }
+    await Promise.all(removed.map((r) => r.release));
     return this.#extras;
   }
 

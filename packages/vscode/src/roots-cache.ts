@@ -73,7 +73,7 @@ export class RootsCache {
     return value;
   }
 
-  /** Drops one project's memo (reload/close in `clearAnswersOf`, and when PanGloss takes its lexicon). */
+  /** Drops one project's memo (reload/close in `ProjectRegistry.invalidate`, and when PanGloss takes its lexicon). */
   forget(project: string): void {
     this.#entries.delete(project);
   }

@@ -35,8 +35,8 @@ export interface GrammarProjectsDeps {
   open(source: string): Promise<{ handle: GrammarProject["handle"]; index: ProjectIndex }>;
   /** Rebuilds an index after a refresh moved the cached copy. */
   reindex(cachedPath: string): Promise<ProjectIndex>;
-  /** Runs with the path of a cached copy a refresh replaced, so its serve can be stopped and its answers cleared; a reload waits for it. */
-  onReplaced?(previousCachedPath: string): void | Promise<void>;
+  /** Runs with the path of a cached copy a refresh replaced and the updated project entry, so its serve can be stopped and its answers cleared; a reload waits for it. */
+  onReplaced?(previousCachedPath: string, project: GrammarProject): void | Promise<void>;
   /** Runs with the cached path of a project dropped from the setting, so its serve can be stopped. */
   onRemoved?(cachedPath: string): void;
   /** A project that cannot be opened is reported here and left out; the others still route. */
@@ -87,7 +87,7 @@ export class GrammarProjects {
     const previous = p.handle.cachedPath;
     if (await p.handle.refresh({ fresh: true })) {
       p.index = await this.#deps.reindex(p.handle.cachedPath);
-      await this.#deps.onReplaced?.(previous);
+      await this.#deps.onReplaced?.(previous, p);
     }
   }
 

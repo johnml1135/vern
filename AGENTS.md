@@ -29,7 +29,7 @@ vern is a VS Code extension (TypeScript, React webviews) that shows the PanGloss
 - Engine errors are values (`Result`), shown in the UI, never swallowed.
 - No `any` without a comment saying why. Comments say why, not what. Colours come from `var(--vscode-*)` through `ui/src/primitives/theme.css`.
 - Biome only (`npx biome check --write .`), no Prettier or ESLint.
-- A new per-project memo goes in `clearAnswersOf` (`extension.ts`) and gets a test. A new per-document store, debounce or `isClosed` check in a feature means `open-documents.ts` should hide it.
+- A new per-project memo goes in `registry.onInvalidate` (`extension.ts` / `project-registry.ts`) and gets a test. A new per-document store, debounce or `isClosed` check in a feature means `open-documents.ts` should hide it.
 
 ## Commands
 - `npm run build`: tsc -b, esbuild extension, Vite webview.

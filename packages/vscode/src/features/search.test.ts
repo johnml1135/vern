@@ -123,7 +123,10 @@ function setup(
       ...(opts.readyEngine ? { readyEngine: opts.readyEngine as never } : {}),
       routing: opts.routing ?? (async () => undefined),
       openProjects: () => [...(open.project ? [open.project.sourcePath] : []), ...extras.now],
-      label: (p: string) => basename(p, ".fwdata"),
+      label: (p: string) =>
+        p === tam.sourcePath && extras.now.includes("/fw/tam-old/tam.fwdata")
+          ? "tam (tam)"
+          : basename(p, ".fwdata"),
       restored: opts.restored ?? Promise.resolve(),
       onProjectEvent: (l) => {
         projectEvent = l;
@@ -265,16 +268,26 @@ describe("Search follows the open project (#644)", () => {
     expect(after.projectEpoch).toBe(before.projectEpoch);
   });
 
-  it("updates immediately when ProjectRegistry emits an opened event for the new project", async () => {
+  it("does not show the old results under the new name when the page asks before the change is announced", async () => {
     const w = setup();
     w.current();
     const end = await w.search("AV");
     await end();
 
-    w.pick(swh);
+    w.open.project = swh;
 
     expect(w.current()).toMatchObject({ status: "idle", project: "swh" });
     expect(w.current().outcome).toBeUndefined();
+  });
+
+  it("refreshes the project label on set-changed and removed when a same-name extra comes or goes (#677)", async () => {
+    const w = setup();
+    expect(w.current().project).toBe("tam");
+    const tamOld = "/fw/tam-old/tam.fwdata";
+    w.added(tamOld);
+    expect(w.current().project).toBe("tam (tam)");
+    w.added();
+    expect(w.current().project).toBe("tam");
   });
 
   it("offers Search Morphemes the last query without the old project's entries", async () => {

@@ -422,7 +422,7 @@ describe("hover block reading via OpenDocuments (Step 2)", () => {
     expect(await pending).toBeUndefined();
   });
 
-  it("clearAnswersOf / reloadGrammar / invalidate clears cached outlines so the next hover re-scans", async () => {
+  it("ProjectRegistry.invalidate clears cached outlines so the next hover re-scans", async () => {
     const { provider, feature, openDocs } = await setupHover({ withOpenDocs: true });
     if (!openDocs) throw new Error("expected openDocs");
     const filler = Array.from({ length: 205 }, () => "").join("\n");
@@ -440,7 +440,7 @@ describe("hover block reading via OpenDocuments (Step 2)", () => {
     await provider.provideHover(doc as never, new vscode.Position(0, 2) as never, token as never);
     const before = await outlineSpy.mock.results[0]?.value;
 
-    // Clear via ProjectRegistry.invalidate (what clearAnswersOf runs on reload).
+    // Clear via ProjectRegistry.invalidate (runs on project reload).
     const registry = new ProjectRegistry({
       primary: {
         project: undefined,

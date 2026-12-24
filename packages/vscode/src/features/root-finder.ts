@@ -158,8 +158,13 @@ export function register(
         (shownFor &&
           (deps.label(shownFor) || projects.find((p) => p.project === shownFor)?.label)) ||
         "";
+      const isReload =
+        event.kind === "reloaded" ||
+        (event.kind === "opened" &&
+          event.oldSource !== undefined &&
+          event.oldSource === event.source);
       const replacement =
-        event.kind === "reloaded" && shownFor !== undefined && shownFor === event.oldCopy
+        isReload && shownFor !== undefined && shownFor === event.oldCopy
           ? event.newCopy
           : undefined;
       applySet({ catalog, defaultCopy: nextDefault });

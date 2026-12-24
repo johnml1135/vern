@@ -136,6 +136,18 @@ async function setup() {
     disposeView: () => {
       disposed();
     },
+    emitOpenedSameSource: (oldCopy: string, newCopy: string, source: string) => {
+      defaultProj.now = newCopy;
+      catalog.now = catalogOf([[newCopy, "sw"]]);
+      onEvent({
+        kind: "opened",
+        oldCopy,
+        oldSource: source,
+        newCopy,
+        source,
+        set: snapshotOf(),
+      });
+    },
     openGrammars: async (...open: Open[]) => {
       const before = catalog.now;
       catalog.now = catalogOf(open);
@@ -437,6 +449,23 @@ describe("the Root finder across project switches and reloads (#652)", () => {
 
     expect(t.selected()).toBe("p2");
     expect(t.offered()).toEqual(["p2", "b"]);
+    expect(t.stems()).toEqual([]);
+    expect(t.notes()).toEqual(["Swahili was reloaded, so its candidate roots were dropped."]);
+  });
+
+  it("treats re-picking a stale primary project (opened with same oldSource and source) as a reload", async () => {
+    const t = await setup();
+    t.sources.set("p", "Swahili");
+    t.sources.set("p2", "Swahili");
+    await t.open();
+    await t.c.run();
+    expect(t.stems()).toEqual(["kitab", "kit"]);
+
+    // Explicitly send kind: "opened" with oldSource === source === "Swahili".
+    t.emitOpenedSameSource("p", "p2", "Swahili");
+    await settle();
+
+    expect(t.selected()).toBe("p2");
     expect(t.stems()).toEqual([]);
     expect(t.notes()).toEqual(["Swahili was reloaded, so its candidate roots were dropped."]);
   });

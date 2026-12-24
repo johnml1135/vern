@@ -541,6 +541,30 @@ describe("analysis host wiring for Added stems (#718)", () => {
     rpc.dispose();
   });
 
+  it("does not bind boundDefaultCopy to A when ensureEngine(undefined) spans an A -> B switch (#718)", async () => {
+    const t = setup();
+    let releaseEngine!: () => void;
+    t.ensureEngine.mockImplementationOnce(async () => {
+      await new Promise<void>((resolve) => {
+        releaseEngine = resolve;
+      });
+      // Simulate engineFor(undefined) resolving B after the switch happened during its await.
+      return t.engineB.engine;
+    });
+
+    const showing = t.show({ word: "zog" });
+    await vi.waitFor(() => expect(releaseEngine).toBeDefined());
+    t.session.project = { cachedPath: PROJ_B, sourcePath: "/src/b.fwdata" };
+    t.grammars.delete(PROJ_A);
+    releaseEngine();
+    await showing;
+
+    t.onRootsChanged.mockClear();
+    t.engineB.emitLexicon();
+    await settle();
+    expect(t.onRootsChanged).not.toHaveBeenCalledWith(PROJ_A);
+  });
+
   it("rootsChanged re-analyzes when visible, waits until reopened when hidden, and redraws without ensureEngine when unreadable", async () => {
     const t = setup();
     await t.show({ word: "zog" });

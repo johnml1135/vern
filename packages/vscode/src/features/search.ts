@@ -491,6 +491,8 @@ export function register(context: vscode.ExtensionContext, deps: SearchDeps): Se
     },
     () => void view?.webview.postMessage({ type: "vern.changed" } satisfies HostPush),
   );
+  let seenCopy = deps.session.project?.cachedPath;
+  let seenSource = deps.session.project?.sourcePath;
   let resetKey = 0;
   /** Counts the changes to another project, or to none. */
   let projectEpoch = 0;
@@ -501,13 +503,38 @@ export function register(context: vscode.ExtensionContext, deps: SearchDeps): Se
     if (name !== controller.state.project) controller.setProject(name);
   };
 
-  /** Handles typed lifecycle events from `ProjectRegistry` without private project shadow maps. */
+  /**
+   * Reconciles live `session.project` identity before reading state or starting a run, closing any window between
+   * a project mutation (e.g. a reload waiting for `engine.release`) and the following `ProjectEvent`.
+   */
+  const syncFromSession = () => {
+    const p = deps.session.project;
+    if (p?.cachedPath !== seenCopy) {
+      if (seenCopy !== undefined || controller.state.status === "error") forget();
+      seenCopy = p?.cachedPath;
+    }
+    if (p?.sourcePath !== seenSource) {
+      if (seenSource !== undefined) {
+        projectEpoch += 1;
+        controller.otherProject();
+      }
+      seenSource = p?.sourcePath;
+    }
+    setCurrentLabel();
+  };
+
+  /** Handles typed lifecycle events from `ProjectRegistry`. */
   const handleProjectEvent = (e: ProjectEvent) => {
     if (e.kind === "opened") {
+      if (e.newCopy !== undefined && seenCopy === e.newCopy && seenSource === e.source) return;
       if (e.oldCopy !== undefined && e.oldCopy === e.newCopy) return;
+      const prevCopy = e.oldCopy ?? seenCopy;
+      const prevSource = e.oldSource ?? seenSource;
+      seenCopy = e.newCopy;
+      seenSource = e.source;
       // Before the first project (a search run during the start-up restore) there is nothing of another to drop.
-      if (e.oldCopy !== undefined || controller.state.status === "error") forget();
-      if (e.oldSource !== undefined && e.oldSource !== e.source) {
+      if (prevCopy !== undefined || controller.state.status === "error") forget();
+      if (prevSource !== undefined && prevSource !== e.source) {
         projectEpoch += 1;
         controller.otherProject();
       }
@@ -515,17 +542,30 @@ export function register(context: vscode.ExtensionContext, deps: SearchDeps): Se
       return;
     }
     if (e.kind === "reloaded") {
+      const isPrimary = e.source !== undefined && e.source === e.set.defaultSource;
+      if (isPrimary && seenCopy === e.newCopy) {
+        setCurrentLabel();
+        return;
+      }
+      if (isPrimary) {
+        seenCopy = e.newCopy;
+        seenSource = e.source;
+      }
       forget();
       if (e.set.defaultSource) controller.setProject(deps.label(e.set.defaultSource));
       return;
     }
     if (e.kind === "closed") {
+      seenCopy = undefined;
+      seenSource = undefined;
       forget();
       projectEpoch += 1;
       controller.otherProject();
       controller.setProject(undefined);
       return;
     }
+    // Same-name disambiguation can flip when a sibling project is added or removed (#677, #702).
+    setCurrentLabel();
     // A project was added or removed (#650). Results of a search a removed one was open for go, whole: the counts
     // and coverage cannot be split by project. Otherwise they stay, and the state says what they lack.
     const open = new Set(e.set.sources);
@@ -682,7 +722,10 @@ export function register(context: vscode.ExtensionContext, deps: SearchDeps): Se
   }
 
   const handlers: Handlers = {
-    "search.current": () => enrichedState(),
+    "search.current": () => {
+      syncFromSession();
+      return enrichedState();
+    },
     "search.run": ({ query }) => {
       void runWithProgress(query);
       return null;
@@ -921,6 +964,7 @@ export function register(context: vscode.ExtensionContext, deps: SearchDeps): Se
   function runWithProgress(query: string): Thenable<void> {
     void context.workspaceState.update(LAST_QUERY, query);
     void context.workspaceState.update(LAST_QUERY_PROJECT, deps.session.project?.sourcePath);
+    syncFromSession();
     return vscode.window.withProgress(
       {
         location: vscode.ProgressLocation.Notification,
@@ -1020,7 +1064,7 @@ export function register(context: vscode.ExtensionContext, deps: SearchDeps): Se
     }),
   );
   // The page may have loaded during the restore: tell it the project's name now (#647).
-  void deps.restored.then(setCurrentLabel);
+  void deps.restored.then(syncFromSession);
   return {
     slowParses: (ms) => {
       parseDelayMs = ms;
