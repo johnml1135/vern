@@ -57,6 +57,8 @@ A sentence with a footnote.[^1]
 
 To stop, put your cursor anywhere in that part and choose **Stop checking this part** from the Quick Fix menu (`Ctrl+.`). Its underlines go, the "too long" notice with **Check anyway** is back, and a check still running on it is cancelled. Other parts and other files keep their choice. If you split the part after choosing it, stopping in either half stops both; if you joined two chosen parts, stopping stops the whole.
 
+![The cursor in the checked quote and the Quick Fix menu offering Stop checking this part](img/spell-check-stop.png)
+
 ![A quote of over 128 KB after Check anyway: a misspelling typed in the middle of it is underlined and the status bar says Spell: on](img/spell-check-anyway.png)
 
 In the dark theme:
