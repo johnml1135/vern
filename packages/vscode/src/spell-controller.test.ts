@@ -1986,7 +1986,7 @@ describe("SpellController block render memo, inputsStamp, dedupe, and degradatio
     });
 
     it.each([false, true])(
-      "acts on the part its menu was made for after text arrives above (rechecked: %s)",
+      "acts on the part its menu was made for after text arrives above (rechecked in between: %s)",
       async (rechecked) => {
         let specs = two;
         const t = makeMultiSetup({ specs: () => specs });
@@ -1995,13 +1995,13 @@ describe("SpellController block render memo, inputsStamp, dedupe, and degradatio
         const part = t.c.longPartAt(doc.key, 140_002, 280_000);
         const pasted = [{ rangeOffset: 0, rangeLength: 0, text: "x".repeat(200_000) }];
         const moved = [long("a", 200_000, 340_000, "bad1"), long("b", 340_002, 480_000, "bad2")];
-        const paste = async () => {
-          t.c.edited(doc.key, pasted);
-          specs = moved;
-          if (rechecked) t.c.schedule({ ...doc, version: 2 }, 0);
+        // A recheck after the menu was made, before the paste: the menu's part must still be the one that moves.
+        if (rechecked) {
+          t.c.schedule({ ...doc, version: 2 }, 0);
           await run();
-        };
-        await paste();
+        }
+        t.c.edited(doc.key, pasted);
+        specs = moved;
         t.c.setCheckOversizeAnyway(doc, part);
         await run();
         t.c.schedule({ ...doc, version: 3 }, 0);
