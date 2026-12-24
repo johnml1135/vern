@@ -580,7 +580,10 @@ export function activate(context: vscode.ExtensionContext): VernApi {
     },
     reindex: (cached) => ProjectIndex.build(cached, indexOptions),
     onReplaced: clearAnswersOf,
-    onRemoved: (cached) => void engineSession.release(cached),
+    onRemoved: (cached) => {
+      rootsCache.forget(cached);
+      void engineSession.release(cached);
+    },
     onError: (source, e) => {
       void vscode.window.showErrorMessage(
         `Vern: cannot open grammar project "${source}": ${String(e)}`,
@@ -1299,6 +1302,7 @@ export function activate(context: vscode.ExtensionContext): VernApi {
       forgetAnswers: async () => {
         for (const n of lexiconNotices.list()) lexiconNotices.forget(n.project);
         listRefusals.clear();
+        rootsCache.invalidate();
         engineHint.recovered();
         await clearAnswersOf(closingCopy ?? "");
         analysis?.close();

@@ -323,6 +323,9 @@ export class AnalysisController {
 
   /** The engine or its settings changed: forget what the panel shows. */
   invalidate(): void {
+    // Detach old engine listeners too so a switched-out open project cannot emit `onLexicon(undefined)` later.
+    for (const e of this.engines.values()) e.unwatch?.();
+    this.engines.clear();
     this.clearTimer();
     this.supersede(true);
     this.state.analysis = undefined;

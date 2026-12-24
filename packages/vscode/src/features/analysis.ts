@@ -111,7 +111,16 @@ export function register(context: vscode.ExtensionContext, deps: AnalysisDeps): 
       syncGrammar();
       return panel !== undefined;
     },
-    onLexicon: (project) => deps.onRootsChanged?.(project),
+    onLexicon: (project) => {
+      const before = seenKey;
+      // A project switch nothing has read yet drops the stale `""` listener before forgetting its cache.
+      if (project === undefined && grammarKey() !== before) {
+        syncGrammar();
+        if (before) deps.onRootsChanged?.(before);
+        return;
+      }
+      deps.onRootsChanged?.(project ?? before);
+    },
     onChange: () => {
       const a = controller.state.analysis;
       if (a && a.detail === "full") last = a;

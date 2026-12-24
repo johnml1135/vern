@@ -267,6 +267,9 @@ function setup() {
     return got ? { doc: got.doc, file: `.pangloss/roots.${langs[cached]}.json` } : undefined;
   });
 
+  const onRootsChanged = vi.fn((p?: string) => {
+    rootsCache.forget(p ?? session.project.cachedPath);
+  });
   const feature = register(
     {
       subscriptions: [],
@@ -284,9 +287,7 @@ function setup() {
       label: (p: string) => p,
       sharedLabel: (p: string) => p,
       addedWords,
-      onRootsChanged: (p?: string) => {
-        rootsCache.forget(p ?? session.project.cachedPath);
-      },
+      onRootsChanged,
       editAddedWords,
       log: () => {},
       rpcCalls: [],
@@ -329,6 +330,7 @@ function setup() {
     ensureEngine,
     editAddedWords,
     addedWords,
+    onRootsChanged,
     rootsCache,
     docs,
     readSpy,
@@ -353,7 +355,7 @@ describe("analysis host wiring for Added stems (#718)", () => {
     rpc.dispose();
   });
 
-  it("two projects holding an Added stem of the same form resolve their own roots file and edit target", async () => {
+  it("two projects holding an Added stem of the same form resolve their own roots file", async () => {
     const t = setup();
     await t.show({ word: "zog", project: PROJ_A });
     const rpc = t.client();
@@ -475,7 +477,51 @@ describe("analysis host wiring for Added stems (#718)", () => {
     rpc.dispose();
   });
 
-  it("rootsChanged re-analyzes when visible, waits when hidden, and redraws without ensureEngine when unreadable", async () => {
+  it("does not evict the new open project's roots cache when a stale listener fires after switching A -> B (before syncGrammar)", async () => {
+    const t = setup();
+    await t.show({ word: "zog" });
+    t.rootsCache.get(PROJ_A);
+    t.rootsCache.get(PROJ_B);
+    const readsBefore = t.readSpy.mock.calls.length;
+
+    // Switch open project to B without calling syncGrammar() yet.
+    t.session.project = { cachedPath: PROJ_B, sourcePath: "/src/b.fwdata" };
+    t.grammars.delete(PROJ_A);
+    t.onRootsChanged.mockClear();
+
+    t.engineA.emitLexicon();
+    await settle();
+
+    // Must forget A, never B.
+    expect(t.onRootsChanged).toHaveBeenCalledWith(PROJ_A);
+    expect(t.onRootsChanged).not.toHaveBeenCalledWith(PROJ_B);
+    expect(t.rootsCache.get(PROJ_B)?.doc?.entries[0]?.gloss).toBe("stone-B");
+    expect(t.readSpy).toHaveBeenCalledTimes(readsBefore);
+  });
+
+  it("unwatches the old open project's engine on invalidate so a late onLexicon cannot evict B (after syncGrammar)", async () => {
+    const t = setup();
+    await t.show({ word: "zog" });
+    t.rootsCache.get(PROJ_B);
+    const readsBefore = t.readSpy.mock.calls.length;
+
+    t.session.project = { cachedPath: PROJ_B, sourcePath: "/src/b.fwdata" };
+    t.grammars.delete(PROJ_A);
+    // Force syncGrammar() -> controller.invalidate() before the stale engine emits.
+    const rpc = t.client();
+    await rpc.call("analysis.current", undefined);
+    t.onRootsChanged.mockClear();
+
+    t.engineA.emitLexicon();
+    await settle();
+
+    expect(t.onRootsChanged).not.toHaveBeenCalled();
+    expect(t.rootsCache.get(PROJ_B)?.doc?.entries[0]?.gloss).toBe("stone-B");
+    expect(t.readSpy).toHaveBeenCalledTimes(readsBefore);
+    rpc.dispose();
+  });
+
+  it("rootsChanged re-analyzes when visible, waits until reopened when hidden, and redraws without ensureEngine when unreadable", async () => {
     const t = setup();
     await t.show({ word: "zog" });
     const panel = h.panels[0];
@@ -501,11 +547,14 @@ describe("analysis host wiring for Added stems (#718)", () => {
     expect(cur.addedStemsUnreadable).toBe(".pangloss/roots.ta.json");
     rpc.dispose();
 
-    // Hidden: does not call ensureEngine until reopened.
+    // Hidden: does not call ensureEngine until reopened, then runs the deferred re-analysis once.
     panel.dispose();
     t.ensureEngine.mockClear();
+    t.engineA.calls.length = 0;
     t.feature.rootsChanged([PROJ_A]);
     await settle();
     expect(t.ensureEngine).not.toHaveBeenCalled();
+    await t.show({ word: "zog" });
+    expect(t.engineA.calls).toEqual(["zog"]);
   });
 });
