@@ -32,6 +32,8 @@ import { saveNotice, saveStems } from "./added-stems.ts";
 export interface RootFinderDeps {
   /** The languages (grammar projects) a run can be for, and the one a view starts on. */
   projects(): { project: string; label: string }[];
+  /** What to call a project on screen, remembering removed ones (`ProjectNames`). */
+  label?(project: string): string;
   defaultProject(): string | undefined;
   /**
    * Reads the workspace and classifies the words `filter` keeps for one project (the Words view's reading), and
@@ -151,17 +153,25 @@ export class RootFinderController {
   #asking = false;
 
   /**
-   * The open grammars changed which words the shown language has (#631). While its project is open, the run, the rows
-   * and the rejected ones stay and the words are read again; a removed project's go, and the view says so (`was` is
-   * its label). A view nobody sees reads nothing until it is shown.
+   * The open grammars or main project changed (#631, #652). While its project is open, the run, the rows and the
+   * rejected ones stay and the words are read again; a reloaded or removed project's go, and the view says so (`was`
+   * is its label; `replacement` is the new cached copy when the same project was reloaded). A view nobody sees reads
+   * nothing until it is shown.
    */
-  reroute(visible: boolean, was: string): Promise<void> {
+  reroute(visible: boolean, was: string, replacement?: string): Promise<void> {
     const project = this.#project;
     if (!project || !this.#deps.projects().some((p) => p.project === project)) {
       const lost = this.#status === "running" || this.#rows().length > 0;
       this.invalidate();
-      this.#project = this.#deps.defaultProject();
-      if (lost) this.#notes = [`${was} is no longer open, so its candidate roots were dropped.`];
+      this.#project = replacement ?? this.#deps.defaultProject();
+      if (lost && this.#project) {
+        const who = was || "That project";
+        this.#notes = [
+          replacement
+            ? `${who} was reloaded, so its candidate roots were dropped.`
+            : `${who} is no longer open, so its candidate roots were dropped.`,
+        ];
+      }
       return this.#countWhen(visible);
     }
     // A run still reading has no rows yet: it starts again on the new words.
@@ -180,7 +190,7 @@ export class RootFinderController {
   }
 
   #countWhen(visible: boolean): Promise<void> {
-    if (visible) return this.#count();
+    if (visible || !this.#project) return this.#count();
     this.#stale = true;
     this.#deps.changed();
     return Promise.resolve();
@@ -202,7 +212,10 @@ export class RootFinderController {
     const kept = new Set(this.#rows().map((row) => row.key));
     const left = before.filter((row) => !kept.has(row.key)).length;
     if (left > 0) {
-      const label = this.#deps.projects().find((p) => p.project === project)?.label ?? "";
+      const label =
+        this.#deps.label?.(project) ||
+        this.#deps.projects().find((p) => p.project === project)?.label ||
+        "";
       this.#notes.push(
         // The files are read again too, so an edited word leaves as well as a moved one.
         `${left} candidate root${left === 1 ? "" : "s"} left the list: ${left === 1 ? "its" : "their"} words are no longer among the unknown words for ${label} (changed in the files, or now checked by another project).`,
@@ -545,10 +558,14 @@ export class RootFinderController {
 
   /** Taken when an action starts: the project may have left the list by the time it ends. */
   #namesOf(project: string): { shown: string; shared: string } {
-    const shown = this.#deps.projects().find((p) => p.project === project)?.label;
-    return shown === undefined
-      ? { shown: "another project", shared: "another project" }
-      : { shown, shared: this.#deps.sharedLabel(project) };
+    const shown =
+      this.#deps.label?.(project) ||
+      this.#deps.projects().find((p) => p.project === project)?.label;
+    const shared = shown ? this.#deps.sharedLabel(project) : undefined;
+    return {
+      shown: shown || "another project",
+      shared: shared || "another project",
+    };
   }
 
   /** How an action ended for a project the view has since left: it is never silent. */

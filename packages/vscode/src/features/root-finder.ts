@@ -87,6 +87,7 @@ export function register(
   };
   const controller = new RootFinderController({
     projects: () => projects,
+    label: deps.label,
     sharedLabel: deps.sharedLabel,
     defaultProject: deps.defaultProject,
     async prepare(project, filter, signal) {
@@ -127,12 +128,68 @@ export function register(
     log: deps.log,
   });
 
-  /** The grammars the view last offered; undefined until it was first opened. */
+  /** The grammars the view last offered and their default; undefined until it was first opened. */
   let offered: readonly CatalogProject[] | undefined;
-  const refreshProjects = async (read?: CatalogProject[]) => {
-    const catalog = read ?? (await deps.catalog());
+  let offeredDefault: string | undefined;
+  /** The source `.fwdata` path of each copy offered last, so a reload (new copy, same source) is told from a close. */
+  let offeredSources = new Map<string, string>();
+  const refreshProjects = async (read?: {
+    catalog: CatalogProject[];
+    defaultProject: string | undefined;
+  }) => {
+    const catalog = read ? read.catalog : await deps.catalog();
+    const defaultProject = read ? read.defaultProject : deps.defaultProject();
     offered = catalog;
+    offeredDefault = defaultProject;
+    offeredSources = new Map(
+      catalog.flatMap((c) => {
+        const s = deps.sourceOf(c.project);
+        return s ? [[c.project, s] as const] : [];
+      }),
+    );
     projects = catalog.map((c) => ({ project: c.project, label: deps.label(c.project) }));
+  };
+
+  let syncing: Promise<void> = Promise.resolve();
+  const syncCatalog = () => {
+    if (!view || offered === undefined) return;
+    // One update at a time so close projectChanged/grammarsChanged events compare against the state the prior one left.
+    const next = syncing.then(async () => {
+      if (!view || offered === undefined) return;
+      const before = offered;
+      const beforeDefault = offeredDefault;
+      const beforeSources = offeredSources;
+      const catalog = await deps.catalog();
+      const nextDefault = deps.defaultProject();
+      const shownFor = controller.state().project;
+      // A run, its rows and the rejected ones are kept unless the words of the language in the view change.
+      const tags = [...before, ...catalog].flatMap((c) => c.vernacular);
+      const same =
+        shownFor !== undefined &&
+        usedBy(before, shownFor, tags, beforeDefault) ===
+          usedBy(catalog, shownFor, tags, nextDefault);
+      const was =
+        (shownFor &&
+          (deps.label(shownFor) || projects.find((p) => p.project === shownFor)?.label)) ||
+        "";
+      const prevSource = shownFor ? beforeSources.get(shownFor) : undefined;
+      const replacement =
+        shownFor && !catalog.some((c) => c.project === shownFor) && prevSource
+          ? catalog.find((c) => deps.sourceOf(c.project) === prevSource)?.project
+          : undefined;
+      await refreshProjects({ catalog, defaultProject: nextDefault });
+      // The scan is shared: it is read again for the new grammars before this view next reads from it.
+      deps.words.follow(catalog);
+      if (same) return notify();
+      reading.invalidate();
+      await controller.reroute(view?.visible === true, was, replacement);
+    });
+    syncing = next.then(
+      () => undefined,
+      (e: unknown) => {
+        deps.log(`Vern roots: ${e instanceof Error ? e.message : String(e)}`);
+      },
+    );
   };
 
   const handlers: Handlers = {
@@ -210,31 +267,8 @@ export function register(
       // A resolved view that is hidden reads nothing (the Words view reads nothing hidden either).
       if (view) void controller.rescan(view.visible);
     }),
-    deps.onProjectChanged(() => {
-      reading.invalidate();
-      controller.invalidate();
-      if (view) void refreshProjects().then(() => controller.open());
-    }),
-    deps.onGrammarsChanged(() => {
-      if (offered === undefined) return;
-      void deps.catalog().then(async (catalog) => {
-        const before = offered ?? [];
-        const shownFor = controller.state().project;
-        // A run, its rows and the rejected ones are kept unless the words of the language in the view change.
-        const tags = [...before, ...catalog].flatMap((c) => c.vernacular);
-        const same =
-          shownFor !== undefined &&
-          usedBy(before, shownFor, tags, deps.defaultProject()) ===
-            usedBy(catalog, shownFor, tags, deps.defaultProject());
-        const was = projects.find((p) => p.project === shownFor)?.label ?? "";
-        await refreshProjects(catalog);
-        // The scan is shared: it is read again for the new grammars before this view next reads from it.
-        deps.words.follow(catalog);
-        if (same) return notify();
-        reading.invalidate();
-        await controller.reroute(view?.visible === true, was);
-      });
-    }),
+    deps.onProjectChanged(syncCatalog),
+    deps.onGrammarsChanged(syncCatalog),
   );
   return { controller };
 }

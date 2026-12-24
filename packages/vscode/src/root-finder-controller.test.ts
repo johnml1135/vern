@@ -613,4 +613,105 @@ describe("RootFinderController and rows of a project it no longer shows (#654)",
       expect(t.c.state().rows).toHaveLength(3);
     },
   );
+
+  it("names a project removed from projects() using label/sharedLabel on Ignore and Add (#708)", async () => {
+    const lines: string[] = [];
+    let open = [
+      { project: "/p", label: "tam (/home/ana/tam)" },
+      { project: "/q", label: "tam (/home/ben/tam)" },
+    ];
+    let releaseIgnore = () => {};
+    const ignoreGate = new Promise<void>((r) => (releaseIgnore = r));
+    const t = await setup(
+      { inactiveStems: ["kitab"] },
+      {
+        projects: () => open,
+        label: (p) =>
+          p === "/p" ? "tam (/home/ana/tam)" : p === "/q" ? "tam (/home/ben/tam)" : "",
+        sharedLabel: (p) => (p === "/p" ? "tam (tam) 1" : p === "/q" ? "tam (tam) 2" : ""),
+        ignore: async () => {
+          await ignoreGate;
+          return true;
+        },
+        log: (l) => void lines.push(l),
+      },
+    );
+    await t.c.run();
+    const kitKey = t.c.state().rows.find((r) => r.stem === "kit")?.key as string;
+    const kitabKey = t.c.state().rows.find((r) => r.stem === "kitab")?.key as string;
+
+    // Project /p has already left projects() before Ignore starts.
+    open = [{ project: "/q", label: "tam (/home/ben/tam)" }];
+    const ignoring = t.c.ignore("/p", [kitKey]);
+    await t.c.setFilter({ pattern: "" }, "/q");
+    releaseIgnore();
+    await ignoring;
+
+    expect(t.c.state().notes).toEqual([
+      "Ignored 1 word in tam (/home/ana/tam), the project shown before.",
+    ]);
+    expect(lines).toContain("Vern roots: Ignored 1 word in tam (tam) 1, the project shown before.");
+    expect(lines.join("\n")).not.toContain("another project");
+    expect(lines.join("\n")).not.toContain("/home/");
+
+    // Now test Add (Accept) after /p has already left projects().
+    lines.length = 0;
+    open = [
+      { project: "/p", label: "tam (/home/ana/tam)" },
+      { project: "/q", label: "tam (/home/ben/tam)" },
+    ];
+    await t.c.setFilter({ pattern: "" }, "/p");
+    await t.c.run();
+    open = [{ project: "/q", label: "tam (/home/ben/tam)" }];
+    const held = hold(t.engine, "lexicon");
+    const accepting = t.c.accept("/p", [{ key: kitabKey }]);
+    await held.reached;
+    await t.c.setFilter({ pattern: "" }, "/q");
+    held.release();
+    expect(await accepting).toEqual({ ok: true, value: 1 });
+
+    expect(t.c.state().notes).toHaveLength(1);
+    expect(t.c.state().notes[0]).toMatch(
+      /^Added 1 root to tam \(\/home\/ana\/tam\), the project shown before\./,
+    );
+    expect(lines[0]).toMatch(
+      /^Vern roots: Added 1 root to tam \(tam\) 1, the project shown before\./,
+    );
+    expect(lines.join("\n")).not.toContain("another project");
+    expect(lines.join("\n")).not.toContain("/home/");
+  });
+
+  it("falls back to 'another project' when neither projects() nor label knows it (#708)", async () => {
+    const lines: string[] = [];
+    let open = [{ project: "/p", label: "Swahili" }];
+    let releaseIgnore = () => {};
+    const ignoreGate = new Promise<void>((r) => (releaseIgnore = r));
+    const t = await setup(
+      {},
+      {
+        projects: () => open,
+        label: () => "",
+        sharedLabel: () => "",
+        ignore: async () => {
+          await ignoreGate;
+          return true;
+        },
+        log: (l) => void lines.push(l),
+      },
+    );
+    await t.c.run();
+    const key = t.c.state().rows.find((r) => r.stem === "kit")?.key as string;
+    open = [{ project: "/q", label: "Digo" }];
+    const ignoring = t.c.ignore("/p", [key]);
+    await t.c.setFilter({ pattern: "" }, "/q");
+    releaseIgnore();
+    await ignoring;
+
+    expect(t.c.state().notes).toEqual([
+      "Ignored 1 word in another project, the project shown before.",
+    ]);
+    expect(lines).toContain(
+      "Vern roots: Ignored 1 word in another project, the project shown before.",
+    );
+  });
 });

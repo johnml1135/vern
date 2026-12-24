@@ -46,12 +46,15 @@ async function setup() {
   });
   await engine.loadProject("p");
   const catalog = { now: catalogOf([["p", "sw"]]) };
+  const defaultProj = { now: "p" as string | undefined };
+  const sources = new Map<string, string>();
   const read: string[] = [];
   /** The unknown words each reading finds. */
   const words = { now: ["kitabu", "kiti"] };
   const log: string[] = [];
   let posted = 0;
   let grammars = () => {};
+  let projectChanged = () => {};
   const feature = register(
     { subscriptions: [] } as never,
     {
@@ -71,14 +74,21 @@ async function setup() {
         follow: () => void log.push("follow"),
       },
       catalog: async () => catalog.now,
-      defaultProject: () => "p",
+      defaultProject: () => defaultProj.now,
       engineFor: async () => ({ ok: true, value: engine }),
       nameOf: (p: string) => p,
+      sourceOf: (p: string) => sources.get(p) ?? p,
       // As `ProjectNames` does: a project is told apart once another is open.
-      label: (p: string) => (catalog.now.some((c) => c.project === "r") ? `${p} (folder)` : p),
+      label: (p: string) =>
+        catalog.now.some((c) => c.project === "r")
+          ? `${sources.get(p) ?? p} (folder)`
+          : (sources.get(p) ?? p),
       sharedLabel: (p: string) => p,
       lexiconNotices: { get: () => undefined, onChange: () => () => {} },
-      onProjectChanged: () => ({ dispose() {} }),
+      onProjectChanged: (l: () => void) => {
+        projectChanged = l;
+        return { dispose() {} };
+      },
       onGrammarsChanged: (l: () => void) => {
         grammars = l;
         return { dispose() {} };
@@ -109,6 +119,7 @@ async function setup() {
     read,
     log,
     words,
+    sources,
     posted: () => posted,
     labels: () => c.state().projects.map((p) => p.label),
     notes: () => c.state().notes,
@@ -119,6 +130,12 @@ async function setup() {
     openGrammars: async (...open: Open[]) => {
       catalog.now = catalogOf(open);
       grammars();
+      await settle();
+    },
+    changeProject: async (nextDefault: string | undefined, ...open: Open[]) => {
+      defaultProj.now = nextDefault;
+      catalog.now = catalogOf(open);
+      projectChanged();
       await settle();
     },
     setVisible: async (visible: boolean) => {
@@ -292,5 +309,177 @@ describe("the Root finder follows the open grammars (#614)", () => {
     await t.setVisible(true);
     expect(t.stems()).toEqual(["kitab"]);
     expect(t.read).toHaveLength(3);
+  });
+});
+
+describe("the Root finder across project switches and reloads (#652)", () => {
+  beforeEach(() => {
+    h.provider = undefined;
+  });
+
+  const A: Open = ["a", "sw"];
+  const B: Open = ["b", "fr"];
+  const C: Open = ["c", "de"];
+
+  it("keeps an added project's rows when the main project switches A -> C and routed words are unchanged", async () => {
+    const t = await setup();
+    await t.open();
+    await t.openGrammars(A, B);
+    await t.c.setFilter({ pattern: "" }, "b");
+    await t.c.run();
+    const key = t.c.state().rows.find((r) => r.stem === "kit")?.key as string;
+    t.c.reject("b", [key]);
+    const reads = t.read.length;
+
+    await t.changeProject("c", C, B);
+
+    expect(t.selected()).toBe("b");
+    expect(t.offered()).toEqual(["c", "b"]);
+    expect(t.c.state().status).toBe("done");
+    expect(t.stems()).toEqual(["kitab"]);
+    expect(t.notes()).toEqual([]);
+    expect(t.read).toHaveLength(reads);
+  });
+
+  it("keeps the shown project's rows when an unrelated open project is reloaded", async () => {
+    const t = await setup();
+    t.sources.set("a", "A");
+    t.sources.set("b1", "B");
+    t.sources.set("b2", "B");
+    await t.open();
+    await t.changeProject("a", A, ["b1", "fr"]);
+    await t.c.setFilter({ pattern: "" }, "a");
+    await t.c.run();
+    const reads = t.read.length;
+
+    await t.changeProject("a", A, ["b2", "fr"]);
+
+    expect(t.selected()).toBe("a");
+    expect(t.offered()).toEqual(["a", "b2"]);
+    expect(t.c.state().status).toBe("done");
+    expect(t.stems()).toEqual(["kitab", "kit"]);
+    expect(t.notes()).toEqual([]);
+    expect(t.read).toHaveLength(reads);
+  });
+
+  it("drops stale rows, moves to the new copy and explains when the shown main project is reloaded", async () => {
+    const t = await setup();
+    t.sources.set("p", "Swahili");
+    t.sources.set("p2", "Swahili");
+    await t.open();
+    await t.c.run();
+    expect(t.stems()).toEqual(["kitab", "kit"]);
+
+    await t.changeProject("p2", ["p2", "sw"], B);
+
+    expect(t.selected()).toBe("p2");
+    expect(t.offered()).toEqual(["p2", "b"]);
+    expect(t.stems()).toEqual([]);
+    expect(t.notes()).toEqual(["Swahili was reloaded, so its candidate roots were dropped."]);
+  });
+
+  it("drops stale rows and stays on the added project's new copy when the shown added project is reloaded", async () => {
+    const t = await setup();
+    t.sources.set("a", "A");
+    t.sources.set("b1", "French");
+    t.sources.set("b2", "French");
+    await t.open();
+    await t.changeProject("a", A, ["b1", "fr"]);
+    await t.c.setFilter({ pattern: "" }, "b1");
+    await t.c.run();
+    expect(t.stems()).toEqual(["kitab", "kit"]);
+
+    await t.changeProject("a", A, ["b2", "fr"]);
+
+    expect(t.selected()).toBe("b2");
+    expect(t.offered()).toEqual(["a", "b2"]);
+    expect(t.stems()).toEqual([]);
+    expect(t.notes()).toEqual(["French was reloaded, so its candidate roots were dropped."]);
+  });
+
+  it("drops rows and says so when the shown main project is switched A -> C", async () => {
+    const t = await setup();
+    t.sources.set("p", "A");
+    t.sources.set("c", "C");
+    await t.open();
+    await t.c.run();
+    expect(t.stems()).toEqual(["kitab", "kit"]);
+
+    await t.changeProject("c", C);
+
+    expect(t.selected()).toBe("c");
+    expect(t.offered()).toEqual(["c"]);
+    expect(t.stems()).toEqual([]);
+    expect(t.notes()).toEqual(["A is no longer open, so its candidate roots were dropped."]);
+  });
+
+  it("reroutes an added project's rows when switching main project A -> C changes its routed words", async () => {
+    const t = await setup();
+    await t.open();
+    await t.changeProject("a", ["a", "sw"], ["b", "sw-TZ"]);
+    await t.c.setFilter({ pattern: "" }, "b");
+    await t.c.run();
+    expect(t.stems()).toEqual(["kitab", "kit"]);
+
+    // Switching main from sw (A) to fr (C) means sw words now fall back to b (sw-TZ).
+    t.words.now = ["kitabu"];
+    await t.changeProject("c", C, ["b", "sw-TZ"]);
+
+    expect(t.selected()).toBe("b");
+    expect(t.offered()).toEqual(["c", "b"]);
+    expect(t.stems()).toEqual(["kitab"]);
+    expect(t.notes()).toEqual([
+      "1 candidate root left the list: its words are no longer among the unknown words for b (changed in the files, or now checked by another project).",
+    ]);
+  });
+
+  it("clears cleanly when the last open project is closed", async () => {
+    const t = await setup();
+    await t.open();
+    await t.c.run();
+    expect(t.stems()).toEqual(["kitab", "kit"]);
+
+    await t.changeProject(undefined);
+
+    expect(t.selected()).toBeUndefined();
+    expect(t.offered()).toEqual([]);
+    expect(t.stems()).toEqual([]);
+    expect(t.notes()).toEqual([]);
+    expect(t.c.state().availability).toBe("no-project");
+  });
+
+  it("clears cleanly when the last open project is closed while the view is hidden", async () => {
+    const t = await setup();
+    await t.open();
+    await t.c.run();
+    await t.setVisible(false);
+
+    await t.changeProject(undefined);
+
+    expect(t.selected()).toBeUndefined();
+    expect(t.offered()).toEqual([]);
+    expect(t.stems()).toEqual([]);
+    expect(t.notes()).toEqual([]);
+    expect(t.c.state().availability).toBe("no-project");
+  });
+
+  it("serializes back-to-back projectChanged and grammarsChanged without dropping an added project's rows", async () => {
+    const t = await setup();
+    await t.open();
+    await t.openGrammars(A, B);
+    await t.c.setFilter({ pattern: "" }, "b");
+    await t.c.run();
+    const reads = t.read.length;
+
+    // Fire projectChanged (A -> C) and grammarsChanged (adds D) without waiting between them.
+    const first = t.changeProject("c", C, B);
+    const second = t.openGrammars(C, B, ["d", "ja"]);
+    await Promise.all([first, second]);
+
+    expect(t.selected()).toBe("b");
+    expect(t.offered()).toEqual(["c", "b", "d"]);
+    expect(t.stems()).toEqual(["kitab", "kit"]);
+    expect(t.notes()).toEqual([]);
+    expect(t.read).toHaveLength(reads);
   });
 });
