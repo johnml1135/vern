@@ -229,6 +229,9 @@ export function activate(context: vscode.ExtensionContext): VernApi {
   const rpcCalls: (keyof Api)[] = [];
   /** The projects of `vern.grammarProjects` besides the open one, as of the last search. */
   let extraProjects: GrammarProject[] = [];
+  /** Whether the first sync of `vern.grammarProjects` has finished, and how many syncs are running (#702). */
+  let extrasSynced = false;
+  let syncDepth = 0;
   const state = context.workspaceState;
   const channel = vscode.window.createOutputChannel("Vern");
   /** Every line written to the output channel, kept so a test can show them when it fails. */
@@ -287,12 +290,16 @@ export function activate(context: vscode.ExtensionContext): VernApi {
     warn: (message) => void vscode.window.showWarningMessage(message),
   };
   /** The one place a project is named (#677). */
-  const names: ProjectNames = new ProjectNames(() => [
-    ...(session.project
-      ? [{ source: session.project.sourcePath, copy: session.project.cachedPath }]
-      : []),
-    ...extraProjects.map((p) => ({ source: p.source, copy: p.handle.cachedPath })),
-  ]);
+  const names: ProjectNames = new ProjectNames(
+    () => [
+      ...(session.project
+        ? [{ source: session.project.sourcePath, copy: session.project.cachedPath }]
+        : []),
+      ...extraProjects.map((p) => ({ source: p.source, copy: p.handle.cachedPath })),
+    ],
+    // Before extras finish opening, include configured projects so start-up warnings tell same-name projects apart (#702).
+    () => (!extrasSynced || syncDepth > 0 ? listedProjects() : []),
+  );
   const loadProblems = (source: string, problems: readonly string[]) =>
     reportLoadProblems(names.file(source), problems, problemSink, names.file(source, "shared"));
   // A reload of any grammar project, the open one or an extra, is everything or nothing (#327, #336): the serve on
@@ -609,8 +616,14 @@ export function activate(context: vscode.ExtensionContext): VernApi {
   async function syncExtras(): Promise<void> {
     await restoring;
     const configured = listedProjects();
-    if (configured.length > 0 || extraProjects.length > 0)
-      extraProjects = await grammarProjects.sync(configured);
+    syncDepth++;
+    try {
+      if (configured.length > 0 || extraProjects.length > 0)
+        extraProjects = await grammarProjects.sync(configured);
+    } finally {
+      syncDepth--;
+      extrasSynced = true;
+    }
     trackExtras();
   }
 
@@ -1322,6 +1335,7 @@ export function activate(context: vscode.ExtensionContext): VernApi {
       releaseOpen: () => session.close(),
       releaseExtras: async () => {
         extraProjects = await grammarProjects.sync([]);
+        extrasSynced = true;
         trackExtras();
       },
       stopEngines: () => engineSession.stop(),

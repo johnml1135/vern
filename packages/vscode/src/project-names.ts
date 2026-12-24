@@ -1,4 +1,5 @@
 import { basename, dirname } from "node:path";
+import { samePath } from "./spell-ignore.ts";
 
 /** A project's folder. An unpacked `.fwbackup` is in `backups/<its name>-<hash>` (backup.ts): the hash is not shown. */
 const folderOf = (source: string) =>
@@ -46,29 +47,46 @@ export type NameOf = (project: string) => string;
 const stemOf = (source: string) => basename(source, ".fwdata");
 
 /**
- * The one place a project gets its name. Those with one name are told apart among the open ones (#606, #677); one
- * that is no longer open keeps the name it had. No key and nothing stored may hold these: they change.
+ * The one place a project gets its name. Those with one name are told apart among the open ones (#606, #677) and
+ * configured ones about to open (#702); one that is no longer open keeps the name it had. No key and nothing stored
+ * may hold these: they change.
  */
 export class ProjectNames {
   readonly #open: () => readonly OpenProjectPaths[];
+  readonly #pending: () => readonly string[];
   /** The own file of each copy met so far. */
   readonly #sources = new Map<string, string>();
   /** The names each project had when it was last open. */
   readonly #kept = new Map<string, Names>();
 
-  constructor(open: () => readonly OpenProjectPaths[]) {
+  constructor(
+    open: () => readonly OpenProjectPaths[],
+    pending: () => readonly string[] = () => [],
+  ) {
     this.#open = open;
+    this.#pending = pending;
   }
 
-  /** Names among the open projects and `more`, which are shown beside them now. */
+  /** Names among the open projects, pending configured ones, and `more`, which are shown beside them now. */
   among(more: readonly string[] = [], use: keyof Names = "shown"): NameOf {
     const open = this.#open();
     for (const p of open) if (p.copy !== undefined) this.#sources.set(p.copy, p.source);
     const sourceOf = (path: string) => this.#sources.get(path) ?? path;
     const openSources = new Set(open.map((p) => p.source));
-    const named = this.#named(new Set([...openSources, ...more.map(sourceOf)]));
+    const seen = new Set(open.map((p) => samePath(p.source)));
+    const pendingSources = new Set<string>();
+    for (const raw of this.#pending()) {
+      if (raw.trim() === "" || !raw.toLowerCase().endsWith(".fwdata")) continue;
+      const source = sourceOf(raw);
+      const key = samePath(source);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      pendingSources.add(source);
+    }
+    const named = this.#named(new Set([...openSources, ...pendingSources, ...more.map(sourceOf)]));
     for (const [source, names] of named)
-      if (openSources.has(source) || !this.#kept.has(source)) this.#kept.set(source, names);
+      if (openSources.has(source) || (!this.#kept.has(source) && !pendingSources.has(source)))
+        this.#kept.set(source, names);
     return (path) => {
       const source = sourceOf(path);
       const now = named.get(source);

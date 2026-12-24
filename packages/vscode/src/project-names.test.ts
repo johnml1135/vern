@@ -90,3 +90,104 @@ describe("ProjectNames (#677)", () => {
     expect(twins.map((t) => names.shared(t.source))).toEqual(["tam (tam) 1", "tam (tam) 2"]);
   });
 });
+
+describe("ProjectNames pending configured projects (#702)", () => {
+  const a: OpenProjectPaths = { source: "/a/tam/tam.fwdata", copy: "/s/1/tam.fwdata" };
+  const b: OpenProjectPaths = { source: "/b/tam/tam.fwdata", copy: "/s/2/tam.fwdata" };
+  const c: OpenProjectPaths = { source: "/c/tam/tam.fwdata", copy: "/s/3/tam.fwdata" };
+
+  it("disambiguates the open project while a same-name configured project is not yet open", () => {
+    const names = new ProjectNames(
+      () => [a],
+      () => [b.source],
+    );
+    expect(names.label(a.copy as string)).toBe("tam (/a/tam)");
+    expect(names.shared(a.copy as string)).toBe("tam (tam) 1");
+    expect(names.file(a.source)).toBe("tam.fwdata (/a/tam)");
+    expect(names.file(a.source, "shared")).toBe("tam.fwdata (tam) 1");
+  });
+
+  it("does not falsely disambiguate duplicates of the open project, different names, or folder paths", () => {
+    const names = new ProjectNames(
+      () => [a],
+      () => [a.source, "/a/other/../tam/tam.fwdata", "/b/swh/swh.fwdata", "/b/tam", "", "   "],
+    );
+    expect(names.label(a.copy as string)).toBe("tam");
+    expect(names.shared(a.copy as string)).toBe("tam");
+    expect(names.file(a.source)).toBe("tam.fwdata");
+  });
+
+  it("cleans up when a pending project fails to open without keeping it as opened", () => {
+    let open = [a];
+    let pending = [b.source];
+    const names = new ProjectNames(
+      () => open,
+      () => pending,
+    );
+    expect(names.label(a.copy as string)).toBe("tam (/a/tam)");
+    expect(names.shared(a.copy as string)).toBe("tam (tam) 1");
+    // Sync finishes and b failed to open.
+    pending = [];
+    expect(names.label(a.copy as string)).toBe("tam");
+    expect(names.shared(a.copy as string)).toBe("tam");
+    // Later c opens and is removed: c keeps its name as an opened project (#677, #708).
+    open = [a, c];
+    expect(names.label(a.copy as string)).toBe("tam (/a/tam)");
+    expect(names.label(c.copy as string)).toBe("tam (/c/tam)");
+    open = [a];
+    expect(names.label(a.copy as string)).toBe("tam");
+    expect(names.label(c.copy as string)).toBe("tam (/c/tam)");
+    expect(names.label(c.source)).toBe("tam (/c/tam)");
+  });
+
+  it("preserves remembered names when a pending project opens and is later removed", () => {
+    let open = [a];
+    let pending = [b.source];
+    const names = new ProjectNames(
+      () => open,
+      () => pending,
+    );
+    expect(names.label(a.copy as string)).toBe("tam (/a/tam)");
+    open = [a, b];
+    pending = [];
+    expect(names.label(a.copy as string)).toBe("tam (/a/tam)");
+    expect(names.label(b.copy as string)).toBe("tam (/b/tam)");
+    open = [a];
+    expect(names.label(a.copy as string)).toBe("tam");
+    expect(names.label(b.copy as string)).toBe("tam (/b/tam)");
+    expect(names.label(b.source)).toBe("tam (/b/tam)");
+  });
+
+  it("does not leak full paths in shared names when a pending project collides on folder name", () => {
+    const ana = { source: "/home/ana/tam/tam.fwdata", copy: "/s/1/tam.fwdata" };
+    const ben = "/home/ben/tam/tam.fwdata";
+    const names = new ProjectNames(
+      () => [ana],
+      () => [ben],
+    );
+    expect(names.label(ana.copy)).toBe("tam (/home/ana/tam)");
+    expect(names.shared(ana.copy)).toBe("tam (tam) 1");
+    expect(names.shared(ana.copy)).not.toContain("/home/");
+  });
+
+  it("stops disambiguating when pending is cleared (for example when the project is closed)", () => {
+    let pending = [b.source];
+    const names = new ProjectNames(
+      () => [a],
+      () => pending,
+    );
+    expect(names.label(a.copy as string)).toBe("tam (/a/tam)");
+    pending = [];
+    expect(names.label(a.copy as string)).toBe("tam");
+  });
+
+  it("disambiguates an extra opening alongside another pending extra and deduplicates pending entries", () => {
+    const names = new ProjectNames(
+      () => [a],
+      () => [b.source, "/b/other/../tam/tam.fwdata", c.source],
+    );
+    expect(names.file(b.source)).toBe("tam.fwdata (/b/tam)");
+    expect(names.file(b.source, "shared")).toBe("tam.fwdata (tam) 2");
+    expect(names.file(c.source)).toBe("tam.fwdata (/c/tam)");
+  });
+});
