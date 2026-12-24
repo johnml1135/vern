@@ -127,6 +127,24 @@ function tokens(words: readonly ReportWord[], cls?: WordClass): number {
   return n;
 }
 
+/** Words and tokens per PanGloss reason, biggest word count first then label; shared by the total and per-language tables. */
+function reasonRows(words: readonly ReportWord[]): [string, number, number][] {
+  const reasons = new Map<string, { words: number; tokens: number }>();
+  for (const w of words) {
+    if (!w.reason) continue;
+    const r = reasons.get(w.reason.label) ?? { words: 0, tokens: 0 };
+    r.words += 1;
+    r.tokens += w.count;
+    reasons.set(w.reason.label, r);
+  }
+  return [...reasons]
+    .sort((a, b) => b[1].words - a[1].words || (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0))
+    .map(([label, r]) => [label, r.words, r.tokens]);
+}
+
+const noReasonLine = (n: number) =>
+  `${plural(n, "word")} ha${n === 1 ? "s" : "ve"} no reason yet (not checked, or PanGloss gave no verdict).`;
+
 function table(
   head: readonly string[],
   rows: readonly (readonly (string | number)[])[],
@@ -245,34 +263,29 @@ export function buildWordReport(input: ReportInput, opts: ReportOptions = {}): s
     "",
   );
 
-  // Words and tokens per PanGloss reason, from the verdicts the host holds (vern#544); none are worked out here.
-  const reasons = new Map<string, { words: number; tokens: number }>();
-  for (const w of all) {
-    if (!w.reason) continue;
-    const r = reasons.get(w.reason.label) ?? { words: 0, tokens: 0 };
-    r.words += 1;
-    r.tokens += w.count;
-    reasons.set(w.reason.label, r);
-  }
+  // Words and tokens per PanGloss reason, from the verdicts the host holds (vern#544, #555); none are worked out here.
+  const totalReasons = reasonRows(all);
   const noReason = all.filter((w) => !w.reason).length + (input.unchecked ?? 0);
-  if (reasons.size > 0) {
+  if (totalReasons.length > 0) {
     out.push("## Reasons", "");
     out.push(
       "PanGloss's reason for each word's place. The counts are words and tokens.",
       "",
-      ...table(
-        ["Reason", "Words", "Tokens"],
-        [...reasons]
-          .sort((a, b) => b[1].words - a[1].words || (a[0] < b[0] ? -1 : 1))
-          .map(([label, r]) => [label, r.words, r.tokens]),
-      ),
+      ...table(["Reason", "Words", "Tokens"], totalReasons),
       "",
     );
-    if (noReason > 0)
-      out.push(
-        `${plural(noReason, "word")} ha${noReason === 1 ? "s" : "ve"} no reason yet (not checked, or PanGloss gave no verdict).`,
-        "",
-      );
+    if (noReason > 0) out.push(noReasonLine(noReason), "");
+    // Show each language separately only when there is more than one, so a single-language report does not repeat the table.
+    if (input.languages.length > 1) {
+      for (const l of input.languages) {
+        const rows = reasonRows(l.words);
+        const langNoReason = l.words.filter((w) => !w.reason).length;
+        if (rows.length === 0 && langNoReason === 0) continue;
+        out.push(`### ${l.label}`, "");
+        if (rows.length > 0) out.push(...table(["Reason", "Words", "Tokens"], rows), "");
+        if (langNoReason > 0) out.push(noReasonLine(langNoReason), "");
+      }
+    }
   }
 
   // Per file, from each word's exact per-file counts.
@@ -325,12 +338,12 @@ export function buildWordReport(input: ReportInput, opts: ReportOptions = {}): s
     out.push(`### ${l.label}`, "");
     out.push(
       ...table(
-        ["Word", "Tokens", "Status", ...(reasons.size > 0 ? ["Reason"] : [])],
+        ["Word", "Tokens", "Status", ...(totalReasons.length > 0 ? ["Reason"] : [])],
         top.map((w) => [
           code(w.word),
           w.count,
           CLASSES.find((c) => c.key === w.cls)?.label ?? w.cls,
-          ...(reasons.size > 0 ? [w.reason?.label ?? ""] : []),
+          ...(totalReasons.length > 0 ? [w.reason?.label ?? ""] : []),
         ]),
         [0, 2, 3],
       ),

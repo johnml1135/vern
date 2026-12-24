@@ -357,3 +357,188 @@ describe("word report provenance, coverage and counts (#220, #223)", () => {
     expect(tsv.trimEnd().split("\n")).toHaveLength(2);
   });
 });
+
+describe("per-language Reasons tables (#555)", () => {
+  const why = (label: string, bucket: string, ruleId?: string): ReportWord["reason"] => ({
+    label,
+    bucket,
+    ...(ruleId ? { ruleId } : {}),
+  });
+  const reasonSection = (md: string) => md.split("## Reasons")[1]?.split("\n## ")[0] ?? "";
+
+  it("shows the total table plus one table per language when two languages have reasons", () => {
+    const md = buildWordReport({
+      scope: "workspace",
+      languages: [
+        lang("Swahili", [
+          {
+            ...w("abc", "other-language", [["a.md", 0]], 4),
+            reason: why("Another script", "other-script"),
+          },
+          {
+            ...w("xyz", "other-language", [["a.md", 1]], 2),
+            reason: why("Another script", "other-script"),
+          },
+          {
+            ...w("u@v", "ignored", [["a.md", 2]], 1),
+            reason: why("Not a word (a policy rule)", "non-word", "policy.emails"),
+          },
+          w("plain", "accepted", [["a.md", 3]], 5),
+        ]),
+        lang("Tamil", [
+          {
+            ...w("qrs", "other-language", [["b.md", 0]], 3),
+            reason: why("Another script", "other-script"),
+          },
+          { ...w("tuv", "unknown", [["b.md", 1]], 7), reason: why("Unknown", "unknown") },
+          { ...w("wxy", "unknown", [["b.md", 2]], 2), reason: why("Unknown", "unknown") },
+        ]),
+      ],
+      unchecked: 2,
+    });
+    const section = reasonSection(md);
+    expect(section).toContain(
+      [
+        "| Reason | Words | Tokens |",
+        "| --- | ---: | ---: |",
+        "| Another script | 3 | 9 |",
+        "| Unknown | 2 | 9 |",
+        "| Not a word (a policy rule) | 1 | 1 |",
+        "",
+        "3 words have no reason yet (not checked, or PanGloss gave no verdict).",
+        "",
+        "### Swahili",
+        "",
+        "| Reason | Words | Tokens |",
+        "| --- | ---: | ---: |",
+        "| Another script | 2 | 6 |",
+        "| Not a word (a policy rule) | 1 | 1 |",
+        "",
+        "1 word has no reason yet (not checked, or PanGloss gave no verdict).",
+        "",
+        "### Tamil",
+        "",
+        "| Reason | Words | Tokens |",
+        "| --- | ---: | ---: |",
+        "| Unknown | 2 | 9 |",
+        "| Another script | 1 | 3 |",
+      ].join("\n"),
+    );
+  });
+
+  it("does not repeat a subsection when there is only one language", () => {
+    const md = buildWordReport({
+      scope: "workspace",
+      languages: [
+        lang("Swahili", [
+          {
+            ...w("abc", "other-language", [["a.md", 0]], 4),
+            reason: why("Another script", "other-script"),
+          },
+        ]),
+      ],
+    });
+    const section = reasonSection(md);
+    expect(section).toContain("| Another script | 1 | 4 |");
+    expect(section).not.toContain("### Swahili");
+  });
+
+  it("handles two languages where one has reasons and the other has only unreasoned or no words", () => {
+    const withUnreasoned = buildWordReport({
+      scope: "workspace",
+      languages: [
+        lang("Swahili", [
+          {
+            ...w("abc", "other-language", [["a.md", 0]], 4),
+            reason: why("Another script", "other-script"),
+          },
+        ]),
+        lang("Tamil", [w("plain", "accepted", [["b.md", 0]], 5)]),
+      ],
+    });
+    const section = reasonSection(withUnreasoned);
+    expect(section).toContain(
+      [
+        "| Reason | Words | Tokens |",
+        "| --- | ---: | ---: |",
+        "| Another script | 1 | 4 |",
+        "",
+        "1 word has no reason yet (not checked, or PanGloss gave no verdict).",
+        "",
+        "### Swahili",
+        "",
+        "| Reason | Words | Tokens |",
+        "| --- | ---: | ---: |",
+        "| Another script | 1 | 4 |",
+        "",
+        "### Tamil",
+        "",
+        "1 word has no reason yet (not checked, or PanGloss gave no verdict).",
+      ].join("\n"),
+    );
+
+    const withEmpty = buildWordReport({
+      scope: "workspace",
+      languages: [
+        lang("Swahili", [
+          {
+            ...w("abc", "other-language", [["a.md", 0]], 4),
+            reason: why("Another script", "other-script"),
+          },
+        ]),
+        lang("Tamil", []),
+      ],
+    });
+    expect(reasonSection(withEmpty)).toContain("### Swahili");
+    expect(reasonSection(withEmpty)).not.toContain("### Tamil");
+  });
+
+  it("counts the same wordform separately under each language's own reason and sums both in the total", () => {
+    const md = buildWordReport({
+      scope: "workspace",
+      languages: [
+        lang("Swahili", [
+          { ...w("book", "accepted", [["a.md", 0]], 3), reason: why("Accepted", "accepted") },
+        ]),
+        lang("Tamil", [
+          {
+            ...w("book", "other-language", [["b.md", 0]], 5),
+            reason: why("Another script", "other-script"),
+          },
+        ]),
+      ],
+    });
+    const section = reasonSection(md);
+    expect(section).toContain(
+      [
+        "| Reason | Words | Tokens |",
+        "| --- | ---: | ---: |",
+        "| Accepted | 1 | 3 |",
+        "| Another script | 1 | 5 |",
+        "",
+        "### Swahili",
+        "",
+        "| Reason | Words | Tokens |",
+        "| --- | ---: | ---: |",
+        "| Accepted | 1 | 3 |",
+        "",
+        "### Tamil",
+        "",
+        "| Reason | Words | Tokens |",
+        "| --- | ---: | ---: |",
+        "| Another script | 1 | 5 |",
+      ].join("\n"),
+    );
+  });
+
+  it("omits ## Reasons when no language has reasons", () => {
+    const md = buildWordReport({
+      scope: "workspace",
+      languages: [
+        lang("Swahili", [w("kitabu", "accepted", [["a.md", 0]], 2)]),
+        lang("Tamil", [w("book", "other-language", [["b.md", 0]], 1)]),
+      ],
+    });
+    expect(md).not.toContain("## Reasons");
+  });
+});

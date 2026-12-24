@@ -107,6 +107,53 @@ describe("generateWordReport", () => {
     expect(text).toContain("Skipped, no extractor or unreadable: pic.png");
   });
 
+  it("emits per-language Reasons tables alongside the total when two languages are present (#555)", async () => {
+    const twoLangScan: WorkspaceWords = {
+      ...scan,
+      groups: [
+        {
+          project: "swh",
+          wordforms: new Map([
+            ["kitabu", occ("a.md", [0, 1, 2])],
+            ["kitbau", occ("b.md", [4])],
+          ]),
+        },
+        {
+          project: "tam",
+          wordforms: new Map([["book", occ("c.md", [0, 1])]]),
+        },
+      ],
+    };
+    const r = await generateWordReport({
+      ...base,
+      controllerFor: controllerFor({
+        async scan() {
+          return { ok: true, value: twoLangScan };
+        },
+        async classify(project, words) {
+          const out = new Map<string, WordVerdict>();
+          for (const w of words) {
+            if (project === "swh")
+              out.set(
+                w,
+                w === "kitabu"
+                  ? { class: "accepted", bucket: "accepted" }
+                  : { class: "unknown", bucket: "unknown" },
+              );
+            else out.set(w, { class: "other-language", bucket: "other-script" });
+          }
+          return { ok: true, value: out };
+        },
+        labelOf: (p) => (p === "swh" ? "Swahili" : "Tamil"),
+      }),
+    });
+    const text = r.ok ? r.value.markdown : "";
+    const section = text.split("## Reasons")[1]?.split("\n## ")[0] ?? "";
+    expect(section).toContain("### Swahili");
+    expect(section).toContain("### Tamil");
+    expect(section).toContain("| Another script | 1 | 2 |");
+  });
+
   it("returns the scan's error as a value when check is unavailable", async () => {
     const r = await generateWordReport({
       ...base,
