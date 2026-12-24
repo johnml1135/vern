@@ -89,6 +89,11 @@ Which searches find words built on stems you added in Vern (**Add Root**, the Ro
 ![A search by word class in a project with an Added stem: the note under the counts (light theme)](img/search-added-stems-class.light.png)
 ![The same, dark theme](img/search-added-stems-class.dark.png)
 
+At the foot of the list, **No** does not say the grammar ruled all those words out: "PanGloss's grammar rules these words out, or they are built on stems you added, which this search did not look at. They are not listed".
+
+![The foot of the same search: No (930) and the sentence that some of those words may be built on Added stems (light theme)](img/search-added-stems-class-no.light.png)
+![The same, dark theme](img/search-added-stems-class-no.dark.png)
+
 ## When something goes wrong
 
 - **No project open:** Search says "pick a FieldWorks project first".
@@ -106,4 +111,4 @@ Which searches find words built on stems you added in Vern (**Add Root**, the Ro
 
 **Switching projects ([#644](https://github.com/johnml1135/vern/issues/644)).** Ana compares two related languages in one workspace: after she picks the other project, nothing on the page is from the first, so she cannot cite a count under the wrong name. Her typed query waits for her to press **Search**. Gap: there is no way to see the two projects' results side by side.
 
-**Added stems ([#592](https://github.com/johnml1135/vern/issues/592)).** Ana adds a name as a stem and then searches for a suffix: the words built on that name are in the list with the rest, so she can cite the count. When she searches by word class or meaning instead, a line under the counts says the name's words were not looked at. The Academic's export has them as rows. The Translator, who adds stems for names, finds them in the Word Report's morpheme section. Gaps: on a large corpus the Academic waits much longer once a stem exists ([#706](https://github.com/johnml1135/vern/issues/706)); a search by word class or meaning leaves Added stems out ([#707](https://github.com/johnml1135/vern/issues/707)).
+**Added stems ([#592](https://github.com/johnml1135/vern/issues/592)).** Ana adds a name as a stem and then searches for a suffix: the words built on that name are in the list with the rest, so she can cite the count. When she searches by word class or meaning instead, a line under the counts says the name's words were not looked at. The **No** section says so too, so she does not report that the grammar rejects them. The Academic's export has them as rows. The Translator, who adds stems for names, finds them in the Word Report's morpheme section. Gaps: on a large corpus the Academic waits much longer once a stem exists ([#706](https://github.com/johnml1135/vern/issues/706)); a search by word class or meaning leaves Added stems out ([#707](https://github.com/johnml1135/vern/issues/707)).
