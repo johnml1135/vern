@@ -1,4 +1,4 @@
-// markdown-it-fwmd/runs of johnml1135/Fieldworks-Markdown at 793b98be68552e822cd94a8479d39216467b1db3. MIT; see LICENSE.
+// markdown-it-fwmd/runs of johnml1135/Fieldworks-Markdown at 66a2e3782b796e403c1c55f387db423b095fe86e. MIT; see LICENSE.
 // Built by scripts/vendor-fwmd-runs.mjs. Do not edit.
 var __create = Object.create;
 var __defProp = Object.defineProperty;
@@ -749,36 +749,34 @@ function lineBlocks(text) {
   const found = attrBlocks(text, 0);
   return found && !text.slice(found.end).trim() ? found.pairs : void 0;
 }
-function closeParen(text, open) {
-  let depth = 0;
-  for (let i = open; i < text.length; i++) {
+function parenPairs(text) {
+  const pairs = /* @__PURE__ */ new Map();
+  const open = [];
+  for (let i = 0; i < text.length; i++) {
     const c = text[i];
     if (c === "\\") i++;
-    else if (c === "(") depth++;
-    else if (c === ")" && --depth === 0) return i;
+    else if (c === "(") open.push(i);
+    else if (c === ")" && open.length) pairs.set(open.pop(), i);
   }
-  return -1;
+  return pairs;
 }
-function destOf(text, open, close) {
-  let s = open + 1;
-  while (s < close && /\s/.test(text[s])) s++;
-  if (text[s] === "<") {
-    const e2 = text.indexOf(">", s);
-    if (e2 > 0 && e2 < close) return [s + 1, e2];
-  }
-  let e = s;
-  let depth = 0;
-  while (e < close) {
-    const c = text[e];
-    if (c === "\\") e += 2;
-    else if (/\s/.test(c)) break;
-    else {
-      if (c === "(") depth++;
-      else if (c === ")") depth--;
-      e++;
+function destReader(text) {
+  const unbroken = /(?:\\[\s\S]|[^\\\s])*\\?/y;
+  let stop = -1;
+  return (open, close) => {
+    let s = open + 1;
+    while (s < close && /\s/.test(text[s])) s++;
+    if (text[s] === "<") {
+      const e = text.indexOf(">", s);
+      if (e > 0 && e < close) return [s + 1, e];
     }
-  }
-  return [s, Math.min(e, close)];
+    if (s > stop) {
+      unbroken.lastIndex = s;
+      unbroken.exec(text);
+      stop = unbroken.lastIndex;
+    }
+    return [s, Math.min(stop, close)];
+  };
 }
 var LINE_START = /^(?:[ \t>#*+-]|\d{1,9}[.)])*$/;
 function scanInline(text, isNote) {
@@ -791,6 +789,8 @@ function scanInline(text, isNote) {
     for (let b = block; b; b = blockAt(text, b.close)) taken.add(b.open);
     return block;
   };
+  const parens = parenPairs(text);
+  const destOf = destReader(text);
   const stack = [];
   for (let i = 0; i < text.length; i++) {
     const c = text[i];
@@ -817,9 +817,9 @@ function scanInline(text, isNote) {
       if (!o || isNote?.(text.slice(o.at, i + 1))) continue;
       if (o.image && !(text[i + 1] === "{" && blockAt(text, i + 1))) {
         if (text[i + 1] === "(") {
-          const close = closeParen(text, i + 1);
-          if (close > 0) {
-            const [destStart, destEnd] = destOf(text, i + 1, close);
+          const close = parens.get(i + 1);
+          if (close !== void 0) {
+            const [destStart, destEnd] = destOf(i + 1, close);
             images.push({ open: o.at, destStart, destEnd, block: take(blockAt(text, close + 1)) });
           }
         }
@@ -829,9 +829,9 @@ function scanInline(text, isNote) {
         const block = take(blockAt(text, i + 1));
         if (block) spans.push({ open: o.at, block });
       } else if (text[i + 1] === "(") {
-        const close = closeParen(text, i + 1);
-        if (close > 0) {
-          const [destStart, destEnd] = destOf(text, i + 1, close);
+        const close = parens.get(i + 1);
+        if (close !== void 0) {
+          const [destStart, destEnd] = destOf(i + 1, close);
           links.push({ open: o.at, destStart, destEnd, block: take(blockAt(text, close + 1)) });
         }
       }
@@ -1256,6 +1256,15 @@ function indentFirstLine(state, line, from, indent) {
     state.getLines = read;
   };
 }
+var shortened = /* @__PURE__ */ new WeakMap();
+function keepLineEnds(state) {
+  let ends = shortened.get(state);
+  if (!ends) shortened.set(state, ends = []);
+  const from = ends.length;
+  return () => {
+    for (const [line, end] of ends.splice(from).reverse()) state.eMarks[line] = end;
+  };
+}
 function definitionRule(state, startLine, endLine, silent) {
   if (state.sCount[startLine] - state.blkIndent >= 4) return false;
   const start = state.bMarks[startLine] + state.tShift[startLine];
@@ -1298,7 +1307,10 @@ function definitionRule(state, startLine, endLine, silent) {
   state.md.block.tokenize(state, startLine, endLine);
   open.map = [startLine, state.line];
   const last = state.line - 1;
-  if (last > startLine && state.isEmpty(last)) state.eMarks[last] = state.bMarks[last] + state.tShift[last] + 1;
+  if (last > startLine && state.isEmpty(last)) {
+    shortened.get(state)?.push([last, state.eMarks[last]]);
+    state.eMarks[last] = state.bMarks[last] + state.tShift[last] + 1;
+  }
   state.push("fwmd_note_close", "div", -1);
   restoreLines();
   state.bsCount[startLine] = bsCount;
@@ -1418,15 +1430,63 @@ function tierTag(ctx, t) {
   return t.tag || ctx[FALLBACK[t.marker]];
 }
 var OPEN = /^(:{3,})\s*(?:\{(.*)\}|([^\s{}:](?:[^\s{}]|(?<=[\])])\{)*))\s*$/;
-var CLOSE = /^:{3,}\s*$/;
-var CODE_FENCE = /^(?:(`{3,})(?![^`]*`)|(~{3,}))/;
-var LIST_MARKER = /^(?:[-+*]|\d{1,9}[.)])(?: {1,4}(?! )| |$)/;
-var BLOCK_START = /^(?:[-+*>#]|\d{1,9}[.)]|:::|```|~~~)/;
-var scanned = /* @__PURE__ */ new WeakMap();
-var closesFence = (ch, len) => (text) => {
-  const t = text.trimEnd();
-  return t.length >= len && t === ch.repeat(t.length);
-};
+var CLOSER = /^[ \t>]*:{3,}[ \t]*$/;
+var quoteMarks = (text) => text.split(">").length - 1;
+var states = /* @__PURE__ */ new WeakMap();
+function divsOf(state) {
+  let divs = states.get(state);
+  if (!divs) {
+    divs = { open: [], closers: [], quotes: [], found: /* @__PURE__ */ new Map() };
+    const lines = state.src.split("\n");
+    for (let i = 0; i < lines.length; i++) {
+      if (!CLOSER.test(lines[i])) continue;
+      divs.closers.push(i);
+      divs.quotes[i] = quoteMarks(lines[i]);
+    }
+    states.set(state, divs);
+  }
+  return divs;
+}
+function closedBy(state, { open, quotes }, line) {
+  if (!open.length || quotes[line] === void 0) return -1;
+  const colons = lineText(state, line).trim().length;
+  if (colons < open[open.length - 1].min) return -1;
+  for (let k = open.length - 1; k >= 0; k--) {
+    const { len, col, quotes: around } = open[k];
+    const rel = state.sCount[line] - col;
+    if (colons >= len && quotes[line] === around && rel >= 0 && rel < 4) return k;
+  }
+  return -1;
+}
+function beforeCloser(state, startLine, endLine) {
+  const divs = states.get(state);
+  const top = divs?.open[divs.open.length - 1];
+  if (!top) return endLine;
+  if (top.next === void 0 || top.next <= startLine) {
+    const { closers } = divs;
+    let low = 0;
+    for (let high = closers.length; low < high; ) {
+      const mid = low + high >> 1;
+      if (closers[mid] > startLine) high = mid;
+      else low = mid + 1;
+    }
+    while (low < closers.length && closedBy(state, divs, closers[low]) < 0) low++;
+    top.next = low < closers.length ? closers[low] : Infinity;
+  }
+  return Math.min(top.next, endLine);
+}
+function closeRule(state, startLine, endLine, silent) {
+  const divs = states.get(state);
+  const k = divs ? closedBy(state, divs, startLine) : -1;
+  if (k < 0) return false;
+  if (silent) return true;
+  const top = divs.open[divs.open.length - 1];
+  top.end = startLine;
+  top.own = k === divs.open.length - 1;
+  top.inside = state.level !== top.level || state.blkIndent !== top.col;
+  state.line = endLine;
+  return true;
+}
 var HTML_NAMES = "address|article|aside|base|basefont|blockquote|body|caption|center|col|colgroup|dd|details|dialog|dir|div|dl|dt|fieldset|figcaption|figure|footer|form|frame|frameset|h1|h2|h3|h4|h5|h6|head|header|hr|html|iframe|legend|li|link|main|menu|menuitem|nav|noframes|ol|optgroup|option|p|param|search|section|summary|table|tbody|td|tfoot|th|thead|title|tr|track|ul";
 var ATTRIBUTE = `(?:[ \\t]+[a-zA-Z_:][a-zA-Z0-9:._-]*(?:[ \\t]*=[ \\t]*(?:[^"'=<>\`\\x00-\\x20]+|'[^']*'|"[^"]*"))?)`;
 var BLANK_END = /^$/;
@@ -1440,120 +1500,13 @@ var HTML_BLOCKS = [
   [new RegExp(`^(?:<[A-Za-z][A-Za-z0-9\\-]*${ATTRIBUTE}*[ \\t]*/?>|</[A-Za-z][A-Za-z0-9\\-]*[ \\t]*>)\\s*$`), BLANK_END]
 ];
 var htmlBlock = (text, inParagraph) => text[0] !== "<" ? -1 : HTML_BLOCKS.findIndex(([start], i) => (!inParagraph || i < HTML_BLOCKS.length - 1) && start.test(text));
-function unquoted(text, n) {
-  for (; n > 0; n--) {
-    const m = /^ {0,3}> ?/.exec(text);
-    if (!m) return null;
-    text = text.slice(m[0].length);
-  }
-  return text;
-}
-function scanDivs(state, startLine, endLine, len, ends) {
-  const open = [{ line: startLine, len, col: 0, min: len }];
-  const lists = [];
-  let inside = null;
-  let blank = false;
-  let paragraph = false;
-  let line = startLine + 1;
-  const done = (at, closed) => {
-    const d = open.pop();
-    ends.set(d.line, { end: at, closed, indent: state.blkIndent + d.col, limit: endLine });
-  };
-  for (; line < endLine && open.length; line++) {
-    const text = lineText(state, line);
-    if (text === "") {
-      blank = true;
-      paragraph = false;
-      if (inside && inside.blankEnds) inside = null;
-      continue;
-    }
-    const rel = state.sCount[line] - state.blkIndent;
-    if (rel < 0 && (blank || BLOCK_START.test(text))) {
-      line = endLine;
-      break;
-    }
-    blank = false;
-    while (lists.length && rel < lists[lists.length - 1]) lists.pop();
-    while (open.length > 1 && rel < open[open.length - 1].col) done(line, false);
-    const colons = CLOSE.test(text) ? text.trimEnd().length : 0;
-    const top = open[open.length - 1];
-    let k = colons >= top.min && rel - top.col < 4 ? open.length - 1 : -1;
-    while (k >= 0 && !(colons >= open[k].len && rel - open[k].col < 4)) k--;
-    if (inside) {
-      const inner = inside.quotes ? unquoted(text, inside.quotes) : text;
-      if (inner !== null && (inside.quotes || rel >= inside.col)) {
-        const blankLine = inside.blankEnds && inner.trim() === "";
-        if (blankLine || (inside.html || inside.quotes || rel - inside.col < 4) && inside.ends(inner)) {
-          inside = null;
-          continue;
-        }
-        if (k < 0) continue;
-      }
-      inside = null;
-    }
-    if (k >= 0) {
-      while (open.length > k + 1) done(line, false);
-      done(line, true);
-      paragraph = false;
-      continue;
-    }
-    const base = lists.length ? lists[lists.length - 1] : 0;
-    if (rel - base >= 4) continue;
-    let rest = text;
-    let col = base;
-    let quotes = 0;
-    let nested = false;
-    for (; ; ) {
-      const q = /^ {0,3}> ?/.exec(rest);
-      if (q) {
-        quotes++;
-        rest = rest.slice(q[0].length);
-        continue;
-      }
-      const li = LIST_MARKER.exec(rest);
-      if (!li) break;
-      rest = rest.slice(li[0].length);
-      if (!quotes) {
-        col = (nested ? col : rel) + li[0].length;
-        lists.push(col);
-        nested = true;
-      }
-    }
-    const inParagraph = paragraph;
-    paragraph = false;
-    const f = CODE_FENCE.exec(rest);
-    if (f) {
-      const run = f[1] || f[2];
-      inside = { ends: closesFence(run[0], run.length), html: false, blankEnds: false, col: quotes ? 0 : col, quotes };
-      continue;
-    }
-    const h = htmlBlock(rest, inParagraph);
-    if (h >= 0) {
-      const end = HTML_BLOCKS[h][1];
-      if (!end.test(rest)) inside = { ends: (t) => end.test(t), html: true, blankEnds: end === BLANK_END, col: quotes ? 0 : col, quotes };
-      continue;
-    }
-    const o = quotes ? null : OPEN.exec(rest);
-    if (o) open.push({ line, len: o[1].length, col, min: Math.min(o[1].length, open[open.length - 1].min) });
-    else paragraph = rest !== "" && !/^#{1,6}( |$)/.test(rest);
-  }
-  while (open.length) done(line, false);
-  return ends.get(startLine);
-}
-function divEnd(state, startLine, endLine, len) {
-  let ends = scanned.get(state);
-  if (!ends) scanned.set(state, ends = /* @__PURE__ */ new Map());
-  const hit = ends.get(startLine);
-  if (hit && hit.indent === state.blkIndent && hit.end <= endLine && endLine <= hit.limit) return hit;
-  return scanDivs(state, startLine, endLine, len, ends);
-}
 function divRule(state, startLine, endLine, silent) {
   if (state.sCount[startLine] - state.blkIndent >= 4) return false;
   const m = OPEN.exec(lineText(state, startLine));
   if (!m) return false;
   if (state.level >= state.md.options.maxNesting * 0.8) return false;
   if (silent) return true;
-  const { end, closed } = divEnd(state, startLine, endLine, m[1].length);
+  const len = m[1].length;
   const open = state.push("div_open", "div", 1);
   open.block = true;
   const text = lineText(state, startLine);
@@ -1562,14 +1515,45 @@ function divRule(state, startLine, endLine, silent) {
     if (k === "class") open.attrJoin(k, v);
     else if (k !== "id" || open.attrGet("id") === null) open.attrSet(k, v);
   }
-  open.meta = { fence: m[1].length, closed };
   const oldParent = state.parentType;
   const oldLine = state.lineMax;
-  state.parentType = "div";
-  state.lineMax = end;
-  state.line = startLine + 1;
-  state.md.block.tokenize(state, startLine + 1, end);
-  const next = state.line < end ? state.line : closed ? end + 1 : end;
+  const divs = divsOf(state);
+  const around = divs.open[divs.open.length - 1];
+  const lineStart = state.src.lastIndexOf("\n", state.bMarks[startLine] - 1) + 1;
+  const div = {
+    len,
+    min: Math.min(len, around ? around.min : len),
+    col: state.blkIndent,
+    level: state.level,
+    quotes: quoteMarks(state.src.slice(lineStart, state.bMarks[startLine] + state.tShift[startLine]))
+  };
+  const tokens = state.tokens.length;
+  const parse = (end2) => {
+    state.parentType = "div";
+    state.lineMax = end2;
+    state.line = startLine + 1;
+    div.next = void 0;
+    state.md.block.tokenize(state, startLine + 1, end2);
+  };
+  const known = divs.found.get(startLine);
+  let end = known && known.col === state.blkIndent ? Math.min(known.end, endLine) : void 0;
+  let closed = end !== void 0 && known.closed && known.end === end;
+  divs.open.push(div);
+  if (end === void 0) {
+    const restoreLines = keepLineEnds(state);
+    parse(endLine);
+    end = div.end;
+    closed = !!div.own;
+    if (div.inside) {
+      state.tokens.length = tokens;
+      restoreLines();
+      parse(end);
+    }
+    divs.found.set(startLine, { end: end ?? endLine, closed, col: state.blkIndent });
+  } else parse(end);
+  divs.open.pop();
+  const next = end === void 0 ? Math.min(state.line, endLine) : state.line < end ? state.line : closed ? end + 1 : end;
+  open.meta = { fence: len, closed };
   open.map = [startLine, next];
   state.lineMax = oldLine;
   state.parentType = oldParent;
@@ -1586,7 +1570,7 @@ function hiddenOpenersRule(state, startLine, endLine, silent) {
   let seen = htmlSeen.get(state);
   if (!seen) {
     const openers = [];
-    for (let i = 0; i < state.lineMax; i++) if (OPEN.test(lineText(state, i))) openers.push(i);
+    for (let i = 0; i < state.bMarks.length - 1; i++) if (OPEN.test(lineText(state, i))) openers.push(i);
     htmlSeen.set(state, seen = { openers, none: [] });
   }
   const lastOpener = seen.openers[seen.openers.length - 1];
@@ -1595,7 +1579,7 @@ function hiddenOpenersRule(state, startLine, endLine, silent) {
   let next = startLine + 1;
   let opener = false;
   if (!end.test(lineText(state, startLine))) {
-    for (; next < endLine; next++) {
+    for (const stop = beforeCloser(state, startLine, endLine); next < stop; next++) {
       const text = lineText(state, next);
       if (state.sCount[next] < state.blkIndent && (end === BLANK_END || text !== "")) break;
       if (end.test(text)) {
@@ -1674,10 +1658,20 @@ function frontMatterRule(state) {
   state.src = body;
   state.env.fwmd = readMeta(meta, lines);
 }
+function endBeforeCloser(md, name, first, alt) {
+  const read = ruleOf(md.block.ruler, name);
+  md.block.ruler.at(name, (state, startLine, endLine, silent) => {
+    const opens = !silent && first.includes(state.src[state.bMarks[startLine] + state.tShift[startLine]]);
+    return read(state, startLine, opens ? beforeCloser(state, startLine, endLine) : endLine, silent);
+  }, { alt });
+}
 function fwmdSyntax(md) {
   md.use(import_markdown_it_bracketed_spans.default);
   attrSyntax(md);
   md.block.ruler.before("fence", "fwmd_div", divRule, { alt: ["paragraph", "reference", "blockquote", "list"] });
+  md.block.ruler.before("table", "fwmd_div_close", closeRule, { alt: ["paragraph", "reference", "blockquote", "list"] });
+  endBeforeCloser(md, "fence", "`~", ["paragraph", "reference", "blockquote", "list"]);
+  endBeforeCloser(md, "html_block", "<", ["paragraph", "reference", "blockquote"]);
   md.block.ruler.before("paragraph", "fwmd_hidden_openers", hiddenOpenersRule, { alt: ["paragraph", "reference", "blockquote", "list"] });
   md.core.ruler.before("normalize", "fwmd_front_matter", frontMatterRule);
 }
@@ -2523,34 +2517,6 @@ function advanceDivs(block, at) {
   }
   return code ? { divs: stack, fence: code } : { divs: stack };
 }
-var MARKER2 = /^[ \t>]*(?:[-+*]|\d{1,9}[.)])(?=[ \t]|$)/;
-function markerDoubt(text, tokens) {
-  const items = new Set(tokens.filter((t) => t.type === "list_item_open").map((t) => t.map[0]));
-  let next = 0;
-  let doubt = false;
-  let lost = false;
-  return {
-    /** An outermost div opens at line `n`: nothing above reaches its scan. */
-    from(n) {
-      next = n + 1;
-      doubt = lost = false;
-    },
-    /** Whether no piece may start at line `n`, which is inside a div. */
-    at(n) {
-      for (; next < n; next++) {
-        const line = text[next];
-        if (/^[^ \t]/.test(line)) doubt = false;
-        else if (doubt && /^[ \t]+:{3,}[ \t]*[^: \t]/.test(line)) lost = true;
-        const m = MARKER2.exec(line);
-        if (!m) continue;
-        const rest = line.slice(m[0].length);
-        if (!items.has(next) && rest.includes(":::")) lost = true;
-        if (!rest.trim() || rest[0] === "	" || !items.has(next)) doubt = true;
-      }
-      return lost || doubt && /^[ \t]/.test(text[n]);
-    }
-  };
-}
 var DELIMITER_ROW = /^[ \t]*(?!- )[|:-][|:\- \t]+$/;
 function findCuts(block, at) {
   const { context, inside } = at;
@@ -2565,7 +2531,6 @@ function findCuts(block, at) {
   const lines = splitLines(block.slice(skip), at.offset + skip);
   const text = src.split("\n");
   const first = prefix.split("\n").length - 1;
-  const markers = markerDoubt(text, tokens);
   const found = [];
   const divs = [];
   const items = [];
@@ -2579,7 +2544,7 @@ function findCuts(block, at) {
   let held = !inside;
   let table;
   const cut = (into, n, within) => {
-    if (n <= first || n - first >= lines.length - 1 || divs.length && markers.at(n)) return;
+    if (n <= first || n - first >= lines.length - 1) return;
     const line = (at.line ?? 1) + headLines + n - first;
     into.push({ offset: lines[n - first].start, line, divs: divs.slice(), ...within && { inside: within } });
   };
@@ -2619,7 +2584,6 @@ function findCuts(block, at) {
         lang = ownLang(t, divs[divs.length - 1]?.lang);
       }
       seen++;
-      if (!divs.length) markers.from(n);
       divs.push(lang === void 0 ? { fence: meta.fence } : { fence: meta.fence, lang });
     } else if (t.type === "blockquote_open" || t.type === "fwmd_note_open") others++;
     else if (/_list_open$/.test(t.type) && !list && !others) {

@@ -8,6 +8,8 @@ Releases are also listed, with generated notes, on the [GitHub releases page](ht
 
 - Vern now ships PanGloss v0.51.0 ([release notes](https://github.com/sillsdev/PanGloss/releases/tag/v0.51.0)), which finds readings it used to miss in five kinds of word: where a sound rule or allomorph condition has an optional sound before or after it (two kinds), where a deleted sound is needed by both a root and an affix, or by two or more affix slots, and where one rule changes two sounds in the same word. A few words can also lose a reading that was wrong. If `vern.pangloss.path` names your own copy of PanGloss, use v0.51.0 ([#723](https://github.com/johnml1135/vern/issues/723)).
 
+- Vern now reads Markdown with the parser of FieldWorks Markdown 0.6.0. After certain lists, a closing `:::` line no longer ends the wrong block, so the text after it is checked in its own language, and a paragraph with very many unclosed links no longer takes a very long time to check ([#721](https://github.com/johnml1135/vern/issues/721)).
+
 ## 0.7.0 (Preview)
 
 **Before you update:** Vern now also installs FieldWorks Markdown, which opens your `*.fw.md` files in its own editor, and there are no more updates for 32-bit ARM Linux or Alpine Linux. In a project with words you added as stems, Search now takes longer. Read the notes below.
