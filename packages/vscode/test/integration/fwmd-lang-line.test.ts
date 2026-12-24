@@ -48,13 +48,17 @@ suite("a {lang=fr} line", () => {
       `Below the ${name}.`,
       "",
     ];
+    // A private-use letter on a line that is typed on: the editor saves it as it is (#701).
+    const pua = "a\ue000b";
     const text = [
       "# Title",
       "",
       ...block("heading", ["## Titre"]),
       ...block("list", ["- un", "- deux"]),
       ...block("table", ["| a | b |", "|---|---|", "| c | d |"]),
-    ].join("\n");
+    ]
+      .join("\n")
+      .replace("Below the heading.", `Below ${pua} heading.`);
     writeFileSync(uri.fsPath, text);
     await vscode.commands.executeCommand("vscode.openWith", uri, "fwmd.liveEditor");
     const doc = await vscode.workspace.openTextDocument(uri);
@@ -73,7 +77,7 @@ suite("a {lang=fr} line", () => {
       // One letter after another into the open note, as a person types: each may change only itself.
       for (const line of [
         "Above the heading.",
-        "Below the heading.",
+        `Below ${pua} heading.`,
         "Above the list.",
         "Below the list.",
         "Above the table.",
