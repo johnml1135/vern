@@ -351,11 +351,30 @@ export function extractUsfmBlock(raw: string, offset = 0, _context?: UsfmBlockCo
     const tokStart = resolveMarkerOffset(src, rawMarker, guess, cursor);
     const name = baseName(rawMarker);
 
-    if (t.type === UsfmTokenType.Milestone || t.type === UsfmTokenType.MilestoneEnd) {
+    if (
+      t.type === UsfmTokenType.Milestone ||
+      t.type === UsfmTokenType.MilestoneEnd ||
+      /-[se]$/.test(name)
+    ) {
       pendingSpace = false;
       const endStar = src.indexOf("\\*", tokStart);
       const endPos = endStar >= 0 ? endStar + 2 : tokStart + rawMarker.length + 1;
       finishTokenEnd(endPos);
+      // `UsfmTokenizer` classifies non-`qt` milestones (`\k-s`, `\zfoo-s`, etc.) as `Unknown` and
+      // emits their attribute text and trailing `\*` as separate tokens; skip through `\*`.
+      if (t.type === UsfmTokenType.Unknown) {
+        while (i + 1 < tokens.length) {
+          const next = tokens[i + 1] as (typeof tokens)[number];
+          if (next.type === UsfmTokenType.Text || next.type === UsfmTokenType.Attribute) {
+            i++;
+            continue;
+          }
+          if (next.type === UsfmTokenType.End && next.marker === "*") {
+            i++;
+          }
+          break;
+        }
+      }
       if (note) note.gap = true;
       continue;
     }
@@ -401,7 +420,9 @@ export function extractUsfmBlock(raw: string, offset = 0, _context?: UsfmBlockCo
     const isVerse = t.type === UsfmTokenType.Verse || name === "v";
     const isChapter = t.type === UsfmTokenType.Chapter || name === "c";
     const isBook = t.type === UsfmTokenType.Book || name === "id";
-    const isParagraphBreak = isBlockCutMarker(name) && !rawMarker.startsWith("+");
+    // `\tr` is NOT a block cut (ADR 0005 §2), but it IS a paragraph/row boundary for closing unclosed spans.
+    const isParagraphBreak =
+      (name === "tr" || isBlockCutMarker(name)) && !rawMarker.startsWith("+");
 
     // Inside a note or figure, `\v`, `\c`, `\id`, or any paragraph marker closes it as unclosed.
     if (note && (isVerse || isChapter || isBook || isParagraphBreak)) {

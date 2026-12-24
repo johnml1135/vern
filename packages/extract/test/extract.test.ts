@@ -413,6 +413,45 @@ describe("usfm", () => {
     expect(note("\\p A\\f + \\ft see\\*\\f* B")).toEqual(["see"]);
     expect(note("\\p A\\x - \\xta see \\xt Gen 1:2\\xt* done\\x* B")).toEqual(["see done"]);
   });
+
+  it("drops attributes on non-qt milestones in prose and notes", () => {
+    expect(texts(usfmExtractor.extract('\\p a \\k-s |sid="k1"\\*word\\k-e\\* b').spans)).toEqual([
+      "a word b",
+    ]);
+    expect(
+      texts(usfmExtractor.extract('\\p a \\zfoo-s |bar="baz"\\*word\\zfoo-e\\* b').spans),
+    ).toEqual(["a word b"]);
+    expect(
+      texts(
+        usfmExtractor.extract('\\p a \\f + \\ft hi \\zfoo-s |bar="baz"\\*mid\\zfoo-e\\* end\\f* b')
+          .spans,
+      ),
+    ).toEqual(["a  b", "hi mid end"]);
+  });
+
+  it("closes unclosed \\f, \\fig, and \\ca at \\tr while keeping \\tr cell text", () => {
+    const unclosedNote = usfmExtractor.extract("\\p Hi \\f + \\ft oops\n\\tr \\tc1 Cell");
+    expect(unclosedNote.spans.map((s) => [s.role ?? "prose", s.text])).toEqual([
+      ["prose", "Hi"],
+      ["note", "oops"],
+      ["prose", "Cell"],
+    ]);
+    expect(unclosedNote.diagnostics.map((d) => d.code)).toEqual(["usfm.unclosed-note"]);
+
+    const unclosedFig = usfmExtractor.extract('\\p Hi \\fig cap|src="a"\n\\tr \\tc1 Cell');
+    expect(unclosedFig.spans.map((s) => [s.role ?? "prose", s.text])).toEqual([
+      ["prose", "Hi"],
+      ["caption", "cap"],
+      ["prose", "Cell"],
+    ]);
+    expect(unclosedFig.diagnostics.map((d) => d.code)).toEqual(["usfm.unclosed-marker"]);
+
+    const unclosedCa = usfmExtractor.extract("\\p Hi \\ca 2\n\\tr \\tc1 Cell");
+    expect(unclosedCa.spans.map((s) => [s.role ?? "prose", s.text])).toEqual([
+      ["prose", "Hi"],
+      ["prose", "Cell"],
+    ]);
+  });
 });
 
 describe("FWMD language on spans and divs (#316)", () => {

@@ -1,7 +1,7 @@
 import { createReadStream } from "node:fs";
 import { type FileHandle, open } from "node:fs/promises";
-import { Readable, Transform } from "node:stream";
-import { Inflate } from "fflate";
+import { pipeline, Readable, Transform } from "node:stream";
+import { createInflateRaw, inflateRawSync } from "node:zlib";
 
 /** Why a package was refused; `message` is meant for the user. */
 export class KeyboardImportError extends Error {
@@ -174,87 +174,38 @@ function dataStartFromLocalHeader(
   return start;
 }
 
-/** Inflates raw DEFLATE bytes via `fflate.Inflate`, failing immediately if output exceeds `expectedSize`. */
+/**
+ * Inflates raw DEFLATE bytes via `node:zlib`'s `inflateRawSync`, enforcing `maxOutputLength` at the
+ * C zlib layer so a deflate bomb fails immediately without allocating unbounded memory.
+ */
 function inflateBounded(raw: Uint8Array, expectedSize: number, name: string): Buffer {
-  const chunks: Uint8Array[] = [];
-  let total = 0;
+  let out: Buffer;
   try {
-    const inflater = new Inflate((chunk) => {
-      total += chunk.length;
-      if (total > expectedSize) {
-        throw new KeyboardImportError(`${name} is damaged or larger than it declares`);
-      }
-      if (chunk.length > 0) chunks.push(chunk);
-    });
-    inflater.push(raw, true);
-  } catch (e) {
-    if (e instanceof KeyboardImportError) throw e;
+    out = inflateRawSync(raw, { maxOutputLength: Math.max(expectedSize, 1) });
+  } catch {
     throw new KeyboardImportError(`${name} is damaged or larger than it declares`);
   }
-  if (total !== expectedSize)
+  if (out.length !== expectedSize)
     throw new KeyboardImportError(`${name} does not match its declared size`);
-  return chunks.length === 0 ? Buffer.alloc(0) : Buffer.concat(chunks, total);
+  return out;
 }
 
-/** Creates a constant-memory Node Transform that decodes a ZIP entry via `fflate.Inflate` (or passthrough). */
-function createEntryTransform(method: number, expectedSize: number, name: string): Transform {
+/** Creates a Transform that verifies exact declared size for a decoded entry stream. */
+function createSizeGuard(expectedSize: number, name: string): Transform {
   let written = 0;
-  if (method === 0) {
-    return new Transform({
-      transform(chunk: Buffer, _enc, cb) {
-        written += chunk.length;
-        if (written > expectedSize) {
-          return cb(new KeyboardImportError(`${name} is damaged or larger than it declares`));
-        }
-        cb(null, chunk);
-      },
-      flush(cb) {
-        if (written !== expectedSize) {
-          return cb(new KeyboardImportError(`${name} does not match its declared size`));
-        }
-        cb();
-      },
-    });
-  }
-  let inflater: Inflate;
-  let failed: Error | undefined;
   return new Transform({
-    construct(cb) {
-      inflater = new Inflate((out) => {
-        if (failed) return;
-        written += out.length;
-        if (written > expectedSize) {
-          failed = new KeyboardImportError(`${name} is damaged or larger than it declares`);
-          return;
-        }
-        if (out.length > 0) this.push(Buffer.from(out.buffer, out.byteOffset, out.byteLength));
-      });
-      cb();
-    },
     transform(chunk: Buffer, _enc, cb) {
-      try {
-        inflater.push(chunk, false);
-      } catch (e) {
-        failed =
-          e instanceof KeyboardImportError
-            ? e
-            : new KeyboardImportError(`${name} is damaged or larger than it declares`);
+      written += chunk.length;
+      if (written > expectedSize) {
+        return cb(new KeyboardImportError(`${name} is damaged or larger than it declares`));
       }
-      cb(failed);
+      cb(null, chunk);
     },
     flush(cb) {
-      try {
-        inflater.push(new Uint8Array(0), true);
-      } catch (e) {
-        failed =
-          e instanceof KeyboardImportError
-            ? e
-            : new KeyboardImportError(`${name} is damaged or larger than it declares`);
+      if (written !== expectedSize) {
+        return cb(new KeyboardImportError(`${name} does not match its declared size`));
       }
-      if (!failed && written !== expectedSize) {
-        failed = new KeyboardImportError(`${name} does not match its declared size`);
-      }
-      cb(failed);
+      cb();
     },
   });
 }
@@ -263,7 +214,7 @@ function createEntryTransform(method: number, expectedSize: number, name: string
  * Lists a ZIP in memory without extracting anything to disk. Refuses what a keyboard package never contains:
  * encryption, ZIP64, names that escape (`..`, absolute, backslash, NUL), duplicate and case-colliding names,
  * oversized entries and entry counts (by declared size, before inflating) and sizes that disagree with the data.
- * An entry is inflated via `fflate.Inflate` only when `read()` is called, with its output capped at the declared
+ * An entry is inflated via `node:zlib` only when `read()` is called, with its output capped at the declared
  * size (itself capped by `limits`).
  */
 export function openZip(buf: Buffer, limits: ZipLimits = KEYBOARD_ZIP_LIMITS): ZipEntry[] {
@@ -310,7 +261,7 @@ async function readExact(fh: FileHandle, length: number, position: number): Prom
 }
 
 /**
- * Opens a ZIP on disk for streaming extraction backed by `fflate.Inflate`.
+ * Opens a ZIP on disk for streaming extraction backed by `node:zlib`'s `createInflateRaw`.
  * Reads only the EOCD record and Central Directory into memory, validating every entry's path safety,
  * uniqueness, compression method, encryption flag, and declared limits before any data is read.
  */
@@ -367,9 +318,38 @@ export async function openZipFile(
           start,
           end: start + entry.compressedSize - 1,
         });
-        const transform = createEntryTransform(entry.method, entry.uncompressedSize, entry.name);
-        source.on("error", (err) => transform.destroy(err));
-        return source.pipe(transform);
+        const guard = createSizeGuard(entry.uncompressedSize, entry.name);
+        if (entry.method === 8) {
+          const decoder = createInflateRaw({
+            maxOutputLength: Math.max(entry.uncompressedSize, 1),
+          });
+          // Destroy upstream streams if the caller aborts/destroys `guard` so no FD leaks.
+          const cleanup = () => {
+            if (!source.destroyed) source.destroy();
+            if (!decoder.destroyed) decoder.destroy();
+          };
+          guard.once("close", cleanup);
+          pipeline(source, decoder, guard, (err) => {
+            if (err && !guard.destroyed) {
+              guard.destroy(
+                err instanceof KeyboardImportError
+                  ? err
+                  : new KeyboardImportError(`${entry.name} is damaged or larger than it declares`),
+              );
+            }
+          });
+          return guard;
+        }
+        // Destroy `source` if the caller aborts/destroys `guard` so no FD leaks.
+        guard.once("close", () => {
+          if (!source.destroyed) source.destroy();
+        });
+        pipeline(source, guard, (err) => {
+          if (err && !guard.destroyed) {
+            guard.destroy(err);
+          }
+        });
+        return guard;
       },
     };
   } catch (e) {

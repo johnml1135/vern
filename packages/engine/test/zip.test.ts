@@ -1,5 +1,14 @@
+import { mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { KEYBOARD_ZIP_LIMITS, KeyboardImportError, openZip, type ZipLimits } from "../src/index.ts";
+import {
+  KEYBOARD_ZIP_LIMITS,
+  KeyboardImportError,
+  openZip,
+  openZipFile,
+  type ZipLimits,
+} from "../src/index.ts";
 import { makeZip } from "./keyboard/make-kmp.ts";
 
 const f = (name: string, data = "x", extra = {}) => ({
@@ -55,5 +64,76 @@ describe("openZip limits", () => {
   it("marks symbolic links", () => {
     const [a, b] = openZip(makeZip([f("a", "t", { symlink: true }), f("b")]));
     expect([a?.symlink, b?.symlink]).toEqual([true, false]);
+  });
+  it("stops a deflate bomb at the zlib layer without unbounded RSS growth", async () => {
+    const bomb = makeZip([
+      {
+        name: "bomb.bin",
+        data: Buffer.alloc(40 * 1024 * 1024),
+        method: 8 as const,
+        declaredSize: 1,
+      },
+    ]);
+    const rssBefore = process.memoryUsage.rss();
+    const [entry] = openZip(bomb);
+    expect(() => entry?.read()).toThrow(KeyboardImportError);
+    expect(process.memoryUsage.rss() - rssBefore).toBeLessThan(32 * 1024 * 1024);
+
+    const dir = mkdtempSync(join(tmpdir(), "vern-zip-bomb-"));
+    try {
+      const path = join(dir, "bomb.zip");
+      writeFileSync(path, bomb);
+      const zip = await openZipFile(path);
+      try {
+        const stream = await zip.openReadStream(
+          zip.entries[0] as NonNullable<(typeof zip.entries)[0]>,
+        );
+        await expect(
+          new Promise<void>((resolve, reject) => {
+            stream.on("data", () => undefined);
+            stream.on("end", resolve);
+            stream.on("error", reject);
+          }),
+        ).rejects.toThrow(KeyboardImportError);
+      } finally {
+        await zip.close();
+      }
+      expect(process.memoryUsage.rss() - rssBefore).toBeLessThan(32 * 1024 * 1024);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+  it("destroys the underlying ReadStream when the caller aborts a streaming entry", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "vern-zip-fd-"));
+    try {
+      const path = join(dir, "big.zip");
+      writeFileSync(
+        path,
+        makeZip([{ name: "big.bin", data: Buffer.alloc(8 * 1024 * 1024, 7), method: 0 }]),
+      );
+      const zip = await openZipFile(path);
+      const fdCount = () => readdirSync("/proc/self/fd").length;
+      const before = fdCount();
+      try {
+        for (let i = 0; i < 15; i++) {
+          const stream = (await zip.openReadStream(
+            zip.entries[0] as NonNullable<(typeof zip.entries)[0]>,
+          )) as import("node:stream").Readable;
+          await new Promise<void>((resolve) => {
+            stream.once("data", () => {
+              stream.destroy();
+            });
+            stream.once("close", resolve);
+          });
+        }
+        // Let async close handlers settle.
+        await new Promise((r) => setTimeout(r, 50));
+        expect(fdCount() - before).toBeLessThanOrEqual(2);
+      } finally {
+        await zip.close();
+      }
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

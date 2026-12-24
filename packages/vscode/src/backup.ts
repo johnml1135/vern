@@ -22,7 +22,7 @@ import type { ProjectEntry } from "./projects.ts";
 // "Vern: Pick FieldWorks Project" > "Open a FieldWorks backup..." (#307). A `.fwbackup` is a zip holding
 // `<name>.fwdata` and the project's other folders. Vern unpacks a COPY into its own storage, one folder per backup
 // named by its file name and a hash of its content, so the same backup opened again is reused. The backup itself
-// is only read: nothing is written next to it. The zip is streamed entry by entry via `@vern/engine`'s fflate-backed
+// is only read: nothing is written next to it. The zip is streamed entry by entry via `@vern/engine`'s node:zlib-backed
 // `openZipFile`, never held in memory. Pure of `vscode`: the host passes the progress and cancel seams.
 
 /** Names the manifest a finished unpack carries; a folder without it is a half-unpacked one and is ignored. */

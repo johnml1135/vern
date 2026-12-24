@@ -38,12 +38,9 @@ The vern extension bundles or ships the components below. Each is MIT-licensed e
 - Unicode CLDR 48.0 (the language-region entries of the same table; Unicode License v3, text below)
   Source: https://cldr.unicode.org
   Copyright © 1991-2026 Unicode, Inc.
-- @sillsdev/machine 3.0.3 (USFM tokenizer and stylesheet `usfm.sty` / `usfm_sb.sty` for block cutting and extraction in `packages/extract/src/usfm.ts` and `packages/extract/src/usfm-markers.ts`), with @sillsdev/scripture 2.1.0, fast-xml-parser 4.5.7 and mnemonist 0.39.8
-  Source: https://github.com/sillsdev/machine.js, https://github.com/sillsdev/scripture, https://github.com/NaturalIntelligence/fast-xml-parser, https://github.com/Yomguithereal/mnemonist
-  Copyright (c) 2019 SIL International (@sillsdev/machine); Copyright (c) SIL International (@sillsdev/scripture); Copyright (c) 2017 Amit Kumar Gupta (fast-xml-parser); Copyright (c) 2016 Guillaume Plique (mnemonist)
-- fflate 0.8.4 (streaming and in-memory DEFLATE decompression for ZIP archives in `packages/engine/src/zip.ts` and `packages/vscode/src/backup.ts`)
-  Source: https://github.com/101arrowz/fflate
-  Copyright (c) 2026 Arjun Barrett
+- @sillsdev/machine 3.0.3 (USFM tokenizer and stylesheet `usfm.sty` / `usfm_sb.sty` for block cutting and extraction in `packages/extract/src/usfm.ts` and `packages/extract/src/usfm-markers.ts`), with @sillsdev/scripture 2.1.0, fast-xml-parser 4.5.7, strnum 1.1.2 and mnemonist 0.39.8
+  Source: https://github.com/sillsdev/machine.js, https://github.com/sillsdev/scripture, https://github.com/NaturalIntelligence/fast-xml-parser, https://github.com/NaturalIntelligence/strnum, https://github.com/Yomguithereal/mnemonist
+  Copyright (c) 2019 SIL International (@sillsdev/machine); Copyright (c) SIL International (@sillsdev/scripture); Copyright (c) 2017 Amit Kumar Gupta (fast-xml-parser); Copyright (c) 2021 Natural Intelligence (strnum); Copyright (c) 2016 Guillaume Plique (mnemonist)
 - yaml 2.9.1 (YAML front-matter parsing in `packages/extract/src/fwmd-file.ts` and `packages/engine/src/language/file.ts`; ISC, text below)
   Source: https://github.com/eemeli/yaml
   Copyright Eemeli Aro <eemeli@gmail.com>
