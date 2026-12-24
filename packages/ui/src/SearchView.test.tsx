@@ -998,6 +998,18 @@ describe("SearchView's No group", () => {
     done({});
     expect(screen.queryByText(ADDED_STEMS_NOTE)).toBeNull();
   });
+
+  it("does not say the grammar ruled out words on Added stems the search did not look at (vern#707)", () => {
+    done({ addedStemsUnsearched: true });
+    expect(screen.getByRole("region", { name: "No" }).textContent).toContain(
+      "PanGloss's grammar rules these words out, or they are built on stems you added, which this search did not look at. They are not listed",
+    );
+    cleanup();
+    done({});
+    expect(screen.getByRole("region", { name: "No" }).textContent).toContain(
+      "PanGloss's grammar rules these words out, so they are not listed",
+    );
+  });
 });
 
 describe("SearchView when another project is picked (#644)", () => {

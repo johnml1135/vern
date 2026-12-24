@@ -833,7 +833,9 @@ export function SearchView({
             <p className="vern-muted">
               {o.counts.no === 0
                 ? "Every wordform may use it."
-                : "PanGloss's grammar rules these words out, so they are not listed"}
+                : o.addedStemsUnsearched
+                  ? "PanGloss's grammar rules these words out, or they are built on stems you added, which this search did not look at. They are not listed"
+                  : "PanGloss's grammar rules these words out, so they are not listed"}
             </p>
           </section>
         </div>
