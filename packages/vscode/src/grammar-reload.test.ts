@@ -1,7 +1,7 @@
 import { FakeEngine, type Result, type WorkspaceOutcome } from "@vern/engine";
 import { describe, expect, it } from "vitest";
-import { reloadGrammar } from "./grammar-reload.ts";
 import { LexiconNotices } from "./lexicon-notices.ts";
+import { ProjectRegistry } from "./project-registry.ts";
 import { SearchController } from "./search-controller.ts";
 import { TextPolicyController } from "./text-policy-controller.ts";
 import { WordListRefusals } from "./word-list-refusals.ts";
@@ -64,27 +64,48 @@ async function world() {
   const released: string[] = [];
   let analysisKept = true;
   let outlinesKept = true;
-  const targets = () => ({
-    engine: { release: async (p: string) => void released.push(p) },
+  const registry = new ProjectRegistry({
+    primary: {
+      project: { sourcePath: "/src/tam.fwdata", cachedPath: old },
+      index: undefined,
+      change: { kind: "current" },
+      open: async () => true,
+      close: () => {},
+      tryReload: async () => "nothing-open",
+    },
+    extras: {
+      open: async () => {
+        throw new Error("unused");
+      },
+      reindex: async () => {
+        throw new Error("unused");
+      },
+    },
+    engine: {
+      release: async (p: string) => void released.push(p),
+      stop: async () => {},
+      resume: () => {},
+    },
     workspaceInputs,
-    spell: { clearCaches: () => spellCaches.clear() },
-    search,
-    analysis: {
-      invalidate: () => {
-        analysisKept = false;
-      },
+    state: {
+      isChosen: () => true,
+      isClosed: () => false,
+      listed: () => [],
+      configuredRaw: () => [],
+      rememberOpen: async () => {},
+      rememberClosed: async () => {},
     },
-    openDocs: {
-      invalidate: () => {
-        outlinesKept = false;
-      },
-    },
-    announce: () => {},
+  });
+  registry.onInvalidate(() => {
+    spellCaches.clear();
+    search.reset();
+    analysisKept = false;
+    outlinesKept = false;
   });
   return {
     old,
     extra,
-    runExtra: () => reloadGrammar(targets(), extra),
+    runExtra: () => registry.invalidate(extra),
     notices,
     spellCaches,
     search,
@@ -94,7 +115,7 @@ async function world() {
     workspaceInputs,
     analysisKept: () => analysisKept,
     outlinesKept: () => outlinesKept,
-    run: () => reloadGrammar(targets(), old),
+    run: () => registry.invalidate(old),
   };
 }
 

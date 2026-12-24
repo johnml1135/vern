@@ -28,6 +28,7 @@ import type { LanguageHost } from "../language-host.ts";
 import { LatestOnly } from "../latest-only.ts";
 import { type OpenDocuments, scopeSignal } from "../open-documents.ts";
 import { documentBlockFormat, headTextFor, textSourceOf } from "../open-documents-adapter.ts";
+import type { ProjectEvent } from "../project-registry.ts";
 import type { ProjectSession } from "../project-session.ts";
 import { isVernData } from "../scan-paths.ts";
 import { withProjects } from "../selection-projects.ts";
@@ -63,6 +64,8 @@ export interface AnalysisDeps {
   log(line: string): void;
   /** Webview method names in call order, for the integration test. */
   rpcCalls: (keyof Api)[];
+  /** Typed project lifecycle events from `ProjectRegistry`. */
+  onProjectEvent?: (listener: (event: ProjectEvent) => void) => vscode.Disposable;
   /** Open document records and cached outlines; falls back to transient line-range reads when absent. */
   openDocs?:
     | OpenDocuments<vscode.TextDocument>
@@ -97,29 +100,40 @@ export function register(context: vscode.ExtensionContext, deps: AnalysisDeps): 
   const getOpenDocs = () => (typeof deps.openDocs === "function" ? deps.openDocs() : deps.openDocs);
   let panel: vscode.WebviewPanel | undefined;
   let last: WordAnalysis | undefined;
-  let seenKey: string | undefined;
+  /** The cached copy an untargeted default-project engine listener was attached to (#718). */
+  let boundDefaultCopy: string | undefined;
 
   const grammarKey = () => session.project?.cachedPath;
   const hasProject = () => grammarKey() !== undefined && session.index !== undefined;
 
+  const dropIfStaleDefault = () => {
+    if (boundDefaultCopy !== undefined && grammarKey() !== boundDefaultCopy) {
+      boundDefaultCopy = undefined;
+      controller.invalidate();
+    }
+  };
+
   const controller = new AnalysisController({
     // Cursor and hover work stays quiet when no project is open: no warning popups.
-    analyzer: async (project) => (hasProject() ? await deps.ensureEngine(project) : undefined),
-    stillOpen: (project) => deps.grammar(project) !== undefined,
-    visible: () => {
-      // A project switch nothing has read yet drops what it made stale.
-      syncGrammar();
-      return panel !== undefined;
+    analyzer: async (project) => {
+      if (!hasProject()) return undefined;
+      const copy = project ?? grammarKey();
+      const engine = await deps.ensureEngine(project);
+      if (project === undefined && engine) boundDefaultCopy = copy;
+      return engine;
     },
+    stillOpen: (project) => deps.grammar(project) !== undefined,
+    visible: () => panel !== undefined,
     onLexicon: (project) => {
-      const before = seenKey;
-      // A project switch nothing has read yet drops the stale `""` listener before forgetting its cache.
-      if (project === undefined && grammarKey() !== before) {
-        syncGrammar();
-        if (before) deps.onRootsChanged?.(before);
+      const bound = project ?? boundDefaultCopy;
+      // Guard against a stale unbound listener firing before the project event arrives (#718).
+      if (project === undefined && bound !== undefined && grammarKey() !== bound) {
+        boundDefaultCopy = undefined;
+        controller.invalidate();
+        deps.onRootsChanged?.(bound);
         return;
       }
-      deps.onRootsChanged?.(project ?? before);
+      deps.onRootsChanged?.(bound);
     },
     onChange: () => {
       const a = controller.state.analysis;
@@ -128,15 +142,18 @@ export function register(context: vscode.ExtensionContext, deps: AnalysisDeps): 
     },
   });
   context.subscriptions.push({ dispose: () => controller.dispose() });
-
-  /** A different project or a reload makes the old results wrong; drop them before use. */
-  function syncGrammar(): void {
-    const key = grammarKey();
-    if (key !== seenKey) {
-      const first = seenKey === undefined;
-      seenKey = key;
-      if (!first) controller.invalidate();
-    }
+  if (deps.onProjectEvent) {
+    context.subscriptions.push(
+      deps.onProjectEvent((e) => {
+        if (e.kind === "opened" && e.oldCopy !== undefined && e.oldCopy !== e.newCopy) {
+          boundDefaultCopy = undefined;
+          controller.invalidate();
+        } else if (e.kind === "reloaded" || e.kind === "closed") {
+          boundDefaultCopy = undefined;
+          controller.invalidate();
+        }
+      }),
+    );
   }
 
   /** The configured selector. */
@@ -271,7 +288,7 @@ export function register(context: vscode.ExtensionContext, deps: AnalysisDeps): 
   }
 
   function state(): PanelState {
-    syncGrammar();
+    dropIfStaleDefault();
     const c = controller.state;
     // What is shown came from the project its span went to, which may not be the open one.
     const shown = deps.grammar(c.analysisProject);
@@ -386,7 +403,6 @@ export function register(context: vscode.ExtensionContext, deps: AnalysisDeps): 
       void vscode.window.showWarningMessage("Vern: pick a FieldWorks project first.");
       return;
     }
-    syncGrammar();
     // Computed before the panel opens, so the page's first request already has the answer.
     // The panel opens while the request is still pending: the caret events its opening raises are the command's own.
     await controller.showNow(
@@ -436,7 +452,6 @@ export function register(context: vscode.ExtensionContext, deps: AnalysisDeps): 
       void vscode.window.showInformationMessage("Vern: no vernacular words there.");
       return;
     }
-    syncGrammar();
     const only = words[0];
     // Taken before the panel opens, which may change the active editor.
     const origin = originOf(deps.editors.active());
@@ -478,7 +493,6 @@ export function register(context: vscode.ExtensionContext, deps: AnalysisDeps): 
     origin: string | undefined,
   ): Promise<void> {
     if (!panel || !hasProject()) return;
-    syncGrammar();
     const doc = editor.document;
     const sel = editor.selection;
     const how = { quiet: true, signal };
@@ -505,7 +519,6 @@ export function register(context: vscode.ExtensionContext, deps: AnalysisDeps): 
     hover = vscode.languages.registerHoverProvider(selector(), {
       async provideHover(doc, pos, token) {
         if (!hasProject()) return undefined;
-        syncGrammar();
         const startVersion = doc.version;
         const rec = getOpenDocs()?.of(doc);
         const scoped = rec ? rec.scope(token) : scopeSignal(undefined, token);
@@ -566,6 +579,7 @@ export function register(context: vscode.ExtensionContext, deps: AnalysisDeps): 
     lastAnalysis: () => last,
     lastSelection: () => controller.state.selection,
     invalidate: () => {
+      boundDefaultCopy = undefined;
       controller.invalidate();
       getOpenDocs()?.invalidate();
     },
@@ -573,13 +587,13 @@ export function register(context: vscode.ExtensionContext, deps: AnalysisDeps): 
       followLatest.cancel();
       panel?.dispose();
       last = undefined;
+      boundDefaultCopy = undefined;
       controller.invalidate();
       getOpenDocs()?.invalidate();
     },
     rootsChanged: (projects, opts) => {
       if (projects.length === 0) return;
-      // Drop any project-switch staleness before matching `analysisProject` against the current open project.
-      syncGrammar();
+      dropIfStaleDefault();
       const matches = (p?: string) => {
         const resolved = p ?? session.project?.cachedPath;
         return resolved !== undefined && projects.includes(resolved);

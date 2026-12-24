@@ -43,6 +43,7 @@ import { loadCodeExtractors } from "../code-extractors.ts";
 import { EXTRACT_SOURCE, extractProblems } from "../extract-problems.ts";
 import type { LanguageHost } from "../language-host.ts";
 import { openPlace } from "../open-place.ts";
+import type { ProjectEvent } from "../project-registry.ts";
 import type { ProjectSession } from "../project-session.ts";
 import { EXCLUDED_DIRS, isExcluded, isScannedPath, isVernData } from "../scan-paths.ts";
 import { entryChoices, SearchController, searchEntryChoices } from "../search-controller.ts";
@@ -73,11 +74,10 @@ export interface SearchDeps {
   label(project: string): string;
   /** The source files of the projects open now: the chosen one and the added ones, as last synced. */
   openProjects(): string[];
-  /** An added project was opened, removed or reloaded. */
-  onGrammarsChanged: vscode.Event<void>;
+  /** Typed project lifecycle events from `ProjectRegistry`. */
+  onProjectEvent: (listener: (event: ProjectEvent) => void) => vscode.Disposable;
   /** The restore of the last project at start-up has ended. */
   restored: Promise<unknown>;
-  onProjectChanged: vscode.Event<void>;
   /** Language per span from every declared source (#20). */
   languages: LanguageHost;
   /** Active keyboard cost table provider for fuzzy morpheme search scoring. */
@@ -491,40 +491,44 @@ export function register(context: vscode.ExtensionContext, deps: SearchDeps): Se
     },
     () => void view?.webview.postMessage({ type: "vern.changed" } satisfies HostPush),
   );
-  let lastCachedPath = deps.session.project?.cachedPath;
-  let lastSource = deps.session.project?.sourcePath;
   let resetKey = 0;
   /** Counts the changes to another project, or to none. */
   let projectEpoch = 0;
 
-  /**
-   * Makes the view's state that of the open project. Called when the project changes and before the state is read,
-   * so the old project's results are never told under the new name.
-   */
-  const syncProject = () => {
+  const setCurrentLabel = () => {
     const p = deps.session.project;
     const name = p ? deps.label(p.sourcePath) : undefined;
-    if (p?.cachedPath !== lastCachedPath) {
-      // Before the first project (a search run during the start-up restore) there is nothing of another to drop.
-      if (lastCachedPath !== undefined || controller.state.status === "error") forget();
-      lastCachedPath = p?.cachedPath;
-    }
-    if (p?.sourcePath !== lastSource) {
-      if (lastSource !== undefined) {
-        projectEpoch += 1;
-        controller.otherProject();
-      }
-      lastSource = p?.sourcePath;
-    }
     if (name !== controller.state.project) controller.setProject(name);
   };
 
-  /**
-   * A project was added or removed (#650). Results of a search a removed one was open for go, whole: the counts and coverage
-   * cannot be split by project. Otherwise they stay, and the state says what they lack.
-   */
-  const followOpenSet = () => {
-    const open = new Set(deps.openProjects());
+  /** Handles typed lifecycle events from `ProjectRegistry` without private project shadow maps. */
+  const handleProjectEvent = (e: ProjectEvent) => {
+    if (e.kind === "opened") {
+      if (e.oldCopy !== undefined && e.oldCopy === e.newCopy) return;
+      // Before the first project (a search run during the start-up restore) there is nothing of another to drop.
+      if (e.oldCopy !== undefined || controller.state.status === "error") forget();
+      if (e.oldSource !== undefined && e.oldSource !== e.source) {
+        projectEpoch += 1;
+        controller.otherProject();
+      }
+      controller.setProject(e.source ? deps.label(e.source) : undefined);
+      return;
+    }
+    if (e.kind === "reloaded") {
+      forget();
+      if (e.set.defaultSource) controller.setProject(deps.label(e.set.defaultSource));
+      return;
+    }
+    if (e.kind === "closed") {
+      forget();
+      projectEpoch += 1;
+      controller.otherProject();
+      controller.setProject(undefined);
+      return;
+    }
+    // A project was added or removed (#650). Results of a search a removed one was open for go, whole: the counts
+    // and coverage cannot be split by project. Otherwise they stay, and the state says what they lack.
+    const open = new Set(e.set.sources);
     const gone = searched?.filter((s) => !open.has(s)) ?? [];
     const { status } = controller.state;
     if (gone.length === 0 || status === "idle" || status === "cancelled") {
@@ -678,10 +682,7 @@ export function register(context: vscode.ExtensionContext, deps: SearchDeps): Se
   }
 
   const handlers: Handlers = {
-    "search.current": () => {
-      syncProject();
-      return enrichedState();
-    },
+    "search.current": () => enrichedState(),
     "search.run": ({ query }) => {
       void runWithProgress(query);
       return null;
@@ -920,7 +921,6 @@ export function register(context: vscode.ExtensionContext, deps: SearchDeps): Se
   function runWithProgress(query: string): Thenable<void> {
     void context.workspaceState.update(LAST_QUERY, query);
     void context.workspaceState.update(LAST_QUERY_PROJECT, deps.session.project?.sourcePath);
-    syncProject();
     return vscode.window.withProgress(
       {
         location: vscode.ProgressLocation.Notification,
@@ -971,8 +971,7 @@ export function register(context: vscode.ExtensionContext, deps: SearchDeps): Se
 
   context.subscriptions.push(
     problems,
-    deps.onProjectChanged(syncProject),
-    deps.onGrammarsChanged(followOpenSet),
+    deps.onProjectEvent(handleProjectEvent),
     vscode.workspace.onDidChangeConfiguration((e) => {
       if (e.affectsConfiguration("vern.morphemes.showFullFeatureNames")) {
         void view?.webview.postMessage({ type: "vern.changed" } satisfies HostPush);
@@ -1021,7 +1020,7 @@ export function register(context: vscode.ExtensionContext, deps: SearchDeps): Se
     }),
   );
   // The page may have loaded during the restore: tell it the project's name now (#647).
-  void deps.restored.then(syncProject);
+  void deps.restored.then(setCurrentLabel);
   return {
     slowParses: (ms) => {
       parseDelayMs = ms;

@@ -23,6 +23,7 @@ import { routingOf } from "../grammar-catalog.ts";
 import type { LanguageHost } from "../language-host.ts";
 import { openPlace } from "../open-place.ts";
 import type { ProjectNames } from "../project-names.ts";
+import type { ProjectEvent } from "../project-registry.ts";
 import { OPEN_A_FOLDER } from "../spell-wording.ts";
 import {
   inScope,
@@ -113,9 +114,8 @@ export interface WordsDeps {
   dictionaryFlag(): boolean | Promise<boolean>;
   /** PanGloss's restarts: `epoch` moves at each one, `settled` resolves when none is under way. */
   engine: { epoch(): number; settled(): Promise<void> };
-  onProjectChanged: vscode.Event<void>;
-  /** The open grammar projects were synced; they may or may not have changed. */
-  onGrammarsChanged: vscode.Event<void>;
+  /** Typed project lifecycle events from `ProjectRegistry`. */
+  onProjectEvent: (listener: (event: ProjectEvent) => void) => vscode.Disposable;
   /** Add Root for several rows at once (vern#541). */
   addRoots: RootsFeature["addMany"];
   /** Whether a project is chosen; with none the view reads nothing and shows its first-use text (#494). */
@@ -1013,14 +1013,22 @@ export function register(context: vscode.ExtensionContext, deps: WordsDeps): Wor
         void controller.load();
       } else ensureStarted();
     }),
-    deps.onProjectChanged(readAgain),
-    deps.onGrammarsChanged(() => {
+    deps.onProjectEvent((e) => {
+      if (e.kind === "opened") {
+        if (e.oldCopy !== undefined && e.oldCopy === e.newCopy) return;
+        readAgain();
+        return;
+      }
+      if (e.kind === "reloaded" || e.kind === "closed") {
+        readAgain();
+        return;
+      }
       // A view nobody opened has read nothing, so it asks for nothing here either.
       if (routed === undefined) return;
       // A project of the same name may have come or gone: the groups are named again (#677).
       render();
       treeChanged.fire(undefined);
-      void deps.catalog().then(follow);
+      follow(e.set.catalog);
     }),
     deps.spell.onIgnoreChanged((word) => {
       // One word on a list moves the stamp but alters no other word's class: the next stamp is adopted.

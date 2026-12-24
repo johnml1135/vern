@@ -64,6 +64,7 @@ vi.mock("@vern/engine", async (original) => ({
     }),
 }));
 
+import type { ProjectEvent } from "../project-registry.ts";
 import { register } from "./search.ts";
 
 const outcome = {
@@ -90,8 +91,17 @@ function setup(
   const open: { project: typeof tam | undefined } = { project: opts.before ? undefined : tam };
   /** The added projects, by source file. */
   const extras: { now: string[] } = { now: [] };
-  let projectChanged = () => {};
-  let grammarsChanged = () => {};
+  let projectEvent = (_e: ProjectEvent) => {};
+  const setOf = () => {
+    const sources = [...(open.project ? [open.project.sourcePath] : []), ...extras.now];
+    return {
+      entries: [],
+      defaultCopy: open.project?.cachedPath,
+      defaultSource: open.project?.sourcePath,
+      catalog: [],
+      sources,
+    };
+  };
   const posted: unknown[] = [];
   const memento = new Map<string, unknown>();
   const feature = register(
@@ -115,10 +125,10 @@ function setup(
       openProjects: () => [...(open.project ? [open.project.sourcePath] : []), ...extras.now],
       label: (p: string) => basename(p, ".fwdata"),
       restored: opts.restored ?? Promise.resolve(),
-      onGrammarsChanged: ((l: () => void) => {
-        grammarsChanged = l;
+      onProjectEvent: (l) => {
+        projectEvent = l;
         return { dispose() {} };
-      }) as never,
+      },
       session: {
         get project() {
           return open.project;
@@ -126,10 +136,6 @@ function setup(
         index: opts.index as never,
       } as never,
       languages: { sourcesResolver: async () => undefined } as never,
-      onProjectChanged: ((l: () => void) => {
-        projectChanged = l;
-        return { dispose() {} };
-      }) as never,
       rpcCalls: [],
     },
   );
@@ -150,12 +156,47 @@ function setup(
     };
   };
   const pick = (project: typeof tam | undefined) => {
+    const prev = open.project;
     open.project = project;
-    projectChanged();
+    const set = setOf();
+    if (!project) {
+      projectEvent({
+        kind: "closed",
+        ...(prev ? { oldCopy: prev.cachedPath, oldSource: prev.sourcePath } : {}),
+        set,
+      });
+    } else if (
+      prev &&
+      prev.sourcePath === project.sourcePath &&
+      prev.cachedPath !== project.cachedPath
+    ) {
+      projectEvent({
+        kind: "reloaded",
+        oldCopy: prev.cachedPath,
+        newCopy: project.cachedPath,
+        source: project.sourcePath,
+        set,
+      });
+    } else {
+      projectEvent({
+        kind: "opened",
+        ...(prev ? { oldCopy: prev.cachedPath, oldSource: prev.sourcePath } : {}),
+        newCopy: project.cachedPath,
+        source: project.sourcePath,
+        set,
+      });
+    }
   };
   const added = (...sources: string[]) => {
+    const before = extras.now;
     extras.now = sources;
-    grammarsChanged();
+    const dropped = before.filter((s) => !sources.includes(s));
+    const set = setOf();
+    if (dropped.length > 0 && sources.every((s) => before.includes(s))) {
+      for (const s of dropped) projectEvent({ kind: "removed", oldCopy: s, source: s, set });
+    } else {
+      projectEvent({ kind: "set-changed", set });
+    }
   };
   /** Starts a search without waiting for it to reach the files. */
   const run = (query: string) => h.handlers?.["search.run"]?.({ query });
@@ -224,13 +265,13 @@ describe("Search follows the open project (#644)", () => {
     expect(after.projectEpoch).toBe(before.projectEpoch);
   });
 
-  it("does not show the old results under the new name when the page asks before the change is announced", async () => {
+  it("updates immediately when ProjectRegistry emits an opened event for the new project", async () => {
     const w = setup();
     w.current();
     const end = await w.search("AV");
     await end();
 
-    w.open.project = swh;
+    w.pick(swh);
 
     expect(w.current()).toMatchObject({ status: "idle", project: "swh" });
     expect(w.current().outcome).toBeUndefined();

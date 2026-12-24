@@ -48,7 +48,6 @@ import {
   sweepPartialBackups,
 } from "./backup.ts";
 import { locateBinary, pinnedVersion, resolveBinary } from "./binary.ts";
-import { ProjectLifecycle } from "./close-project.ts";
 import { EngineHint } from "./engine-hint.ts";
 import { EngineSession } from "./engine-session.ts";
 import { type AnalysisFeature, register as registerAnalysis } from "./features/analysis.ts";
@@ -70,16 +69,8 @@ import { register as registerTextPolicy } from "./features/text-policy.ts";
 import { register as registerWordReport } from "./features/word-report.ts";
 import { register as registerWords } from "./features/words.ts";
 import { pickerGrammars } from "./fwmd-pickers.ts";
-import {
-  catalogOf,
-  type GrammarProject,
-  GrammarProjects,
-  grammarNamed,
-  openSetChanges,
-  vernacularOf,
-} from "./grammar-catalog.ts";
+import { type GrammarProject, vernacularOf } from "./grammar-catalog.ts";
 import { GrammarChangeSet, reloadChanged, reloadProblems } from "./grammar-change.ts";
-import { reloadGrammar } from "./grammar-reload.ts";
 import { createLanguageHost, type LanguageHost, nodeFs } from "./language-host.ts";
 import { LexiconNotices } from "./lexicon-notices.ts";
 import { type ProblemSink, reportLoadProblems } from "./load-problems.ts";
@@ -95,7 +86,7 @@ import {
   openBackupFile,
   pickerRows,
 } from "./project-choice.ts";
-import { ProjectNames } from "./project-names.ts";
+import { ProjectRegistry } from "./project-registry.ts";
 import { POLL_MS, ProjectSession, SETTLE_MS, watchProjectFolder } from "./project-session.ts";
 import { defaultProjectsFolder, type ProjectEntry } from "./projects.ts";
 import type { RootFinderController } from "./root-finder-controller.ts";
@@ -106,7 +97,7 @@ import { entryChoices } from "./search-controller.ts";
 import type { SpellFinding } from "./spell-checker.ts";
 import { languageOfListFile } from "./spell-ignore.ts";
 import { noticeOldWordLists } from "./spell-notices.ts";
-import { ProjectScoped, projectChosen } from "./startup.ts";
+import { projectChosen } from "./startup.ts";
 import {
   chooseRefused,
   grammarChangeStatus,
@@ -228,12 +219,6 @@ export interface VernApi {
 
 export function activate(context: vscode.ExtensionContext): VernApi {
   const rpcCalls: (keyof Api)[] = [];
-  /** The projects of `vern.grammarProjects` besides the open one, as of the last search. */
-  let extraProjects: GrammarProject[] = [];
-  /** Whether the first sync of `vern.grammarProjects` has finished, and how many syncs / closed-state picks are running (#702). */
-  let extrasSynced = false;
-  let syncDepth = 0;
-  let pickingDepth = 0;
   const state = context.workspaceState;
   const channel = vscode.window.createOutputChannel("Vern");
   /** Every line written to the output channel, kept so a test can show them when it fails. */
@@ -291,31 +276,7 @@ export function activate(context: vscode.ExtensionContext): VernApi {
     log: (line) => output.appendLine(line),
     warn: (message) => void vscode.window.showWarningMessage(message),
   };
-  /** The one place a project is named (#677). */
-  const names: ProjectNames = new ProjectNames(
-    () => [
-      ...(session.project
-        ? [{ source: session.project.sourcePath, copy: session.project.cachedPath }]
-        : []),
-      ...extraProjects.map((p) => ({ source: p.source, copy: p.handle.cachedPath })),
-    ],
-    // Before extras finish opening (or while reopening from a closed workspace), include configured projects so
-    // warnings tell same-name projects apart (#702).
-    () => {
-      if (pickingDepth > 0)
-        return vscode.workspace.getConfiguration("vern").get<string[]>("grammarProjects") ?? [];
-      return !extrasSynced || syncDepth > 0 ? listedProjects() : [];
-    },
-  );
-  const loadProblems = (source: string, problems: readonly string[]) =>
-    reportLoadProblems(names.file(source), problems, problemSink, names.file(source, "shared"));
-  // A reload of any grammar project, the open one or an extra, is everything or nothing (#327, #336): the serve on
-  // the old copy is stopped before the reload returns, and before the views are told, so the two serves never run
-  // side by side; no answer from before is served after it. grammar-reload.ts lists what is forgotten; the views
-  // listening to projectChanged (Words, Root finder, languages) follow. An analysis still holding a handle on
-  // the old path may start it again; that serve is stopped by idleMinutes or eviction, and the pruned copy makes its
-  // load fail once the cache grace period (pruneGraceMs) has passed, which the user sees as an error on a request
-  // they had already superseded. Not worth a retire list in a demo.
+  /** The one place a project is named (#677), plus lifecycle, project set, and memo eviction. */
   const rootsCache = new RootsCache({
     folder: () => vscode.workspace.workspaceFolders?.[0]?.uri.fsPath,
     langOf: defaultTagOf,
@@ -325,31 +286,163 @@ export function activate(context: vscode.ExtensionContext): VernApi {
     lexiconNotices,
     listRefusals,
   }));
-  const clearAnswersOf = (previousCachedPath: string) =>
-    reloadGrammar(
-      {
-        engine: engineSession,
-        workspaceInputs,
-        spell,
-        search,
-        analysis,
-        openDocs,
-        announce: () => projectChanged.fire(),
-      },
-      previousCachedPath,
-    );
   const session = new ProjectSession(
     context.globalStorageUri.fsPath,
     indexOptions,
     async (previousCachedPath) => {
-      // The reload made a new cached copy; the serve on the old one is of no further use. See clearAnswersOf.
-      await clearAnswersOf(previousCachedPath);
+      // The reload made a new cached copy; the serve on the old one is of no further use.
+      const next = session.project;
+      await registry.invalidate(previousCachedPath, {
+        ...(next ? { newCopy: next.cachedPath, source: next.sourcePath } : {}),
+      });
     },
-    loadProblems,
+    (source, problems) => loadProblems(source, problems),
     renderChanges,
-    (source) => names.label(source),
+    (source) => registry.names.label(source),
   );
   context.subscriptions.push(session);
+
+  const registry = new ProjectRegistry({
+    primary: session,
+    extras: {
+      open: async (source) => {
+        const handle = await openProject(source, { cacheDir: context.globalStorageUri.fsPath });
+        const index = await ProjectIndex.build(handle.cachedPath, indexOptions);
+        loadProblems(source, [...handle.problems, ...index.problems()]);
+        const scope = added.opened(source);
+        if (scope) {
+          const open = openGrammar();
+          const main = grammarOf();
+          const message = (use: "shown" | "shared") => {
+            const label = names.among([source], use);
+            return (
+              addedMessage(
+                {
+                  name: label(source),
+                  project: handle.cachedPath,
+                  vernacular: vernacularOf(index),
+                },
+                open && main
+                  ? {
+                      name: label(open.cachedPath),
+                      project: open.cachedPath,
+                      vernacular: vernacularOf(open.index),
+                    }
+                  : undefined,
+              ) +
+              (scope === "global" ? " It is in your user settings, so every window uses it." : "")
+            );
+          };
+          output.appendLine(message("shared"));
+          void vscode.window.showInformationMessage(message("shown"));
+        }
+        return { handle, index };
+      },
+      reindex: (cached) => ProjectIndex.build(cached, indexOptions),
+      onError: (source, e) => {
+        void vscode.window.showErrorMessage(
+          `Vern: cannot open grammar project "${source}": ${String(e)}`,
+        );
+        void added.failed(source).catch(settingRefused);
+      },
+    },
+    engine: {
+      release: (p) => engineSession.release(p),
+      stop: () => engineSession.stop(),
+      resume: () => engineSession.resume(),
+    },
+    workspaceInputs,
+    state: {
+      isChosen: () => isChosen(),
+      isClosed: () => closed(),
+      listed: () => listedProjects(),
+      configuredRaw: () =>
+        vscode.workspace.getConfiguration("vern").get<string[]>("grammarProjects") ?? [],
+      rememberOpen: async (path) => {
+        await state.update(PROJECT_KEY, path);
+        await state.update(CLOSED_KEY, undefined);
+      },
+      rememberClosed: async () => {
+        await state.update(PROJECT_KEY, undefined);
+        await state.update(CLOSED_KEY, true);
+      },
+    },
+    beforeClose: async () => {
+      // A restore that is still opening the saved project finishes first, so it cannot set it again.
+      await restoring;
+    },
+    startScoped: (add) => {
+      const docs = new OpenDocuments<vscode.TextDocument>({
+        log: (line) => output.appendLine(line),
+        source: textSourceOf,
+      });
+      openDocs = docs;
+      add({
+        dispose: () => {
+          if (openDocs === docs) openDocs = undefined;
+          docs.dispose();
+        },
+      });
+      add(connectOpenDocuments(docs, shown, (doc) => analysis?.isVernDocument(doc) ?? false));
+      add(statusItems());
+      add(pollExtras());
+      for (const w of watchConfigFiles()) add(w);
+      add(spell.watchLists());
+      add(words.watchFiles());
+    },
+    onScopedChanged: ({ chosen, started }) => {
+      void vscode.commands.executeCommand("setContext", "vern.projectChosen", chosen);
+      void addedNow().then((list) =>
+        vscode.commands.executeCommand("setContext", "vern.hasAddedProjects", list.length > 0),
+      );
+      if (started) {
+        sweepBackups();
+        void noticeOldWordLists({
+          roots: (vscode.workspace.workspaceFolders ?? []).map((f) => f.uri.fsPath),
+          memento: context.workspaceState,
+          list: (dir) => (existsSync(dir) ? readdirSync(dir) : []),
+          log: (line) => output.appendLine(line),
+          show: (m) =>
+            void vscode.window.showWarningMessage(m, "Show how to keep them").then(async (pick) => {
+              if (!pick) return;
+              // vsce packages CHANGELOG.md as changelog.md; a development host has the original name.
+              const packed = vscode.Uri.joinPath(context.extensionUri, "changelog.md");
+              const notes = existsSync(packed.fsPath)
+                ? packed
+                : vscode.Uri.joinPath(context.extensionUri, "CHANGELOG.md");
+              // The preview editor stays on the notes; `markdown.showPreview` would follow the next Markdown file.
+              await vscode.commands.executeCommand(
+                "vscode.openWith",
+                notes.with({ fragment: "breaking-changes" }),
+                "vscode.markdown.preview.editor",
+              );
+            }),
+        });
+      }
+    },
+    onExtrasChanged: trackExtras,
+  });
+  context.subscriptions.push(registry);
+  const names = registry.names;
+  const loadProblems = (source: string, problems: readonly string[]) =>
+    reportLoadProblems(names.file(source), problems, problemSink, names.file(source, "shared"));
+
+  // Per-project memo eviction on reload (#327, #336, #697) and close (#494) lives inside ProjectRegistry.
+  context.subscriptions.push(
+    registry.onInvalidate(({ reason }) => {
+      if (reason === "close") {
+        for (const n of lexiconNotices.list()) lexiconNotices.forget(n.project);
+        listRefusals.clear();
+        rootsCache.invalidate();
+        engineHint.recovered();
+      }
+      spell.clearCaches();
+      search.reset();
+      analysis?.invalidate();
+      openDocs?.invalidate();
+      if (reason === "close") analysis?.close();
+    }),
+  );
 
   const projectChanged = new vscode.EventEmitter<void>();
   const panGlossChanged = new vscode.EventEmitter<void>();
@@ -361,6 +454,16 @@ export function activate(context: vscode.ExtensionContext): VernApi {
   });
   const engineReady = new vscode.EventEmitter<void>();
   context.subscriptions.push(projectChanged, engineReady);
+  context.subscriptions.push(
+    registry.onEvent((e) => {
+      if (e.kind === "opened" || e.kind === "reloaded" || e.kind === "closed") {
+        projectChanged.fire();
+      }
+      if (e.kind === "removed" || e.kind === "set-changed") {
+        grammarsChanged.fire();
+      }
+    }),
+  );
   const project = () => state.get<string>(PROJECT_KEY);
   const closed = () => state.get<boolean>(CLOSED_KEY) === true;
   /** The projects of `vern.grammarProjects`; none while the workspace is closed (the setting is never edited, #494). */
@@ -414,13 +517,9 @@ export function activate(context: vscode.ExtensionContext): VernApi {
   const rootsRefusals = () =>
     lexiconNotices.list().map((n) => ({ ...n, file: rootsFileOf(n.project) }));
   /** The refused word lists of the grammars open now. */
-  const openRefusals = () =>
-    listRefusals.list(catalogOf(openGrammar(), extraProjects).map((c) => c.project));
+  const openRefusals = () => listRefusals.list(registry.catalog().map((c) => c.project));
   /** A project's own file, not the copy Vern reads. */
-  const sourceOf = (p: string) =>
-    session.project?.cachedPath === p
-      ? session.project.sourcePath
-      : extraProjects.find((x) => x.handle.cachedPath === p)?.source;
+  const sourceOf = (p: string) => registry.sourceOf(p);
   const grammarLabels = (projects: readonly string[]) => {
     const label = names.among(projects);
     return new Map(projects.map((p) => [p, label(p)]));
@@ -488,12 +587,12 @@ export function activate(context: vscode.ExtensionContext): VernApi {
       });
     },
     {
-      open: () => catalogOf(openGrammar(), extraProjects).map((c) => c.project),
+      open: () => registry.catalog().map((c) => c.project),
       grammar: (path, project) => {
         const tag = languageOfListFile(path)?.toLowerCase();
-        const holders = catalogOf(openGrammar(), extraProjects).filter((c) =>
-          c.vernacular.some((v) => v.toLowerCase() === tag),
-        );
+        const holders = registry
+          .catalog()
+          .filter((c) => c.vernacular.some((v) => v.toLowerCase() === tag));
         return holders.length > 1
           ? grammarLabels(holders.map((c) => c.project)).get(project)
           : undefined;
@@ -518,11 +617,8 @@ export function activate(context: vscode.ExtensionContext): VernApi {
     // Tests point this at an empty directory so a developer's own ~/.pangloss cannot change a result.
     userRoot: userConfigRoot(),
     fs: nodeFs,
-    sourceOf: (cached) =>
-      session.project?.cachedPath === cached
-        ? session.project.sourcePath
-        : extraProjects.find((p) => p.handle.cachedPath === cached)?.source,
-    catalog: () => catalogOf(openGrammar(), extraProjects),
+    sourceOf: (cached) => registry.sourceOf(cached),
+    catalog: () => registry.catalog(),
     defaultProject: cachedPath,
     // The workspace's roots file for the project's default language: a respawned serve is handed it again.
     lexiconOf: rootsOf,
@@ -565,54 +661,12 @@ export function activate(context: vscode.ExtensionContext): VernApi {
     session.project && session.index
       ? { cachedPath: session.project.cachedPath, index: session.index }
       : undefined;
-  const grammarProjects = new GrammarProjects({
-    open: async (source) => {
-      const handle = await openProject(source, { cacheDir: context.globalStorageUri.fsPath });
-      const index = await ProjectIndex.build(handle.cachedPath, indexOptions);
-      loadProblems(source, [...handle.problems, ...index.problems()]);
-      const scope = added.opened(source);
-      if (scope) {
-        const open = openGrammar();
-        const main = grammarOf();
-        const message = (use: "shown" | "shared") => {
-          const label = names.among([source], use);
-          return (
-            addedMessage(
-              { name: label(source), project: handle.cachedPath, vernacular: vernacularOf(index) },
-              open && main
-                ? {
-                    name: label(open.cachedPath),
-                    project: open.cachedPath,
-                    vernacular: vernacularOf(open.index),
-                  }
-                : undefined,
-            ) + (scope === "global" ? " It is in your user settings, so every window uses it." : "")
-          );
-        };
-        output.appendLine(message("shared"));
-        void vscode.window.showInformationMessage(message("shown"));
-      }
-      return { handle, index };
-    },
-    reindex: (cached) => ProjectIndex.build(cached, indexOptions),
-    onReplaced: clearAnswersOf,
-    onRemoved: (cached) => {
-      rootsCache.forget(cached);
-      void engineSession.release(cached);
-    },
-    onError: (source, e) => {
-      void vscode.window.showErrorMessage(
-        `Vern: cannot open grammar project "${source}": ${String(e)}`,
-      );
-      void added.failed(source).catch(settingRefused);
-    },
-  });
 
   /** A project's engine (the open project's when none is named). */
   async function engineFor(project?: string): Promise<Result<PanGlossEngine>> {
     await restoring;
     // The one gate: a project named by a command link, an RPC call or a stale list item is loaded only if it is in the catalog.
-    if (project && !catalogOf(openGrammar(), extraProjects).some((c) => c.project === project))
+    if (project && !registry.catalog().some((c) => c.project === project))
       return {
         ok: false,
         error: { code: "no_project", message: `project ${project} is not open` },
@@ -623,41 +677,30 @@ export function activate(context: vscode.ExtensionContext): VernApi {
   /** Makes the open extras equal `vern.grammarProjects` (opens a cached copy each, never starts a serve). */
   async function syncExtras(): Promise<void> {
     await restoring;
-    const configured = listedProjects();
-    syncDepth++;
-    try {
-      if (configured.length > 0 || extraProjects.length > 0)
-        extraProjects = await grammarProjects.sync(configured);
-    } finally {
-      syncDepth--;
-      extrasSynced = true;
-    }
-    trackExtras();
+    await registry.syncExtras();
   }
 
   const grammarsChanged = new vscode.EventEmitter<void>();
   context.subscriptions.push(grammarsChanged);
   // Each extra project is noted, named on the status bar and reloaded like the open one (#336).
   const extraWatchers = new Map<string, vscode.Disposable>();
-  const openSetChanged = openSetChanges();
-  function trackExtras(): void {
+  function trackExtras(extras: readonly GrammarProject[]): void {
     // Which grammars are open decides the refusals shown, whether they are named, and FWMD's writing systems.
     render();
-    if (openSetChanged(extraProjects)) grammarsChanged.fire();
     extraChanges.sync(
-      extraProjects.map((p) => ({
+      extras.map((p) => ({
         source: p.source,
         isStale: () => p.handle.isStale(),
         settled: (ms) => p.handle.settled(ms),
       })),
     );
-    const open = new Set(extraProjects.map((p) => p.source));
+    const open = new Set(extras.map((p) => p.source));
     for (const [source, w] of [...extraWatchers])
       if (!open.has(source)) {
         w.dispose();
         extraWatchers.delete(source);
       }
-    for (const p of extraProjects)
+    for (const p of extras)
       if (!extraWatchers.has(p.source))
         extraWatchers.set(
           p.source,
@@ -683,12 +726,12 @@ export function activate(context: vscode.ExtensionContext): VernApi {
    */
   async function currentCatalog(): Promise<CatalogProject[]> {
     await restoring;
-    return catalogOf(openGrammar(), extraProjects);
+    return registry.catalog();
   }
 
   /** The name, own file and index of a project (the open one when none is named). */
   function grammarOf(project?: string) {
-    return grammarNamed(project, session.project, session.index, extraProjects);
+    return registry.grammarOf(project);
   }
 
   /** What a routed search needs, or undefined when `vern.grammarProjects` adds no project to the open one. */
@@ -697,7 +740,7 @@ export function activate(context: vscode.ExtensionContext): VernApi {
     const catalog = await currentCatalog();
     if (catalog.length < 2) return undefined;
     const indexes = new Map<string, ProjectIndex>([
-      ...extraProjects.map((p): [string, ProjectIndex] => [p.handle.cachedPath, p.index]),
+      ...registry.extras().map((p): [string, ProjectIndex] => [p.handle.cachedPath, p.index]),
     ]);
     const openIndex = session.index;
     const open = cachedPath();
@@ -759,7 +802,7 @@ export function activate(context: vscode.ExtensionContext): VernApi {
       filePath: uri.fsPath,
       tellUnreadable,
       rootsCache,
-      catalog: () => catalogOf(openGrammar(), extraProjects),
+      catalog: () => registry.catalog(),
       startedEngines: (catalog) => engineSession.startedEngines(catalog),
       langOf: defaultTagOf,
       analysis,
@@ -791,12 +834,10 @@ export function activate(context: vscode.ExtensionContext): VernApi {
       workspaceInputs.rootsWatchOptions({
         folder: () => vscode.workspace.workspaceFolders?.[0]?.uri.fsPath,
         startedProjects: () =>
-          engineSession
-            .startedEngines(catalogOf(openGrammar(), extraProjects))
-            .map((e) => e.project),
+          engineSession.startedEngines(registry.catalog()).map((e) => e.project),
         langOf: defaultTagOf,
         fileDiffers: (folder, filePath) => {
-          const catalog = catalogOf(openGrammar(), extraProjects);
+          const catalog = registry.catalog();
           return rootsFileDiffers({
             folder,
             filePath,
@@ -817,9 +858,7 @@ export function activate(context: vscode.ExtensionContext): VernApi {
   function wordListsOf(cached: string): WordListsRequest[] {
     const folder = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
     if (!folder) return [];
-    const tags = catalogOf(openGrammar(), extraProjects).find(
-      (c) => c.project === cached,
-    )?.vernacular;
+    const tags = registry.catalog().find((c) => c.project === cached)?.vernacular;
     return [...new Set(tags ?? [])].flatMap((tag): WordListsRequest[] => {
       const path = wordListPath(folder, tag);
       try {
@@ -858,9 +897,7 @@ export function activate(context: vscode.ExtensionContext): VernApi {
   }
 
   function textPolicyOf(cached: string): TextPolicyRequest[] {
-    const tags = catalogOf(openGrammar(), extraProjects).find(
-      (c) => c.project === cached,
-    )?.vernacular;
+    const tags = registry.catalog().find((c) => c.project === cached)?.vernacular;
     return textPolicyFor(tags ?? [], defaultTagOf(cached));
   }
 
@@ -908,7 +945,6 @@ export function activate(context: vscode.ExtensionContext): VernApi {
         if (!pick || !(await openPicked(pick))) return undefined;
         // The previous project's serve stays resident until idle or evicted, so going back to it is instant.
         render();
-        projectChanged.fire();
         notifyUnsaved((m) => vscode.window.showInformationMessage(m));
         return pick;
       },
@@ -918,7 +954,8 @@ export function activate(context: vscode.ExtensionContext): VernApi {
     vscode.commands.registerCommand("vern.closeProject", closeProject),
     vscode.commands.registerCommand("vern.reloadProject", async () => {
       await syncExtras();
-      if (!session.project && extraProjects.length === 0) {
+      const extras = registry.extras();
+      if (!session.project && extras.length === 0) {
         void vscode.window.showWarningMessage("Vern: no project is open. Run Pick Project first.");
         return;
       }
@@ -930,17 +967,17 @@ export function activate(context: vscode.ExtensionContext): VernApi {
               {
                 source: session.project.sourcePath,
                 state: session.change,
-                reload: () => session.tryReload(),
+                reload: () => registry.reloadPrimary(),
               },
             ]
           : []),
-        ...extraProjects.map((p) => ({
+        ...extras.map((p) => ({
           source: p.source,
           state: extraChanges.stateOf(p.source),
           reload: () =>
             extraChanges.reload(p.source, async () => {
               try {
-                await grammarProjects.reloadProject(p.source);
+                await registry.reloadExtra(p.source);
                 return true;
               } catch (e) {
                 void vscode.window.showErrorMessage(
@@ -1042,6 +1079,7 @@ export function activate(context: vscode.ExtensionContext): VernApi {
     languages,
     rpcCalls,
     openDocs: () => openDocs,
+    onProjectEvent: (l) => registry.onEvent(l),
     label: names.label,
     sharedLabel: names.shared,
   });
@@ -1073,7 +1111,7 @@ export function activate(context: vscode.ExtensionContext): VernApi {
   );
   registerSampleGrammar(context, { log: (line) => output.appendLine(line) });
   registerCspell(context, {
-    vernacularLanguages: () => catalogOf(openGrammar(), extraProjects).flatMap((c) => c.vernacular),
+    vernacularLanguages: () => registry.catalog().flatMap((c) => c.vernacular),
   });
   spellDictionaries = registerSpellDictionaries(context, {
     log: (line) => output.appendLine(line),
@@ -1092,7 +1130,7 @@ export function activate(context: vscode.ExtensionContext): VernApi {
         .map((w) => w.id) ?? [],
     loadedEngines: () =>
       engineSession
-        .startedEngines(catalogOf(openGrammar(), extraProjects))
+        .startedEngines(registry.catalog())
         .map((e) => ({ ...e, defaultTag: defaultTagOf(e.project) })),
     engine: () => ensureEngine(),
     engineReady: engineReady.event,
@@ -1123,8 +1161,8 @@ export function activate(context: vscode.ExtensionContext): VernApi {
     quietEngine,
     hasProject: () => session.project !== undefined && session.index !== undefined,
     defaultVernacular: () => session.index?.ws().find((w) => w.kind === "vern" && w.isDefault)?.id,
-    vernacularLanguages: () => catalogOf(openGrammar(), extraProjects).flatMap((c) => c.vernacular),
-    loadedEngines: () => engineSession.startedEngines(catalogOf(openGrammar(), extraProjects)),
+    vernacularLanguages: () => registry.catalog().flatMap((c) => c.vernacular),
+    loadedEngines: () => engineSession.startedEngines(registry.catalog()),
     panglossBinary: () => resolveBinary(() => panGloss.resolution()),
     addedStems: stemStore,
     onEngineChange: spellChanged.event,
@@ -1151,7 +1189,9 @@ export function activate(context: vscode.ExtensionContext): VernApi {
 
   // Restore the last project quietly; a failure shows once and the user can pick again.
   const lastPick = project();
-  const restoring: Promise<unknown> = lastPick ? session.open(lastPick) : Promise.resolve();
+  const restoring: Promise<unknown> = lastPick
+    ? registry.restorePrimary(lastPick)
+    : Promise.resolve();
 
   /** The engine on the cached copy (it screens and confirms) and the project's lexicon. */
   async function ensureSearch(): Promise<Result<WorkspaceDeps>> {
@@ -1175,13 +1215,9 @@ export function activate(context: vscode.ExtensionContext): VernApi {
     routing,
     session,
     label: names.label,
-    openProjects: () => [
-      ...(session.project ? [session.project.sourcePath] : []),
-      ...extraProjects.map((p) => p.source),
-    ],
-    onGrammarsChanged: grammarsChanged.event,
+    openProjects: () => registry.snapshot().sources as string[],
+    onProjectEvent: (l) => registry.onEvent(l),
     restored: restoring,
-    onProjectChanged: projectChanged.event,
     languages,
     keyboard: spellKeyboard,
     rpcCalls,
@@ -1202,10 +1238,10 @@ export function activate(context: vscode.ExtensionContext): VernApi {
     },
     projectChosen: () => session.project !== undefined && session.index !== undefined,
     writingSystems: () => session.index?.ws() ?? [],
-    otherWritingSystems: () => extraProjects.map((p) => p.index.ws()),
+    otherWritingSystems: () => registry.extras().map((p) => p.index.ws()),
     projectNames: () => [
       ...grammarLabels(
-        [session.project?.cachedPath, ...extraProjects.map((p) => p.handle.cachedPath)].filter(
+        [session.project?.cachedPath, ...registry.extras().map((p) => p.handle.cachedPath)].filter(
           (p) => p !== undefined,
         ),
       ).values(),
@@ -1239,59 +1275,7 @@ export function activate(context: vscode.ExtensionContext): VernApi {
       },
     };
   };
-  // Everything that runs only while a project is chosen (#482), started and stopped together.
-  const scoped = new ProjectScoped((add) => {
-    const docs = new OpenDocuments<vscode.TextDocument>({
-      log: (line) => output.appendLine(line),
-      source: textSourceOf,
-    });
-    openDocs = docs;
-    add({
-      dispose: () => {
-        if (openDocs === docs) openDocs = undefined;
-        docs.dispose();
-      },
-    });
-    add(connectOpenDocuments(docs, shown, (doc) => analysis?.isVernDocument(doc) ?? false));
-    add(statusItems());
-    add(pollExtras());
-    for (const w of watchConfigFiles()) add(w);
-    add(spell.watchLists());
-    add(words.watchFiles());
-  });
-  context.subscriptions.push(scoped);
-  const syncScoped = () => {
-    const wasRunning = scoped.running;
-    scoped.update(isChosen());
-    void vscode.commands.executeCommand("setContext", "vern.projectChosen", isChosen());
-    void addedNow().then((list) =>
-      vscode.commands.executeCommand("setContext", "vern.hasAddedProjects", list.length > 0),
-    );
-    if (scoped.running && !wasRunning) {
-      sweepBackups();
-      void noticeOldWordLists({
-        roots: (vscode.workspace.workspaceFolders ?? []).map((f) => f.uri.fsPath),
-        memento: context.workspaceState,
-        list: (dir) => (existsSync(dir) ? readdirSync(dir) : []),
-        log: (line) => output.appendLine(line),
-        show: (m) =>
-          void vscode.window.showWarningMessage(m, "Show how to keep them").then(async (pick) => {
-            if (!pick) return;
-            // vsce packages CHANGELOG.md as changelog.md; a development host has the original name.
-            const packed = vscode.Uri.joinPath(context.extensionUri, "changelog.md");
-            const notes = existsSync(packed.fsPath)
-              ? packed
-              : vscode.Uri.joinPath(context.extensionUri, "CHANGELOG.md");
-            // The preview editor stays on the notes; `markdown.showPreview` would follow the next Markdown file.
-            await vscode.commands.executeCommand(
-              "vscode.openWith",
-              notes.with({ fragment: "breaking-changes" }),
-              "vscode.markdown.preview.editor",
-            );
-          }),
-      });
-    }
-  };
+  const syncScoped = () => registry.syncScoped();
   resync();
   const settingList = () =>
     vscode.workspace.getConfiguration("vern").get<string[]>("grammarProjects") ?? [];
@@ -1318,61 +1302,15 @@ export function activate(context: vscode.ExtensionContext): VernApi {
   );
 
   async function openPicked(path: string): Promise<boolean> {
-    // After a close and before this pick, nothing else runs (a pick waits for a close in progress and the reverse).
-    return lifecycle.choose(async () => {
-      const wasClosed = closed();
-      if (wasClosed) pickingDepth++;
-      try {
-        if (!(await session.open(path))) return false;
-        await state.update(PROJECT_KEY, path);
-        await state.update(CLOSED_KEY, undefined);
-        if (wasClosed) extrasSynced = false;
-      } finally {
-        if (wasClosed) pickingDepth--;
-      }
-      syncScoped();
-      // A project listed in `vern.grammarProjects` comes back with the pick, as at start.
-      if (wasClosed) resync();
-      return true;
-    });
+    const wasClosed = closed();
+    const ok = await registry.openPrimary(path);
+    if (ok && wasClosed) resync();
+    return ok;
   }
-
-  /** Lets the chosen project go (#494); see close-project.ts for the order. */
-  const lifecycle: ProjectLifecycle = new ProjectLifecycle(
-    {
-      remember: async () => {
-        // A restore that is still opening the saved project finishes first, so it cannot set it again.
-        await restoring;
-        closingCopy = session.project?.cachedPath;
-        await state.update(PROJECT_KEY, undefined);
-        await state.update(CLOSED_KEY, true);
-      },
-      stopScoped: () => syncScoped(),
-      releaseOpen: () => session.close(),
-      releaseExtras: async () => {
-        extraProjects = await grammarProjects.sync([]);
-        extrasSynced = true;
-        trackExtras();
-      },
-      stopEngines: () => engineSession.stop(),
-      resumeEngines: () => engineSession.resume(),
-      forgetAnswers: async () => {
-        for (const n of lexiconNotices.list()) lexiconNotices.forget(n.project);
-        listRefusals.clear();
-        rootsCache.invalidate();
-        workspaceInputs.clearAll();
-        engineHint.recovered();
-        await clearAnswersOf(closingCopy ?? "");
-        analysis?.close();
-      },
-    },
-    isChosen,
-  );
-  let closingCopy: string | undefined;
 
   /** "Close project": true when a project was closed, false when none was chosen. */
   async function closeProject(): Promise<boolean> {
-    return lifecycle.close();
+    return registry.close();
   }
 
   /**
@@ -1387,7 +1325,7 @@ export function activate(context: vscode.ExtensionContext): VernApi {
         pickProject: () =>
           vscode.commands.executeCommand<string | undefined>("vern.pickProject", arg),
         listed: listedProjects,
-        open: () => extraProjects.map((p) => p.source),
+        open: () => registry.extras().map((p) => p.source),
         label: names.label,
         choose: async (exclude, unopened) =>
           chooseProject({ ...(await projectChoiceInput(addProjectUi)), exclude, unopened }),
@@ -1494,7 +1432,7 @@ export function activate(context: vscode.ExtensionContext): VernApi {
   /** Projects open now (the picked one and the grammar projects): their copies are never removed. */
   const openProjectPaths = () => [
     ...(project() ? [project() as string] : []),
-    ...extraProjects.map((p) => p.source),
+    ...registry.extras().map((p) => p.source),
   ];
 
   /**
@@ -1676,8 +1614,7 @@ export function activate(context: vscode.ExtensionContext): VernApi {
     dictionaryTags: () => spellDictionaries?.dictionaries.packs().map((p) => p.language) ?? [],
     dictionaryFlag: () => engineSession.dictionaryFlag(),
     engine: { epoch: () => engineSession.epoch, settled: () => engineSession.whenSettled() },
-    onProjectChanged: projectChanged.event,
-    onGrammarsChanged: grammarsChanged.event,
+    onProjectEvent: (l) => registry.onEvent(l),
     log: (line) => output.appendLine(line),
   });
 
@@ -1695,8 +1632,7 @@ export function activate(context: vscode.ExtensionContext): VernApi {
     sourceOf,
     spell,
     lexiconNotices,
-    onProjectChanged: projectChanged.event,
-    onGrammarsChanged: grammarsChanged.event,
+    onProjectEvent: (l) => registry.onEvent(l),
     rpcCalls,
     log: (line) => output.appendLine(line),
   });
@@ -1775,7 +1711,7 @@ export function activate(context: vscode.ExtensionContext): VernApi {
       await extraChanges.check();
     },
     extraProjects: () =>
-      extraProjects.map((p) => ({ source: p.source, cachedPath: p.handle.cachedPath })),
+      registry.extras().map((p) => ({ source: p.source, cachedPath: p.handle.cachedPath })),
     rpcCalls,
     engineState,
     outputTrace: () => trace,
@@ -1786,7 +1722,7 @@ export function activate(context: vscode.ExtensionContext): VernApi {
       const t = statusItem?.tooltip;
       return typeof t === "string" ? t : (t?.value ?? "");
     },
-    projectScopedRunning: () => scoped.running,
+    projectScopedRunning: () => registry.scopedRunning,
     grammarChangeStatus: () => {
       const v = grammarChangeStatus(
         [

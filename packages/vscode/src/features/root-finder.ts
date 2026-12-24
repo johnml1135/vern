@@ -10,6 +10,7 @@ import type { Api, Handlers } from "@vern/ui/host";
 import * as vscode from "vscode";
 import { type StemStoreDeps, storeTarget } from "../added-stems.ts";
 import type { LexiconNotices } from "../lexicon-notices.ts";
+import type { ProjectEvent, ProjectSetSnapshot } from "../project-registry.ts";
 import { RootFinderController } from "../root-finder-controller.ts";
 import { pageRoot, wirePage } from "../webview-panel.ts";
 import type { SpellFeature } from "./spellcheck.ts";
@@ -37,9 +38,8 @@ export interface RootFinderDeps {
   spell: Pick<SpellFeature, "clearCaches" | "refreshAll" | "ignoreWords">;
   /** PanGloss's refusals of a resent lexicon; the view shows them. */
   lexiconNotices: LexiconNotices;
-  onProjectChanged: vscode.Event<void>;
-  /** An added project was opened, removed or reloaded. */
-  onGrammarsChanged: vscode.Event<void>;
+  /** Typed project lifecycle events from `ProjectRegistry`. */
+  onProjectEvent: (listener: (event: ProjectEvent) => void) => vscode.Disposable;
   rpcCalls: (keyof Api)[];
   log(line: string): void;
 }
@@ -128,56 +128,41 @@ export function register(
     log: deps.log,
   });
 
-  /** The grammars the view last offered and their default; undefined until it was first opened. */
-  let offered: readonly CatalogProject[] | undefined;
-  let offeredDefault: string | undefined;
-  /** The source `.fwdata` path of each copy offered last, so a reload (new copy, same source) is told from a close. */
-  let offeredSources = new Map<string, string>();
-  const refreshProjects = async (read?: {
-    catalog: CatalogProject[];
-    defaultProject: string | undefined;
-  }) => {
-    const catalog = read ? read.catalog : await deps.catalog();
-    const defaultProject = read ? read.defaultProject : deps.defaultProject();
-    offered = catalog;
-    offeredDefault = defaultProject;
-    offeredSources = new Map(
-      catalog.flatMap((c) => {
-        const s = deps.sourceOf(c.project);
-        return s ? [[c.project, s] as const] : [];
-      }),
-    );
-    projects = catalog.map((c) => ({ project: c.project, label: deps.label(c.project) }));
+  /** The last project set snapshot offered by the view; undefined until it was first opened. */
+  let shownSet: Pick<ProjectSetSnapshot, "catalog" | "defaultCopy"> | undefined;
+  const applySet = (next: Pick<ProjectSetSnapshot, "catalog" | "defaultCopy">) => {
+    shownSet = next;
+    projects = next.catalog.map((c) => ({ project: c.project, label: deps.label(c.project) }));
+  };
+  const refreshProjects = async () => {
+    applySet({ catalog: await deps.catalog(), defaultCopy: deps.defaultProject() });
   };
 
   let syncing: Promise<void> = Promise.resolve();
-  const syncCatalog = () => {
-    if (offered === undefined) return;
-    // One update at a time so close projectChanged/grammarsChanged events compare against the state the prior one left.
+  const handleProjectEvent = (event: ProjectEvent) => {
+    if (shownSet === undefined) return;
+    // One update at a time so close events compare against the state the prior one left.
     const next = syncing.then(async () => {
-      if (offered === undefined) return;
-      const before = offered;
-      const beforeDefault = offeredDefault;
-      const beforeSources = offeredSources;
-      const catalog = await deps.catalog();
-      const nextDefault = deps.defaultProject();
+      if (shownSet === undefined) return;
+      const before = shownSet;
+      const catalog = event.set.catalog;
+      const nextDefault = event.set.defaultCopy;
       const shownFor = controller.state().project;
       // A run, its rows and the rejected ones are kept unless the words of the language in the view change.
-      const tags = [...before, ...catalog].flatMap((c) => c.vernacular);
+      const tags = [...before.catalog, ...catalog].flatMap((c) => c.vernacular);
       const same =
         shownFor !== undefined &&
-        usedBy(before, shownFor, tags, beforeDefault) ===
+        usedBy(before.catalog, shownFor, tags, before.defaultCopy) ===
           usedBy(catalog, shownFor, tags, nextDefault);
       const was =
         (shownFor &&
           (deps.label(shownFor) || projects.find((p) => p.project === shownFor)?.label)) ||
         "";
-      const prevSource = shownFor ? beforeSources.get(shownFor) : undefined;
       const replacement =
-        shownFor && !catalog.some((c) => c.project === shownFor) && prevSource
-          ? catalog.find((c) => deps.sourceOf(c.project) === prevSource)?.project
+        event.kind === "reloaded" && shownFor !== undefined && shownFor === event.oldCopy
+          ? event.newCopy
           : undefined;
-      await refreshProjects({ catalog, defaultProject: nextDefault });
+      applySet({ catalog, defaultCopy: nextDefault });
       // The scan is shared: it is read again for the new grammars before this view next reads from it.
       deps.words.follow(catalog);
       if (same) return notify();
@@ -267,8 +252,7 @@ export function register(
       // A resolved view that is hidden reads nothing (the Words view reads nothing hidden either).
       if (view) void controller.rescan(view.visible);
     }),
-    deps.onProjectChanged(syncCatalog),
-    deps.onGrammarsChanged(syncCatalog),
+    deps.onProjectEvent(handleProjectEvent),
   );
   return { controller };
 }

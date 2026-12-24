@@ -32,7 +32,7 @@ docs.onChange / onClose / onInvalidate; docs.invalidate(); docs.dispose();
 - **The version, and the drop.** A result whose version has moved is never published: `doc.isCurrent(version)` and `doc.publish(version, fn)` gate late answers.
 - **One abort scope per version.** `doc.signal` aborts on the next edit and on close; `doc.scope(token)` combines `doc.signal` with a VS Code `CancellationToken` and disposes its `onCancellationRequested` listener in `finally`.
 - **A throw is contained.** A handler or publish callback that throws is logged and the others still run.
-- **Lazy outline caching.** Repeated hovers or lookups on the same version reuse the cached `BlockOutline`, and `invalidate()` clears cached outlines on project reload or settings/config changes (`reloadGrammar` / `clearAnswersOf`).
+- **Lazy outline caching.** Repeated hovers or lookups on the same version reuse the cached `BlockOutline`, and `invalidate()` clears cached outlines on project reload or settings/config changes (`ProjectRegistry.invalidate` / `onInvalidate`).
 
 ## What consumers no longer do
 

@@ -192,7 +192,6 @@ function setup(
   const engine = { epoch: 0, gate: Promise.resolve() };
   let gate: Promise<void> = Promise.resolve();
   const subs: { dispose(): void }[] = [];
-  const projectChanged = { event: () => ({ dispose() {} }) };
   let grammars: () => void = () => {};
   const catalog = { now: [{ project: "p", vernacular: ["x"] }] };
   const changed = openSetChanges();
@@ -234,8 +233,8 @@ function setup(
         announce();
         return catalog.now;
       },
-      onGrammarsChanged: (l: () => void) => {
-        grammars = l;
+      onProjectEvent: (l: (e: { kind: string; set: { catalog: unknown[] } }) => void) => {
+        grammars = () => l({ kind: "set-changed", set: { catalog: catalog.now } });
         return { dispose() {} };
       },
       defaultProject: () => undefined,
@@ -262,7 +261,6 @@ function setup(
       dictionaryTags: () => [],
       dictionaryFlag: () => false,
       engine: { epoch: () => engine.epoch, settled: () => engine.gate },
-      onProjectChanged: projectChanged.event,
       chosen: () => chosen.now,
       log: (line: string) => void log.push(line),
     } as never,

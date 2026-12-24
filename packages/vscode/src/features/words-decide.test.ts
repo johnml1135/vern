@@ -310,11 +310,10 @@ async function setup(opts?: {
       dictionaryTags: () => [],
       dictionaryFlag: () => false,
       engine: { epoch: () => 0, settled: () => Promise.resolve() },
-      onProjectChanged: (l: () => void) => {
-        h.state.projectChangedListener = l;
+      onProjectEvent: (l: (e: { kind: string }) => void) => {
+        h.state.projectChangedListener = () => l({ kind: "opened" });
         return { dispose() {} };
       },
-      onGrammarsChanged: () => ({ dispose() {} }),
       addRoots: async () => undefined,
       chosen: () => true,
       log: () => {},

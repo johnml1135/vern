@@ -305,7 +305,7 @@ export class WorkspaceInputs {
   }
 
   /**
-   * Clears all per-project state when a grammar reloads or closes (`clearAnswersOf` / `reloadGrammar`).
+   * Clears all per-project state when a grammar reloads, is removed, or closes (`ProjectRegistry`).
    * - Clears forward `word-lists` sent records so a removed/swapped file is never masked by a previous grammar's
    *   snapshot (#697), while removing only `project` from `#listPathsByDoc` so other grammars' in-flight
    *   refusal/taken callbacks are never dropped.

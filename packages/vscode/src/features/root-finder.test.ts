@@ -18,6 +18,7 @@ vi.mock("vscode", () => ({
 }));
 vi.mock("../webview-panel.ts", () => ({ pageRoot: () => "", wirePage: () => {} }));
 
+import type { ProjectEvent } from "../project-registry.ts";
 import { register } from "./root-finder.ts";
 
 const settle = () => new Promise((r) => setTimeout(r, 0));
@@ -53,8 +54,14 @@ async function setup() {
   const words = { now: ["kitabu", "kiti"] };
   const log: string[] = [];
   let posted = 0;
-  let grammars = () => {};
-  let projectChanged = () => {};
+  let onEvent = (_e: ProjectEvent) => {};
+  const snapshotOf = () => ({
+    entries: [],
+    defaultCopy: defaultProj.now,
+    defaultSource: defaultProj.now ? (sources.get(defaultProj.now) ?? defaultProj.now) : undefined,
+    catalog: catalog.now,
+    sources: catalog.now.map((c) => sources.get(c.project) ?? c.project),
+  });
   const feature = register(
     { subscriptions: [] } as never,
     {
@@ -85,12 +92,8 @@ async function setup() {
           : (sources.get(p) ?? p),
       sharedLabel: (p: string) => p,
       lexiconNotices: { get: () => undefined, onChange: () => () => {} },
-      onProjectChanged: (l: () => void) => {
-        projectChanged = l;
-        return { dispose() {} };
-      },
-      onGrammarsChanged: (l: () => void) => {
-        grammars = l;
+      onProjectEvent: (l: (e: ProjectEvent) => void) => {
+        onEvent = l;
         return { dispose() {} };
       },
       rpcCalls: [],
@@ -134,14 +137,68 @@ async function setup() {
       disposed();
     },
     openGrammars: async (...open: Open[]) => {
+      const before = catalog.now;
       catalog.now = catalogOf(open);
-      grammars();
+      const removed = before.filter((b) => !catalog.now.some((c) => c.project === b.project));
+      const set = snapshotOf();
+      if (
+        removed.length > 0 &&
+        catalog.now.every((c) => before.some((b) => b.project === c.project))
+      ) {
+        for (const r of removed)
+          onEvent({
+            kind: "removed",
+            oldCopy: r.project,
+            source: sources.get(r.project) ?? r.project,
+            set,
+          });
+      } else {
+        onEvent({ kind: "set-changed", set });
+      }
       await settle();
     },
     changeProject: async (nextDefault: string | undefined, ...open: Open[]) => {
+      const prevCatalog = catalog.now;
+      const prevDefault = defaultProj.now;
       defaultProj.now = nextDefault;
       catalog.now = catalogOf(open);
-      projectChanged();
+      const set = snapshotOf();
+      if (nextDefault === undefined && catalog.now.length === 0) {
+        onEvent({ kind: "closed", ...(prevDefault ? { oldCopy: prevDefault } : {}), set });
+      } else {
+        const reloadedPair = prevCatalog.find((b) => {
+          const src = sources.get(b.project);
+          return (
+            src !== undefined &&
+            !catalog.now.some((c) => c.project === b.project) &&
+            catalog.now.some((c) => sources.get(c.project) === src)
+          );
+        });
+        if (reloadedPair) {
+          const src = sources.get(reloadedPair.project) as string;
+          const next = catalog.now.find((c) => sources.get(c.project) === src) as {
+            project: string;
+          };
+          onEvent({
+            kind: "reloaded",
+            oldCopy: reloadedPair.project,
+            newCopy: next.project,
+            source: src,
+            set,
+          });
+        } else {
+          onEvent({
+            kind: "opened",
+            ...(prevDefault
+              ? { oldCopy: prevDefault, oldSource: sources.get(prevDefault) ?? prevDefault }
+              : {}),
+            ...(nextDefault
+              ? { newCopy: nextDefault, source: sources.get(nextDefault) ?? nextDefault }
+              : {}),
+            set,
+          });
+        }
+      }
       await settle();
     },
     setVisible: async (visible: boolean) => {

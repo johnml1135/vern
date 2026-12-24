@@ -8,6 +8,7 @@ import type {
 } from "@vern/engine";
 import type { Api } from "@vern/ui/host";
 import { describe, expect, it, vi } from "vitest";
+import type { ProjectEvent } from "../project-registry.ts";
 import { RootsCache } from "../roots-cache.ts";
 
 const h = vi.hoisted(() => ({
@@ -270,6 +271,7 @@ function setup() {
   const onRootsChanged = vi.fn((p?: string) => {
     rootsCache.forget(p ?? session.project.cachedPath);
   });
+  let projectListener = (_e: ProjectEvent) => {};
   const feature = register(
     {
       subscriptions: [],
@@ -289,6 +291,10 @@ function setup() {
       addedWords,
       onRootsChanged,
       editAddedWords,
+      onProjectEvent: (l: (e: ProjectEvent) => void) => {
+        projectListener = l;
+        return { dispose() {} };
+      },
       log: () => {},
       rpcCalls: [],
     } as never,
@@ -334,6 +340,7 @@ function setup() {
     rootsCache,
     docs,
     readSpy,
+    emitProjectEvent: (e: ProjectEvent) => projectListener(e),
     show,
     client,
   };
@@ -499,7 +506,7 @@ describe("analysis host wiring for Added stems (#718)", () => {
     expect(t.readSpy).toHaveBeenCalledTimes(readsBefore);
   });
 
-  it("unwatches the old open project's engine on invalidate so a late onLexicon cannot evict B (after syncGrammar)", async () => {
+  it("unwatches the old open project's engine on ProjectRegistry opened event so a late onLexicon cannot evict B", async () => {
     const t = setup();
     await t.show({ word: "zog" });
     t.rootsCache.get(PROJ_B);
@@ -507,7 +514,20 @@ describe("analysis host wiring for Added stems (#718)", () => {
 
     t.session.project = { cachedPath: PROJ_B, sourcePath: "/src/b.fwdata" };
     t.grammars.delete(PROJ_A);
-    // Force syncGrammar() -> controller.invalidate() before the stale engine emits.
+    t.emitProjectEvent({
+      kind: "opened",
+      oldCopy: PROJ_A,
+      oldSource: "/src/a.fwdata",
+      newCopy: PROJ_B,
+      source: "/src/b.fwdata",
+      set: {
+        entries: [],
+        defaultCopy: PROJ_B,
+        defaultSource: "/src/b.fwdata",
+        catalog: [],
+        sources: ["/src/b.fwdata"],
+      },
+    });
     const rpc = t.client();
     await rpc.call("analysis.current", undefined);
     t.onRootsChanged.mockClear();

@@ -167,8 +167,7 @@ const feature = () =>
     { subscriptions: [], extensionPath: h.root } as never,
     {
       session: {},
-      onProjectChanged: () => ({ dispose() {} }),
-      onGrammarsChanged: () => ({ dispose() {} }),
+      onProjectEvent: () => ({ dispose() {} }),
       restored: Promise.resolve(),
     } as never,
   );

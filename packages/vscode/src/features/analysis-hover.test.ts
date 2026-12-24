@@ -1,8 +1,8 @@
 import { type AnalyzeOptions, FakeEngine, type WordAnalysis } from "@vern/engine";
 import { describe, expect, it, vi } from "vitest";
-import { reloadGrammar } from "../grammar-reload.ts";
 import { OpenDocuments } from "../open-documents.ts";
 import { textSourceOf } from "../open-documents-adapter.ts";
+import { ProjectRegistry } from "../project-registry.ts";
 
 // Only what the hover provider touches is real: the feature's own code, its controller, OpenDocuments and the fake engine.
 const h = vi.hoisted(() => ({ providers: [] as { provideHover: (...a: never[]) => unknown }[] }));
@@ -440,19 +440,40 @@ describe("hover block reading via OpenDocuments (Step 2)", () => {
     await provider.provideHover(doc as never, new vscode.Position(0, 2) as never, token as never);
     const before = await outlineSpy.mock.results[0]?.value;
 
-    // Clear via reloadGrammar (what clearAnswersOf runs).
-    await reloadGrammar(
-      {
-        engine: { release: async () => {} },
-        workspaceInputs: { clearProject: () => {} },
-        spell: { clearCaches: () => {} },
-        search: { reset: () => {} },
-        analysis: feature,
-        openDocs,
-        announce: () => {},
+    // Clear via ProjectRegistry.invalidate (what clearAnswersOf runs on reload).
+    const registry = new ProjectRegistry({
+      primary: {
+        project: undefined,
+        index: undefined,
+        change: { kind: "current" },
+        open: async () => true,
+        close: () => {},
+        tryReload: async () => "nothing-open",
       },
-      "/c",
-    );
+      extras: {
+        open: async () => {
+          throw new Error("unused");
+        },
+        reindex: async () => {
+          throw new Error("unused");
+        },
+      },
+      engine: { release: async () => {}, stop: async () => {}, resume: () => {} },
+      workspaceInputs: { clearProject: () => {}, clearAll: () => {} },
+      state: {
+        isChosen: () => true,
+        isClosed: () => false,
+        listed: () => [],
+        configuredRaw: () => [],
+        rememberOpen: async () => {},
+        rememberClosed: async () => {},
+      },
+    });
+    registry.onInvalidate(() => {
+      feature.invalidate();
+      openDocs.invalidate();
+    });
+    await registry.invalidate("/c");
 
     doc.getTextCalls.length = 0;
     const gammaLine = doc.lineCount - 1;
