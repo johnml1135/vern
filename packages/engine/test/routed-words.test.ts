@@ -511,3 +511,108 @@ describe("routedWordsInExtraction (block-level reading with headText only)", () 
     expect(asked).toEqual([]);
   });
 });
+
+describe("unroutedNoLanguageWords range clipping and blind mode (#680)", () => {
+  const TA = "/cache/ta.fwdata";
+  const taRouting = async (extra: Partial<WordRouting> = {}) => {
+    const { r } = await routing({
+      catalog: [{ project: TA, vernacular: ["ta"] }],
+      defaultProject: TA,
+      sources: (f) => languageSourcesFor({ projectDefault: "ta" }, f),
+      ...extra,
+    });
+    return r;
+  };
+  const head = '---\nfwmd: 1\nvernacular: "ta"\n---\n\n';
+  const spanRange = (raw: string, needle: string): readonly [number, number] => {
+    const from = raw.indexOf(needle);
+    if (from < 0) throw new Error(`missing needle: ${needle}`);
+    return [from, from + needle.length];
+  };
+
+  it("excludes touching untagged spans for non-empty ranges", async () => {
+    const r = await taRouting();
+    for (const body of ["Hello[மரம்]{.v}\n", "[மரம்]{.v}Hello\n"]) {
+      const raw = `${head}${body}`;
+      const got = await routedWordsOfText(
+        { path: "docs/x.fw.md", text: raw },
+        { routing: r, range: spanRange(raw, "[மரம்]{.v}") },
+      );
+      expect(got.ok && got.value.words.map((w) => w.text)).toEqual(["மரம்"]);
+      expect(got.ok && got.value.unrouted).toBe(0);
+      expect(got.ok && got.value.unroutedNoLanguageWords).toBe(0);
+    }
+  });
+
+  it("clips untagged span text to the selected range and counts whitespace-only as 0", async () => {
+    const r = await taRouting();
+    const ten = "one two three four five six seven eight nine ten";
+    const raw = `${head}${ten}\n`;
+    const part = await routedWordsOfText(
+      { path: "docs/x.fw.md", text: raw },
+      { routing: r, range: spanRange(raw, "two three") },
+    );
+    expect(part.ok && part.value.unroutedNoLanguageWords).toBe(2);
+
+    const spaceOnly = await routedWordsOfText(
+      { path: "docs/x.fw.md", text: raw },
+      { routing: r, range: [raw.indexOf("two") - 1, raw.indexOf("two")] },
+    );
+    expect(spaceOnly.ok && spaceOnly.value.unroutedNoLanguageWords).toBe(0);
+
+    const gapRaw = `${head}Hello [மரம்]{.v}\n`;
+    const gap = await routedWordsOfText(
+      { path: "docs/x.fw.md", text: gapRaw },
+      { routing: r, range: [gapRaw.indexOf("Hello") + 5, gapRaw.indexOf("[மரம்]{.v}")] },
+    );
+    expect(gap.ok && gap.value.words).toEqual([]);
+    expect(gap.ok && gap.value.unroutedNoLanguageWords).toBe(0);
+  });
+
+  it("does not count words as no-language in blind mode (no sources with multiple projects)", async () => {
+    const { r } = await routing({
+      catalog,
+      defaultProject: SWH,
+      sources: undefined,
+    });
+    const plain = await routedWordsOfText(
+      { path: "note.md", text: "hello world" },
+      { routing: r, range: [0, 5] },
+    );
+    expect(plain.ok && plain.value.unrouted).toBeGreaterThan(0);
+    expect(plain.ok && plain.value.unroutedNoLanguageWords).toBe(0);
+
+    const tagged = await routedWordsOfText(
+      { path: "docs/x.fw.md", text: `${head}[bonjour]{lang=fr}\n` },
+      { routing: r },
+    );
+    expect(tagged.ok && tagged.value.unrouted).toBeGreaterThan(0);
+    expect(tagged.ok && tagged.value.unroutedNoLanguageWords).toBe(0);
+  });
+
+  it("keeps closed point probes in routedWordInExtraction unchanged", async () => {
+    const r = await taRouting();
+    const raw = `${head}Hello[மரம்]{.v}\n`;
+    const extraction = await extractSource({ path: "docs/x.fw.md", text: raw }, {});
+    expect(extraction.ok && extraction.value).toBeTruthy();
+    if (!extraction.ok || !extraction.value) return;
+    // Closed point probe right at Hello's end offset still hits the untagged span.
+    const atHelloEnd = raw.indexOf("[மரம்]{.v}");
+    const edge = await routedWordInExtraction(
+      extraction.value,
+      { path: "docs/x.fw.md", headText: head },
+      atHelloEnd,
+      { routing: r },
+    );
+    expect(edge.ok && edge.value.unrouted).toBe(true);
+
+    // Inside the tagged word still finds மரம்.
+    const inside = await routedWordInExtraction(
+      extraction.value,
+      { path: "docs/x.fw.md", headText: head },
+      raw.indexOf("மரம்"),
+      { routing: r },
+    );
+    expect(inside.ok && inside.value.word?.text).toBe("மரம்");
+  });
+});

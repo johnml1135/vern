@@ -43,7 +43,7 @@ function* piecesOf(
   yield { span, at, text: text.slice(at, to) };
 }
 
-const isHighSurrogate = (c: number): boolean => c >= 0xd800 && c <= 0xdbff;
+export const isHighSurrogate = (c: number): boolean => c >= 0xd800 && c <= 0xdbff;
 
 /** JSON cannot carry a lone surrogate to serve; U+FFFD has the same length and is not a letter. */
 const wellFormed = (s: string): string =>
@@ -116,7 +116,7 @@ async function segmentPieces(
 export const WINDOW_PAD = 256;
 
 /** Smallest decoded index of `span` whose raw offset is at least `raw` (the span's length if none). */
-function decodedAtOrAfter(span: Extraction["spans"][number], raw: number): number {
+export function decodedAtOrAfter(span: Extraction["spans"][number], raw: number): number {
   let lo = 0;
   let hi = span.text.length;
   while (lo < hi) {

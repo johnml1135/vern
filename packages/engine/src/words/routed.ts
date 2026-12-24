@@ -11,7 +11,7 @@ import type { Result } from "../types.ts";
 import { extractFiles } from "./extract.ts";
 import type { WordsOptions } from "./text.ts";
 import type { RawWord, SourceFile, VernacularFilter } from "./types.ts";
-import { WINDOW_PAD, wordsOfExtraction } from "./words.ts";
+import { decodedAtOrAfter, isHighSurrogate, WINDOW_PAD, wordsOfExtraction } from "./words.ts";
 
 /** Where a span's words are read and analysed: the projects it may go to and how to reach one's engine. */
 export interface WordRouting {
@@ -78,8 +78,22 @@ export interface RoutedRead {
 const wordCount = (text: string): number =>
   text.match(/[\p{L}\p{M}\p{N}]+(?:[-\u2010\u2011][\p{L}\p{M}\p{N}]+)*/gu)?.length ?? 0;
 
+// Non-empty ranges are half-open [a, b) so touching spans are excluded; point probes [a, a] stay closed.
 const overlaps = (span: Extraction["spans"][number], [a, b]: readonly [number, number]) =>
-  !(span.raw[1] < a || span.raw[0] > b);
+  a < b ? !(span.raw[1] <= a || span.raw[0] >= b) : !(span.raw[1] < a || span.raw[0] > b);
+
+/** Decoded substring of `span` whose raw offsets fall inside half-open `[a, b)`. */
+function clippedSpanText(
+  span: Extraction["spans"][number],
+  [a, b]: readonly [number, number],
+): string {
+  const text = span.text;
+  let from = decodedAtOrAfter(span, a);
+  let to = decodedAtOrAfter(span, b);
+  if (from > 0 && isHighSurrogate(text.charCodeAt(from - 1))) from--;
+  if (to < text.length && isHighSurrogate(text.charCodeAt(to - 1))) to++;
+  return from < to ? text.slice(from, to) : "";
+}
 
 function plan(
   extraction: Extraction,
@@ -108,7 +122,10 @@ function plan(
     else {
       unrouted++;
       for (const l of languages) unroutedLanguages.add(l);
-      if (languages.length === 0) unroutedNoLanguageWords += wordCount(span.text);
+      if (!blind && sources && languages.length === 0) {
+        const text = window && window[0] < window[1] ? clippedSpanText(span, window) : span.text;
+        unroutedNoLanguageWords += wordCount(text);
+      }
     }
   }
   return {
