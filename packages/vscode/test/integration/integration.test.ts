@@ -880,10 +880,10 @@ suite("vern integration on the tam sample", () => {
     // Clear notifications before switching to the proxy so we never delete its once-per-session refusal toast if VS
     // Code's own lightbulb triggers `suggest` as soon as the file opens (#634).
     await vscode.commands.executeCommand("notifications.clearAll");
-    await vscode.commands.executeCommand("notifications.hideToasts");
     await setSetting("pangloss.path", proxy);
     const cdpPort = Number(process.env.VERN_INTEGRATION_CDP_PORT ?? 0);
     let workbench: Workbench | undefined;
+    let showedList = false;
     try {
       const doc = await vscode.workspace.openTextDocument(file(m.story.file));
       const editor = await vscode.window.showTextDocument(doc);
@@ -928,6 +928,13 @@ suite("vern integration on the tam sample", () => {
       for (;;) {
         const logSeen = api.outputTrace().some((l) => l.includes(refusalText));
         warnings = workbench ? await workbench.texts(".notification-list-item-message") : [];
+        if (workbench && logSeen && !showedList && !warnings.some((w) => w.includes(refusalText))) {
+          // A toast that auto-hid, collapsed, or was not shown in the toast container still lives in the list.
+          await vscode.commands.executeCommand("notifications.showList");
+          showedList = true;
+          await sleep(200);
+          warnings = await workbench.texts(".notification-list-item-message");
+        }
         const warningSeen: boolean | "unavailable" = workbench
           ? warnings.some((w) => w.includes(refusalText))
           : "unavailable";
@@ -956,11 +963,20 @@ suite("vern integration on the tam sample", () => {
               : !logSeen
                 ? "log line"
                 : "warning";
-          const held = {
+          const toastText: string[] = workbench
+            ? await workbench
+                .texts(
+                  ".notifications-toasts, .notifications-center, .notification-toast-container",
+                )
+                .catch((e: unknown) => [`toastText failed: ${String(e)}`])
+            : [];
+          const held: Record<string, unknown> = {
             missing,
             logSeen,
             warningSeen,
+            showedList,
             warnings,
+            toastText,
             actions: [...seenActionTitles],
             spell: api.spellStatusText(),
             engines: api.loadedProjects().map((p) => p.state.kind),
@@ -997,6 +1013,7 @@ suite("vern integration on the tam sample", () => {
         keepNotifications: true,
       });
     } finally {
+      if (showedList) await vscode.commands.executeCommand("notifications.hideList");
       workbench?.close();
       await setSetting("pangloss.path", bin as string);
       await vscode.commands.executeCommand("workbench.action.closeAllEditors");
