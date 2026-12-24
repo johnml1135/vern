@@ -140,6 +140,9 @@ function Selection({
           <span className="vern-panel-note">{selection.total}</span>
         )}
       </div>
+      {selection.stemsChanged ? (
+        <p className="vern-panel-note">This list was analyzed before the added stems changed.</p>
+      ) : null}
       <ul className="vern-sel-list" data-scope={selection.scope ?? "selection"}>
         {selection.items.map((it) => {
           const v = statusView(it.analysis);
@@ -195,6 +198,11 @@ function StemCard({
   const stem = state.addedStems?.[morph.suppliedEntry ?? ""];
   const vern = defaultVern(state.ws);
   const overridden = state.headwords?.[morph.entryId];
+  const edit = onEditStems ? (
+    <Button variant="secondary" icon="edit" onClick={onEditStems}>
+      Edit the words added (for linguists)
+    </Button>
+  ) : null;
   return (
     <section className="vern-entry" aria-label="Added stem">
       {stem ? (
@@ -220,16 +228,17 @@ function StemCard({
               Used instead of the FieldWorks entry{overridden ? ` ${overridden}` : ""}.
             </p>
           ) : null}
-          {onEditStems ? (
-            <Button variant="secondary" icon="edit" onClick={onEditStems}>
-              Edit the words added (for linguists)
-            </Button>
-          ) : null}
+          {edit}
         </>
       ) : (
-        <p className="vern-panel-note">
-          This added stem is no longer among the words added to the grammar.
-        </p>
+        <>
+          <p className="vern-panel-note">
+            {state.addedStemsUnreadable
+              ? `The file of added words, ${state.addedStemsUnreadable}, cannot be read.`
+              : "This added stem is no longer among the words added to the grammar."}
+          </p>
+          {state.addedStemsUnreadable ? edit : null}
+        </>
       )}
     </section>
   );

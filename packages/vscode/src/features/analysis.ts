@@ -20,7 +20,7 @@ import {
   type SelectionState,
 } from "@vern/ui/host";
 import * as vscode from "vscode";
-import { addedStemCards } from "../added-stems.ts";
+import { addedStemState } from "../added-stems.ts";
 import { AnalysisController, caretOrigin, type Target } from "../analysis-controller.ts";
 import { loadCodeExtractors } from "../code-extractors.ts";
 import { hoverHtml, md } from "../hover-text.ts";
@@ -54,7 +54,7 @@ export interface AnalysisDeps {
   /** The same for a message that also reaches the log. */
   sharedLabel(project: string): string;
   /** The added words of a project (the open one when none is named) and the file that holds them. */
-  addedWords(project?: string): { doc: LexiconDocument; file: string } | undefined;
+  addedWords(project?: string): { doc: LexiconDocument | undefined; file: string } | undefined;
   /** Opens the file of the added words of a project (the open one when none is named). */
   editAddedWords(project?: string): Promise<void>;
   /** A line for the Vern output channel. */
@@ -74,8 +74,6 @@ export interface AnalysisFeature {
   lastSelection(): SelectionState | undefined;
   /** Forget every computed result: the engine or its settings changed. */
   invalidate(): void;
-  /** PanGloss was sent other Added stems: the panel's word is analyzed again. */
-  lexiconChanged(): Promise<void>;
   /** The project was closed (#494): the panel is closed and the last results are forgotten. */
   close(): void;
   /** Whether `vern.analysis.documentSelector` matches the document: the documents Vern reads as vernacular. */
@@ -101,6 +99,11 @@ export function register(context: vscode.ExtensionContext, deps: AnalysisDeps): 
     // Cursor and hover work stays quiet when no project is open: no warning popups.
     analyzer: async (project) => (hasProject() ? await deps.ensureEngine(project) : undefined),
     stillOpen: (project) => deps.grammar(project) !== undefined,
+    visible: () => {
+      // A project switch nothing has read yet drops what it made stale.
+      syncGrammar();
+      return panel !== undefined;
+    },
     onChange: () => {
       const a = controller.state.analysis;
       if (a && a.detail === "full") last = a;
@@ -264,9 +267,7 @@ export function register(context: vscode.ExtensionContext, deps: AnalysisDeps): 
     return {
       ...(project ? { project } : {}),
       ws,
-      ...(c.analysis && supplied
-        ? { addedStems: addedStemCards(c.analysis, added?.doc, added?.file ?? "") }
-        : {}),
+      ...(c.analysis && supplied ? addedStemState(c.analysis, added) : {}),
       ...(Object.keys(headwords).length > 0 ? { headwords } : {}),
       ...(c.analysis ? { analysis: c.analysis } : {}),
       ...(c.selection
@@ -322,6 +323,7 @@ export function register(context: vscode.ExtensionContext, deps: AnalysisDeps): 
       onDispose: () => (panel = undefined),
     });
     panel = p;
+    controller.catchUp();
     return p;
   }
 
@@ -512,7 +514,6 @@ export function register(context: vscode.ExtensionContext, deps: AnalysisDeps): 
     isVernDocument: isVernDoc,
     lastAnalysis: () => last,
     lastSelection: () => controller.state.selection,
-    lexiconChanged: () => controller.lexiconChanged(),
     invalidate: () => {
       controller.invalidate();
       getOpenDocs()?.invalidate();

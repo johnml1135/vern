@@ -37,9 +37,10 @@ export interface SelectionState {
   scope?: "selection" | "document";
   done: number;
   total: number;
+  /** PanGloss took other Added stems after this list was analyzed. */
+  stemsChanged?: true;
 }
 
-/** Everything the analysis panel draws, as plain JSON. */
 /** A stem the person added, as the roots file holds it now. */
 export interface AddedStem {
   stem: string;
@@ -50,6 +51,7 @@ export interface AddedStem {
   file: string;
 }
 
+/** Everything the analysis panel draws, as plain JSON. */
 export interface PanelState {
   /** Project name, for `silfw:` links. */
   project?: string;
@@ -58,6 +60,8 @@ export interface PanelState {
   headwords?: Record<string, string>;
   /** The shown word's Added stems by their id; one no longer in the roots file is absent. */
   addedStems?: Record<string, AddedStem>;
+  /** The file of added words, when the analysis is built on it and it cannot be read. */
+  addedStemsUnreadable?: string;
   /** The word being shown, in full detail. */
   analysis?: WordAnalysis;
   selection?: SelectionState;

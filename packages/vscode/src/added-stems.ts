@@ -16,7 +16,7 @@ import {
   type WordAnalysis,
 } from "@vern/engine";
 import type { ProjectIndex } from "@vern/fieldworks";
-import type { AddedStem } from "@vern/ui/host";
+import type { AddedStem, PanelState } from "@vern/ui/host";
 
 /** What writing Added stems needs from the host; no `vscode` in it. */
 export interface StemStoreDeps {
@@ -172,4 +172,17 @@ export function addedStemCards(
     };
   }
   return out;
+}
+
+/**
+ * The panel's part about the Added stems a word is built on. `words` is the roots file when there is one; no `doc`
+ * means it cannot be read, which is not the same as a stem removed from it.
+ */
+export function addedStemState(
+  a: WordAnalysis,
+  words: { doc: LexiconDocument | undefined; file: string } | undefined,
+): Pick<PanelState, "addedStems" | "addedStemsUnreadable"> {
+  if (!a.analyses.some((x) => x.morphs.some((m) => m.suppliedEntry))) return {};
+  if (words && !words.doc) return { addedStemsUnreadable: words.file };
+  return { addedStems: addedStemCards(a, words?.doc, words?.file ?? "") };
 }

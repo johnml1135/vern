@@ -9,6 +9,8 @@ export interface Analyzer {
   /** The grammar identity in force; a change means what the panel shows is stale. */
   readonly grammar?: string | undefined;
   onStateChange?(listener: () => void): () => void;
+  /** Heard when PanGloss takes new Added stems. */
+  onLexicon?(listener: () => void): () => void;
 }
 
 /** A word and the project whose grammar analyses it (#95); absent, the open project. */
@@ -25,6 +27,8 @@ export interface ControllerOptions {
   debounceMs?: number;
   /** False for a project path that is no longer open (a reload replaced its copy, #336); its analysis is not shown again. Default: every project is. */
   stillOpen?: (project?: string) => boolean;
+  /** False while nothing shows the panel; asked before a word is analyzed again. It may `invalidate` first. */
+  visible?: () => boolean;
   /** Up to this many unique words get serial full detail; more get light only. */
   fullLimit?: number;
   /** Hard cap on the words one selection analyzes. */
@@ -59,6 +63,8 @@ export class AnalysisController {
   >();
 
   private seq = 0;
+  /** The Added stems changed since the shown word was last asked for: it is asked once more (`catchUp`). */
+  private stale = false;
   /** Generation of the selection or document run; a cursor move leaves a document run alone. */
   private runSeq = 0;
   /** "First N of M" for a capped run; stays while that run's list is shown. */
@@ -70,6 +76,7 @@ export class AnalysisController {
       fullLimit: 50,
       selectionCap: 5000,
       stillOpen: () => true,
+      visible: () => true,
       ...opts,
     };
   }
@@ -108,6 +115,8 @@ export class AnalysisController {
       this.state.analysisProject = project;
       this.state.busy = this.running();
       this.state.message = this.capNote;
+      // The cache is emptied when the stems change, so a hit is current.
+      this.stale = false;
       this.opts.onChange();
       return;
     }
@@ -232,8 +241,13 @@ export class AnalysisController {
         seenGrammar: string | undefined;
         unwatch?: () => void;
       } = { analyzer: a, seenGrammar: a?.grammar };
-      const unwatch = a?.onStateChange?.(() => this.grammarMayHaveChanged(key, a));
-      if (unwatch) entry.unwatch = unwatch;
+      const unwatch = [
+        a?.onStateChange?.(() => this.grammarMayHaveChanged(key, a)),
+        a?.onLexicon?.(() => this.stemsChanged(key, a)),
+      ];
+      entry.unwatch = () => {
+        for (const stop of unwatch) stop?.();
+      };
       this.engines.set(key, entry);
     }
     return a;
@@ -256,14 +270,32 @@ export class AnalysisController {
       void this.showNow(shown, shownProject);
   }
 
+  /** PanGloss holds other Added stems in `key`'s project: what was asked before may no longer hold. */
+  private stemsChanged(key: string, a: Analyzer): void {
+    if (this.engines.get(key)?.analyzer !== a) return;
+    const sel = this.state.selection;
+    if (sel && (sel.done < sel.total || sel.items.some((i) => (i.project ?? "") === key))) {
+      sel.stemsChanged = true;
+      this.opts.onChange();
+    }
+    // A word not yet answered may become the shown one, so it is owed a second asking too.
+    if (!this.state.busy && (this.state.analysisProject ?? "") !== key) return;
+    this.stale = true;
+    this.catchUp();
+  }
+
   /**
-   * PanGloss holds other Added stems: analyze the shown word again, so its rows and card are what it holds now. A
-   * newer word on its way is read against them anyway.
+   * Analyzes the shown word again if the Added stems changed since it was asked for, once however often they did.
+   * Waits for the running request and for the panel to be shown; drops a project that is no longer open.
    */
-  async lexiconChanged(): Promise<void> {
+  catchUp(): void {
+    if (!this.stale || this.state.busy || this.timer !== undefined || !this.opts.visible()) return;
+    this.stale = false;
     const word = this.state.analysis?.word;
-    if (word === undefined || this.state.busy || this.timer !== undefined) return;
-    await this.show1(word, this.state.analysisProject);
+    const project = this.state.analysisProject;
+    if (word === undefined) return;
+    if (this.opts.stillOpen(project)) void this.show1(word, project);
+    else this.invalidate();
   }
 
   /** The engine or its settings changed: forget what the panel shows. */
@@ -275,6 +307,7 @@ export class AnalysisController {
     this.state.selection = undefined;
     this.capNote = undefined;
     this.state.message = undefined;
+    this.stale = false;
     this.opts.onChange();
   }
 
@@ -295,6 +328,8 @@ export class AnalysisController {
       this.finish(seq, "No project is open.");
       return undefined;
     }
+    // Asked from here on, so only a later change of the stems calls for another asking.
+    this.stale = false;
     const r = await analyzer.analyze(word, { detail: "full" });
     if (seq !== this.seq) return undefined;
     if (!r.ok) {
@@ -312,6 +347,7 @@ export class AnalysisController {
     this.state.busy = this.running();
     this.state.message = message ?? this.capNote;
     this.opts.onChange();
+    this.catchUp();
   }
 
   private finishRun(run: number, message?: string): void {
@@ -319,6 +355,7 @@ export class AnalysisController {
     this.state.busy = false;
     this.state.message = message;
     this.opts.onChange();
+    this.catchUp();
   }
 
   /** A selection or document run is still going. */

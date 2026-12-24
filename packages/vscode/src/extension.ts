@@ -968,7 +968,7 @@ export function activate(context: vscode.ExtensionContext): VernApi {
       const cached = p ?? cachedPath();
       const path = cached ? rootsFileOf(cached) : undefined;
       const doc = cached ? rootsOf(cached) : undefined;
-      return path && doc ? { doc, file: vscode.workspace.asRelativePath(path, false) } : undefined;
+      return path ? { doc, file: vscode.workspace.asRelativePath(path, false) } : undefined;
     },
     editAddedWords: async (p) => {
       const cached = p ?? cachedPath();
@@ -1566,7 +1566,6 @@ export function activate(context: vscode.ExtensionContext): VernApi {
   async function rootsTaken(): Promise<void> {
     spell.clearCaches();
     void spell.refreshAll();
-    await analysis?.lexiconChanged();
     await words.recheck();
   }
 

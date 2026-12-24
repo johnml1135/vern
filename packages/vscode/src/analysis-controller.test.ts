@@ -1,7 +1,12 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import type { AnalyzeOptions, Result, WordAnalysis } from "@vern/engine";
-import { EnginePool, FakeEngine } from "@vern/engine";
+import { CachingEngine, EnginePool, emptyDocument, FakeEngine, posSignature } from "@vern/engine";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { saveStems } from "./added-stems.ts";
 import { AnalysisController, type Analyzer, caretOrigin } from "./analysis-controller.ts";
+import { sendRoots } from "./roots-send.ts";
 
 const result = (word: string, detail: "full" | "light"): WordAnalysis => ({
   word,
@@ -560,29 +565,194 @@ describe("a reload of the project a word was shown for (#336)", () => {
   });
 });
 
+/** A FakeAnalyzer that says when PanGloss took other Added stems, as CachingEngine does. */
+class StemAnalyzer extends FakeAnalyzer {
+  private readonly stems = new Set<() => void>();
+  onLexicon(listener: () => void): () => void {
+    this.stems.add(listener);
+    return () => this.stems.delete(listener);
+  }
+  stemsChanged(): void {
+    for (const l of this.stems) l();
+  }
+}
+
 describe("the added words changed under the panel (#710)", () => {
+  function panel() {
+    const engine = new StemAnalyzer();
+    const view = { visible: true, open: true, asked: [] as (string | undefined)[] };
+    const c = new AnalysisController({
+      analyzer: async (project) => {
+        view.asked.push(project);
+        return engine;
+      },
+      onChange: () => {},
+      stillOpen: () => view.open,
+      visible: () => view.visible,
+    });
+    return { c, engine, view };
+  }
+  const settle = () => vi.advanceTimersByTimeAsync(0);
+  const words = (engine: FakeAnalyzer) => engine.calls.map((x) => x.word);
+
   it("analyzes the shown word again, without counting as a request of the person's", async () => {
-    const { c, engine } = setup();
+    const { c, engine } = panel();
     await c.showNow("a");
     const asked = c.asked;
-    await c.lexiconChanged();
-    expect(engine.calls.map((x) => x.word)).toEqual(["a", "a"]);
+    engine.stemsChanged();
+    await settle();
+    expect(words(engine)).toEqual(["a", "a"]);
     expect(c.asked).toBe(asked);
-    expect(c.state.analysis?.word).toBe("a");
   });
 
-  it("does nothing with no word shown, or with a newer word on its way", async () => {
-    const { c, engine } = setup();
-    await c.lexiconChanged();
-    expect(engine.calls).toEqual([]);
+  it("does nothing with no word shown", async () => {
+    const { c, engine } = panel();
+    await c.analyze("a");
+    engine.stemsChanged();
+    await settle();
+    expect(words(engine)).toEqual(["a"]);
+  });
+
+  it("asks once more for a word in flight, however many changes arrive", async () => {
+    const { c, engine } = panel();
     await c.showNow("a");
     engine.manual = true;
     void c.showNow("b");
-    await vi.advanceTimersByTimeAsync(0);
-    await c.lexiconChanged();
-    expect(engine.calls.map((x) => x.word)).toEqual(["a", "b"]);
+    await settle();
+    engine.stemsChanged();
+    engine.stemsChanged();
+    expect(words(engine)).toEqual(["a", "b"]);
     engine.release();
+    await settle();
+    expect(words(engine)).toEqual(["a", "b", "b"]);
+    engine.release();
+    await settle();
+    expect(words(engine)).toEqual(["a", "b", "b"]);
+    expect(c.state.busy).toBe(false);
+  });
+
+  it("asks once more when the change arrives during the repeat", async () => {
+    const { c, engine } = panel();
+    await c.showNow("a");
+    engine.manual = true;
+    engine.stemsChanged();
+    await settle();
+    engine.stemsChanged();
+    engine.release();
+    await settle();
+    expect(words(engine)).toEqual(["a", "a", "a"]);
+  });
+
+  it("asks for the shown word again when a document run ends", async () => {
+    const { c, engine } = panel();
+    await c.showNow("a");
+    engine.manual = true;
+    void pick(c, ["x", "y"], { scope: "document" });
+    await settle();
+    engine.stemsChanged();
+    engine.release();
+    await settle();
+    expect(words(engine)).toEqual(["a", "x", "y"]);
+    engine.release();
+    await settle();
+    expect(words(engine)).toEqual(["a", "x", "y", "a"]);
+  });
+
+  it("asks nothing and shows nothing of a project that is no longer open", async () => {
+    const { c, engine, view } = panel();
+    await c.showNow("a", "/old");
+    view.open = false;
+    view.asked.length = 0;
+    engine.stemsChanged();
+    await settle();
+    expect(view.asked).toEqual([]);
+    expect(c.state).toEqual({ busy: false, analysisProject: undefined });
+  });
+
+  it("waits for a closed panel to be shown, then asks once", async () => {
+    const { c, engine, view } = panel();
+    await c.showNow("a");
+    view.visible = false;
+    engine.stemsChanged();
+    engine.stemsChanged();
+    await settle();
+    expect(words(engine)).toEqual(["a"]);
+    view.visible = true;
+    c.catchUp();
+    c.catchUp();
+    await settle();
+    expect(words(engine)).toEqual(["a", "a"]);
+  });
+
+  it("forgets what it owes when the panel is cleared", async () => {
+    const { c, engine, view } = panel();
+    await c.showNow("a");
+    view.visible = false;
+    engine.stemsChanged();
+    c.invalidate();
+    view.visible = true;
+    c.catchUp();
+    await settle();
+    expect(words(engine)).toEqual(["a"]);
+  });
+
+  it("marks the selection list as from before the change, and a new list is not marked", async () => {
+    const { c, engine } = panel();
+    await pick(c, ["a", "b"]);
+    engine.stemsChanged();
+    await settle();
+    expect(c.state.selection?.stemsChanged).toBe(true);
+    expect(words(engine)).toEqual(["a", "b", "a"]);
+    await pick(c, ["a", "b"]);
+    expect(c.state.selection?.stemsChanged).toBeUndefined();
+  });
+});
+
+describe("every way of changing the stems reaches the panel (#710)", () => {
+  async function real() {
+    const fake = new FakeEngine({ analyses: {}, known: [], stems: { a: [] } });
+    await fake.loadProject("/p");
+    const engine = new CachingEngine(fake);
+    let asked = 0;
+    const analyze = fake.analyze.bind(fake);
+    fake.analyze = (word, opts) => {
+      asked++;
+      return analyze(word, opts);
+    };
+    const c = new AnalysisController({ analyzer: async () => engine, onChange: () => {} });
+    await c.showNow("a");
+    return { c, engine, asked: () => asked };
+  }
+
+  it("a stem saved by the spelling fix, the Root finder, Words or Add Root", async () => {
+    const { engine, asked } = await real();
+    const dir = mkdtempSync(join(tmpdir(), "vern-stems-changed-"));
+    const saved = await saveStems(
+      {
+        engineFor: async () => ({ ok: true, value: engine }),
+        store: () => ({
+          ok: true,
+          value: { workspaceDir: dir, lang: "sw", grammarName: "g", glossLanguage: "en" },
+        }),
+      },
+      "/p",
+      [{ stem: "ba", gloss: "", class: posSignature({ id: "n", label: "noun" }, 1) }],
+    );
+    rmSync(dir, { recursive: true, force: true });
+    expect(saved.ok).toBe(true);
     await vi.advanceTimersByTimeAsync(0);
-    expect(c.state.analysis?.word).toBe("b");
+    expect(asked()).toBe(2);
+  });
+
+  it("the roots file changed on disk", async () => {
+    const { engine, asked } = await real();
+    await sendRoots(
+      [{ project: "/p", engine }],
+      // Any roots PanGloss does not hold yet; the fake does not read them.
+      () => ({ ...emptyDocument("g", "", null), entries: [{ id: "s", stem: "ba" }] }) as never,
+      () => {},
+    );
+    await vi.advanceTimersByTimeAsync(0);
+    expect(asked()).toBe(2);
   });
 });

@@ -99,6 +99,41 @@ describe("clicking an Added stem (#710)", () => {
     expect(card()?.textContent).not.toContain("Noun");
   });
 
+  it("says the file of added words cannot be read, not that the stem is gone, and offers it", () => {
+    const edit = vi.fn();
+    render(
+      <AnalysisPanel
+        state={{
+          ...state(morph({}), {}),
+          addedStems: undefined,
+          addedStemsUnreadable: ".pangloss/roots.id.json",
+        }}
+        loadEntry={none}
+        onEditStems={edit}
+      />,
+    );
+    click();
+    const text = card()?.textContent ?? "";
+    expect(text).toContain(".pangloss/roots.id.json, cannot be read");
+    expect(text).not.toContain("no longer");
+    fireEvent.click(screen.getByRole("button", { name: "Edit the words added (for linguists)" }));
+    expect(edit).toHaveBeenCalledOnce();
+  });
+
+  it("marks a selection list made before the added stems changed", () => {
+    const selection = { items: [], mode: "full" as const, done: 0, total: 0 };
+    const view = render(<AnalysisPanel state={{ ...sampleState, selection }} loadEntry={none} />);
+    const line = () => screen.queryByText("This list was analyzed before the added stems changed.");
+    expect(line()).toBeNull();
+    view.rerender(
+      <AnalysisPanel
+        state={{ ...sampleState, selection: { ...selection, stemsChanged: true } }}
+        loadEntry={none}
+      />,
+    );
+    expect(line()).not.toBeNull();
+  });
+
   it("shows the stem with the analysed one's id, not another with the same form", () => {
     render(
       <AnalysisPanel

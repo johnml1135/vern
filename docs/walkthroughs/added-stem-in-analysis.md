@@ -16,15 +16,17 @@ Put the cursor in the word and run **Vern: Show Analysis**. Click your stem in t
 
 - The rows show your stem and your gloss.
 - A card marked **Added stem**, with the stem, its gloss, its word class and the file that holds it.
-- **Edit the words added (for linguists)** opens that file. When you save it, the word is analyzed again and the card follows.
+- **Edit the words added (for linguists)** opens that file, which is in JSON. When you save it, the word is analyzed again and the card follows.
+- A list of selected words that was analyzed before the change says so above the list. Select the words again to refresh it.
 
 **If it does not work**
 
-- If the stem was removed, the word is analyzed again without it, and the card goes. If the panel has not caught up, the card says the stem is no longer among the words added.
+- If the stem was removed, the word is analyzed again without it, and the card goes. Until then the card says the stem is no longer among the words added.
+- If the file of added words has a mistake in it, the card says the file cannot be read. Open it with the same button and fix it.
 
 ## 2. A stem that replaces a FieldWorks entry
 
-A roots file can say a stem is used instead of an entry of the dictionary. Vern's own forms do not write this; someone edits the file, or another program does.
+The file of added words can say a stem is used instead of an entry of the dictionary. Vern's own forms do not write this; someone edits the file, or another program does.
 
 ![The same panel for a stem that replaces the entry மரம்: every row shows the stem, and the card names the entry it replaces (light theme)](img/added-stem-override.light.png)
 
