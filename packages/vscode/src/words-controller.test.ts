@@ -263,6 +263,30 @@ describe("WordsController", () => {
     expect([...(asked[0] ?? [])].sort()).toEqual(["kitabu", "nyumba"]);
     expect(scans()).toBe(1);
   });
+
+  it("ignores reclassify when there is no scan yet or while a fresh scan is in flight (#570)", async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((r) => {
+      release = r;
+    });
+    const { c, asked } = setup({
+      scan: async (signal) => {
+        await gate;
+        return signal.aborted
+          ? { ok: false, error: { code: "cancelled", message: "cancelled" } }
+          : { ok: true, value: scan };
+      },
+    });
+    await c.reclassify("kitabu");
+    expect(c.view().status).toBe("idle");
+    const refreshing = c.refresh();
+    await c.reclassify(["kitabu", "nyumba"]);
+    release();
+    await refreshing;
+    expect(c.view().status).toBe("done");
+    expect(words(c, "swh", "unknown")).toEqual(["kitabu"]);
+    expect(asked).toHaveLength(1);
+  });
 });
 
 describe("SharedScan", () => {

@@ -1236,20 +1236,29 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
   const addWords = (root: string, lang: string | undefined, words: readonly string[]) =>
     addToList(root, lang, "accepted", words);
 
-  const ignoreWord = async (_uri: vscode.Uri, lang: string | undefined, word: string) => {
+  const ignoreWord = async (
+    _uri: vscode.Uri,
+    lang: string | undefined,
+    word: string,
+  ): Promise<boolean> => {
     const root = listsRoot();
-    if (root) await ignoreWords(root, lang, [word]);
+    if (!root) return false;
+    return ignoreWords(root, lang, [word]);
   };
 
-  const addWord = async (_uri: vscode.Uri, lang: string | undefined, word: string) => {
+  const addWord = async (
+    _uri: vscode.Uri,
+    lang: string | undefined,
+    word: string,
+  ): Promise<boolean> => {
     const root = listsRoot();
     if (!root) {
       const open = "Open Folder";
       const pick = await vscode.window.showWarningMessage(`Vern: ${OPEN_A_FOLDER}`, open);
       if (pick === open) await vscode.commands.executeCommand("workbench.action.files.openFolder");
-      return;
+      return false;
     }
-    await addToList(root, lang, "accepted", [word]);
+    return addToList(root, lang, "accepted", [word]);
   };
 
   /** Merges FieldWorks' added words for the open projects' vernacular languages into the workspace word lists (`pangloss import-fieldworks-words`). */

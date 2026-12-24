@@ -3458,7 +3458,28 @@ suite("vern integration on the tam sample", () => {
             ),
         );
     const nodeOf = (word: string) => unknown().find((n) => n.row.word === word);
+    const cdpPort = Number(process.env.VERN_INTEGRATION_CDP_PORT ?? 0);
+    let wb: Workbench | undefined;
+    const waitQuickPick = async (titlePart: string) => {
+      if (!wb) {
+        await sleep(1500);
+        return;
+      }
+      const end = Date.now() + 15_000;
+      while (Date.now() < end) {
+        if (
+          (await wb.visible(".quick-input-widget")) &&
+          (await wb.texts(".quick-input-widget .quick-input-title")).some((t) =>
+            t.includes(titlePart),
+          )
+        )
+          return;
+        await sleep(100);
+      }
+      assert.fail(`QuickPick "${titlePart}" did not open within 15000ms`);
+    };
     try {
+      wb = cdpPort ? await Workbench.connect(cdpPort) : undefined;
       mkdirSync(dir, { recursive: true });
       writeFileSync(
         join(dir, "new-words.txt"),
@@ -3475,24 +3496,26 @@ suite("vern integration on the tam sample", () => {
 
       const ignRows = ignoreWords.map((w) => nodeOf(w));
       assert.ok(ignRows[0] && ignRows[1]);
-      // Escape at the checklist writes nothing.
+      // Capture the light checklist, then Escape writes nothing.
       const cancelled = vscode.commands.executeCommand(
         "vern.words.ignoreWord",
         ignRows[0],
         ignRows,
       );
-      await sleep(1000);
+      await waitQuickPick("Vern: ignore 2 words");
+      await takeScreenshot("words-decide-checklist-light", { theme: "light", settleMs: 1500 });
       await vscode.commands.executeCommand("workbench.action.closeQuickOpen");
       assert.strictEqual(await cancelled, undefined);
       assert.deepStrictEqual(readLists(), beforeLists);
 
-      // Accept ignores both selected words in one write.
+      // Reopen, capture the dark checklist, and accept to ignore both words in one write.
       const ignoring = vscode.commands.executeCommand<{
         written: number;
         total: number;
         failed: string[];
       }>("vern.words.ignoreWord", ignRows[0], ignRows);
-      await sleep(1000);
+      await waitQuickPick("Vern: ignore 2 words");
+      await takeScreenshot("words-decide-checklist-dark", { theme: "dark", settleMs: 1500 });
       await vscode.commands.executeCommand("workbench.action.acceptSelectedQuickOpenItem");
       assert.deepStrictEqual(await ignoring, { written: 2, total: 2, failed: [] });
       for (const w of ignoreWords)
@@ -3506,7 +3529,7 @@ suite("vern integration on the tam sample", () => {
         total: number;
         failed: string[];
       }>("vern.words.addWord", fineRows[0], fineRows);
-      await sleep(1000);
+      await waitQuickPick("Vern: mark 2 words as fine");
       await vscode.commands.executeCommand("workbench.action.acceptSelectedQuickOpenItem");
       assert.deepStrictEqual(await adding, { written: 2, total: 2, failed: [] });
       for (const w of fineWords)
@@ -3518,6 +3541,7 @@ suite("vern integration on the tam sample", () => {
         120_000,
       );
     } finally {
+      wb?.close();
       await vscode.commands.executeCommand("workbench.action.closeQuickOpen");
       rmSync(dir, { recursive: true, force: true });
       if (before) writeFileSync(listsFile, before);

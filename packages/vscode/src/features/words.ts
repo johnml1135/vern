@@ -694,6 +694,11 @@ export function register(context: vscode.ExtensionContext, deps: WordsDeps): Wor
     );
   }
 
+  /** A batch write fires onIgnoreChanged synchronously per word; coalesce into one reclassify pass (#570). */
+  let disposed = false;
+  const pendingReclassify = new Set<string>();
+  let reclassifyQueued = false;
+
   /** A quick fix from the tree: the same commands the squiggle's lightbulb runs, on one of the word's files. */
   async function decide(node: Node | undefined, command: string): Promise<boolean> {
     if (node?.kind !== "word" || !node.project) return false;
@@ -702,8 +707,8 @@ export function register(context: vscode.ExtensionContext, deps: WordsDeps): Wor
     const uri = path ? uris.get(path) : undefined;
     if (!uri) return false;
     const lang = (await deps.catalog()).find((c) => c.project === node.project)?.vernacular[0];
-    await vscode.commands.executeCommand(command, uri, lang, node.row.word);
-    return true;
+    const ok = await vscode.commands.executeCommand<boolean>(command, uri, lang, node.row.word);
+    return ok === true;
   }
 
   /** Lists the selected words for confirmation, all pre-ticked, matching Add Root's checklist (#541, #570). */
@@ -831,6 +836,7 @@ export function register(context: vscode.ExtensionContext, deps: WordsDeps): Wor
       if (started && !treeView.visible) {
         if (filesChanged) shared.reset();
         // What the view shows is out of date and nobody sees it: it says so (not read yet) until it is shown again.
+        pendingReclassify.clear();
         controller.invalidate();
         staleHidden = true;
         if (filesChanged) invalidated.fire();
@@ -928,6 +934,7 @@ export function register(context: vscode.ExtensionContext, deps: WordsDeps): Wor
         // The project is lost: a read in flight is stopped, and nothing reads again until a project is chosen.
         clearTimeout(retryTimer);
         pendingDeletes.clear();
+        pendingReclassify.clear();
         shared.reset();
         controller.invalidate();
         started = false;
@@ -937,6 +944,7 @@ export function register(context: vscode.ExtensionContext, deps: WordsDeps): Wor
 
   /** The words in hand were read for other projects: drop them, and read again now only for a view that is shown. */
   const readAgain = () => {
+    pendingReclassify.clear();
     shared.reset();
     controller.invalidate();
     routed = undefined;
@@ -952,11 +960,6 @@ export function register(context: vscode.ExtensionContext, deps: WordsDeps): Wor
   const follow = (catalog: readonly CatalogProject[]) => {
     if (routed !== undefined && routingOf(catalog) !== routed) readAgain();
   };
-
-  // A batch write fires onIgnoreChanged synchronously per word; coalesce into one reclassify pass (#570).
-  let disposed = false;
-  const pendingReclassify = new Set<string>();
-  let reclassifyQueued = false;
 
   context.subscriptions.push(
     treeView,

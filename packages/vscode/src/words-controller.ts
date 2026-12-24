@@ -684,6 +684,7 @@ export class WordsController {
 
   /** Words were added to or changed on a word list: only their classes are read again (verdicts are cached), nothing is rescanned. */
   reclassify(word: string | readonly string[]): Promise<void> {
+    if (!this.#scan) return Promise.resolve();
     const list = typeof word === "string" ? [word] : word;
     const wanted = new Set(list.map((w) => w.normalize("NFC")));
     for (const known of this.#classes.values())

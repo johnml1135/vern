@@ -34,6 +34,8 @@ const h = vi.hoisted(() => {
           onShown?: (pick: FakeQuickPick) => void;
         }),
     ignoreListener: undefined as undefined | ((word: string) => void),
+    projectChangedListener: undefined as undefined | (() => void),
+    singleResult: true,
     classifies: [] as string[][],
     classifyMap: new Map<string, string>(),
     wordsByProject: [] as { project: string; words: string[] }[],
@@ -74,6 +76,8 @@ vi.mock("vscode", () => {
       },
       executeCommand: async (command: string, ...args: unknown[]) => {
         if (command !== "setContext") h.state.executed.push({ command, args });
+        if (command === "vern.spell.ignoreWord" || command === "vern.spell.addWord")
+          return h.state.singleResult;
         return undefined;
       },
     },
@@ -306,7 +310,10 @@ async function setup(opts?: {
       dictionaryTags: () => [],
       dictionaryFlag: () => false,
       engine: { epoch: () => 0, settled: () => Promise.resolve() },
-      onProjectChanged: () => ({ dispose() {} }),
+      onProjectChanged: (l: () => void) => {
+        h.state.projectChangedListener = l;
+        return { dispose() {} };
+      },
       onGrammarsChanged: () => ({ dispose() {} }),
       addRoots: async () => undefined,
       chosen: () => true,
@@ -340,6 +347,8 @@ describe("Words multi-select for Ignore Word and This word is fine (#570)", () =
     h.state.picks.length = 0;
     h.state.nextPick = undefined;
     h.state.ignoreListener = undefined;
+    h.state.projectChangedListener = undefined;
+    h.state.singleResult = true;
     h.state.classifies.length = 0;
     h.state.classifyMap.clear();
     h.state.wordsByProject = [];
@@ -375,6 +384,27 @@ describe("Words multi-select for Ignore Word and This word is fine (#570)", () =
     expect(h.state.infos).toEqual([
       'Vern: ignored "w1"; 2 selected rows not an unknown word, left out.',
     ]);
+  });
+
+  it("suppresses the left-out toast when writing a single row fails (#570)", async () => {
+    const t = await setup();
+    h.state.singleResult = false;
+    const w1 = wordNode("w1", "unknown");
+    const acc = wordNode("done", "accepted");
+    await t.run("vern.words.ignoreWord", w1, [w1, acc]);
+    await t.run("vern.words.addWord", w1, [w1, acc]);
+    expect(h.state.infos).toEqual([]);
+  });
+
+  it("clears queued onIgnoreChanged words when project changes before the microtask runs (#570)", async () => {
+    await setup();
+    h.state.ignoreListener?.("w1");
+    h.state.ignoreListener?.("w2");
+    h.state.projectChangedListener?.();
+    await new Promise((r) => setTimeout(r, 20));
+    // Project change starts a fresh full scan and classifies all words, never a stale partial reclassify.
+    expect(h.state.classifies).toHaveLength(1);
+    expect([...(h.state.classifies[0] ?? [])].sort()).toEqual(["w1", "w2", "w3"]);
   });
 
   it("shows a pre-ticked checklist for multiple rows, unticks one, writes once, and coalesces reclassify", async () => {

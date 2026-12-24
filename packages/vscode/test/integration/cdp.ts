@@ -348,6 +348,13 @@ export class Workbench {
     );
   }
 
+  /** Whether an element matching `selector` is currently visible on screen. */
+  async visible(selector: string): Promise<boolean> {
+    return this.page.evaluate<boolean>(
+      `[...document.querySelectorAll(${JSON.stringify(selector)})].some((e) => { const s = getComputedStyle(e); return s.display !== 'none' && s.visibility !== 'hidden' && e.getClientRects().length > 0; })`,
+    );
+  }
+
   /** Clicks the element matching `selector` whose text is `label`. */
   async click(selector: string, label: string): Promise<void> {
     const at = await this.page.evaluate<Point | null>(
