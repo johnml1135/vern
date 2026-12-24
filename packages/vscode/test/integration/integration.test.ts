@@ -877,6 +877,10 @@ suite("vern integration on the tam sample", () => {
     const refusalText = "PanGloss refused the suggest request";
     const proxy = resolve(__dirname, "../../test/fixtures/refusing-suggest-pangloss.mjs");
     process.env.VERN_REAL_PANGLOSS = bin;
+    // Clear notifications before switching to the proxy so we never delete its once-per-session refusal toast if VS
+    // Code's own lightbulb triggers `suggest` as soon as the file opens (#634).
+    await vscode.commands.executeCommand("notifications.clearAll");
+    await vscode.commands.executeCommand("notifications.hideToasts");
     await setSetting("pangloss.path", proxy);
     const cdpPort = Number(process.env.VERN_INTEGRATION_CDP_PORT ?? 0);
     let workbench: Workbench | undefined;
@@ -903,8 +907,6 @@ suite("vern integration on the tam sample", () => {
         "the cursor to move into the misspelling",
         10_000,
       );
-      await vscode.commands.executeCommand("notifications.clearAll");
-      await vscode.commands.executeCommand("notifications.hideToasts");
       const diag = vscode.languages
         .getDiagnostics(doc.uri)
         .find((d) => d.source === "Vern spell" && d.range.contains(at));
