@@ -1,8 +1,8 @@
 import * as assert from "node:assert";
 
-// Real mouse and keyboard for FieldWorks Markdown's Rich editor (#569): VS Code has no command that types or
-// right-clicks in a webview, so this drives the window over its own debugging port (`--remote-debugging-port`,
-// set for the FWMD window from VERN_INTEGRATION_CDP_PORT). No dependency: Node's WebSocket.
+// Real mouse and keyboard for webviews, such as FieldWorks Markdown's Rich editor (#569): VS Code has no command
+// that reads, types or right-clicks in one, so this drives the window over its own debugging port
+// (`--remote-debugging-port`, from VERN_INTEGRATION_CDP_PORT). No dependency: Node's WebSocket.
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -123,6 +123,13 @@ export class RichWindow {
         const at = (e) => { const r = e.getBoundingClientRect(); return [Math.round(r.top), Math.round(r.bottom)]; };
         return { width: d.defaultView.innerWidth, height: d.defaultView.innerHeight, blocks: blocks.length,
           first: at(blocks[0]), last: at(blocks.at(-1)) }; })()`,
+    );
+  }
+
+  /** Scrolls the webview so its first element matching `selector` is in view. */
+  async reveal(selector: string): Promise<void> {
+    await this.frame.evaluate(
+      `document.getElementById('active-frame').contentDocument.querySelector(${JSON.stringify(selector)}).scrollIntoView({ block: 'end' })`,
     );
   }
 

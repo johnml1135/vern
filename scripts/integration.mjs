@@ -51,7 +51,7 @@ console.log(
   `fixture: ${m.corpusFiles} files, ${m.corpusTokens} tokens, word list ${m.wordList.lines} lines (${m.wordList.distinct} distinct), sample ${m.sample.tag} (zip from ${m.sample.zipFrom}) in ${((Date.now() - started) / 1000).toFixed(1)} s`,
 );
 const fwmd = withFwmd ? await fetchFwmd() : "";
-// The FWMD window's debugging port: its suite types and right-clicks in the Rich editor's webview (#569).
+// The windows' debugging port: tests read, type and right-click in webviews over it (#569).
 // A free port, so two local runs do not drive each other's window.
 process.env.VERN_INTEGRATION_CDP_PORT ||= String(
   await new Promise((done) => {

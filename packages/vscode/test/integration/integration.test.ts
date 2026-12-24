@@ -34,6 +34,7 @@ import { warmMedian } from "../fixtures/warm-median.ts";
 import { takeScreenshot } from "../suite/screenshot.ts";
 import { tracedHit } from "../suite/search-traced.ts";
 import { quietWindow, setSetting } from "../suite/settings.ts";
+import { RichWindow } from "./cdp.ts";
 
 // The integration suite (#218, "definition of done" item 1): the real pinned PanGloss and the public tam sample
 // grammar on a generated real-sized workspace (thousands of files, tens of thousands of words, a 56,000-line word
@@ -3324,6 +3325,21 @@ suite("vern integration on the tam sample", () => {
       assert.ok(!byClass.includes(accusative));
       assert.strictEqual(unsearched, true);
       await takeScreenshot("search-added-stems-class", { theme: "both", settleMs: 2000 });
+      const no = 'section[aria-label="No"]';
+      const view = await RichWindow.connect(Number(process.env.VERN_INTEGRATION_CDP_PORT), no);
+      try {
+        const [said] = await view.labels("editor", no);
+        assert.ok(
+          said?.includes(
+            "PanGloss's grammar rules these words out, or they are built on stems you added, which this search did not look at. They are not listed",
+          ),
+          `the No section says ${said}`,
+        );
+        await view.reveal(no);
+        await takeScreenshot("search-added-stems-class-no", { theme: "both", settleMs: 2000 });
+      } finally {
+        view.close();
+      }
     } finally {
       rmSync(textFile, { force: true });
       if (before) writeFileSync(rootsFile, before);

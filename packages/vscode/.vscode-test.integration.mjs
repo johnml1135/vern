@@ -37,7 +37,18 @@ const suite = {
 };
 
 export default defineConfig([
-  { ...suite, label: "main", files: "dist/test-integration/!(fwmd-*|upgrade-*).test.cjs" },
+  // The debugging port is how a test reads what a webview says (vern#707).
+  {
+    ...suite,
+    label: "main",
+    files: "dist/test-integration/!(fwmd-*|upgrade-*).test.cjs",
+    launchArgs: [
+      ...suite.launchArgs,
+      ...(process.env.VERN_INTEGRATION_CDP_PORT
+        ? [`--remote-debugging-port=${process.env.VERN_INTEGRATION_CDP_PORT}`]
+        : []),
+    ],
+  },
   // What a person with 0.4.0 word lists sees. Its own user data, so no project is chosen and nothing was told before;
   // pressing a notification's button needs the window's debugging port.
   // Without that port (scripts/screenshots.mjs) there is no such window.
