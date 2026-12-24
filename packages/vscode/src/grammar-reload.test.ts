@@ -19,6 +19,10 @@ function world() {
   notices.set(extra, "fingerprint mismatch");
   const listRefusals = new WordListRefusals(() => {});
   listRefusals.refused("/w/.pangloss/word-lists.ta.toml", old, "text", "no");
+  const rootsMemos = new Map<string, string>([
+    [old, "ta"],
+    [extra, "sw"],
+  ]);
   const spellCaches = new Map<string, { verdicts: number }>([[old, { verdicts: 3 }]]);
   const search = new SearchController(
     async (): Promise<Result<WorkspaceOutcome>> => ({ ok: true, value: outcome }),
@@ -32,6 +36,7 @@ function world() {
     engine: { release: async (p: string) => void released.push(p) },
     lexiconNotices: notices,
     listRefusals,
+    rootsCache: { forget: (p: string) => void rootsMemos.delete(p) },
     spell: { clearCaches: () => spellCaches.clear() },
     search,
     analysis: {
@@ -55,6 +60,7 @@ function world() {
     search,
     released,
     listRefusals,
+    rootsMemos,
     analysisKept: () => analysisKept,
     outlinesKept: () => outlinesKept,
     run: () => reloadGrammar(targets(), old),
@@ -66,6 +72,7 @@ describe("a reload leaves no answer of the old grammar (#327)", () => {
     ["the old serve (and its CachingEngine memo) is released", (w) => w.released],
     ["lexicon notices of the old copy", (w) => w.notices.get(w.old)],
     ["word-list refusals of the old copy's serve", (w) => w.listRefusals.list()],
+    ["added-stems roots cache of the old copy", (w) => w.rootsMemos.get(w.old)],
     ["spell engine memory (refused cost-table keys)", (w) => w.spellCaches.size],
     ["Search results", (w) => w.search.state.outcome],
     ["the analysis panel", (w) => w.analysisKept()],
@@ -75,6 +82,7 @@ describe("a reload leaves no answer of the old grammar (#327)", () => {
   const extraRows: [string, (w: ReturnType<typeof world>) => unknown][] = [
     ["the extra's old serve is released", (w) => w.released],
     ["lexicon notices of the extra's old copy", (w) => w.notices.get(w.extra)],
+    ["added-stems roots cache of the extra's old copy", (w) => w.rootsMemos.get(w.extra)],
     [
       "spell engine memory (refused cost-table keys) after an extra reloads",
       (w) => w.spellCaches.size,
@@ -83,11 +91,20 @@ describe("a reload leaves no answer of the old grammar (#327)", () => {
     ["the analysis panel after an extra reloads", (w) => w.analysisKept()],
     ["open document outlines after an extra reloads", (w) => w.outlinesKept()],
   ];
-  const extraEmpty: unknown[] = [["/cache/old/swh.fwdata"], undefined, 0, undefined, false, false];
+  const extraEmpty: unknown[] = [
+    ["/cache/old/swh.fwdata"],
+    undefined,
+    undefined,
+    0,
+    undefined,
+    false,
+    false,
+  ];
   const empty: Record<string, unknown> = {
     "the old serve (and its CachingEngine memo) is released": ["/cache/old/tam.fwdata"],
     "lexicon notices of the old copy": undefined,
     "word-list refusals of the old copy's serve": [],
+    "added-stems roots cache of the old copy": undefined,
     "spell engine memory (refused cost-table keys)": 0,
     "Search results": undefined,
     "the analysis panel": false,
@@ -98,6 +115,7 @@ describe("a reload leaves no answer of the old grammar (#327)", () => {
     const w = world();
     await w.search.start("x");
     expect(w.notices.get(w.old)).toBe("fingerprint mismatch");
+    expect(w.rootsMemos.get(w.old)).toBe("ta");
     expect(w.spellCaches.size).toBe(1);
     expect(w.search.state.outcome).toBeDefined();
   });

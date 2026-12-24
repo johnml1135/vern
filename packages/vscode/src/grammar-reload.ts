@@ -7,6 +7,7 @@ export interface ReloadTargets {
   engine: { release(project: string): Promise<void> };
   lexiconNotices: { forget(project: string): void };
   listRefusals: { forget(project: string): void };
+  rootsCache?: { forget(project: string): void } | undefined;
   spell: { clearCaches(): void };
   search: { reset(): void };
   analysis: { invalidate(): void } | undefined;
@@ -19,6 +20,7 @@ export async function reloadGrammar(t: ReloadTargets, previousCachedPath: string
   await t.engine.release(previousCachedPath);
   t.lexiconNotices.forget(previousCachedPath);
   t.listRefusals.forget(previousCachedPath);
+  t.rootsCache?.forget(previousCachedPath);
   t.spell.clearCaches();
   t.search.reset();
   t.analysis?.invalidate();

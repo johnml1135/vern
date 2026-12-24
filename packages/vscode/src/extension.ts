@@ -99,6 +99,7 @@ import { ProjectNames } from "./project-names.ts";
 import { POLL_MS, ProjectSession, SETTLE_MS, watchProjectFolder } from "./project-session.ts";
 import { defaultProjectsFolder, type ProjectEntry } from "./projects.ts";
 import type { RootFinderController } from "./root-finder-controller.ts";
+import { handleRootsOnDisk, RootsCache } from "./roots-cache.ts";
 import { sendRoots, unreadableRoots } from "./roots-send.ts";
 import { installedSampleProjects, SAMPLE_ROOTS_KEY } from "./sample-grammar.ts";
 import { entryChoices } from "./search-controller.ts";
@@ -301,12 +302,17 @@ export function activate(context: vscode.ExtensionContext): VernApi {
   // the old path may start it again; that serve is stopped by idleMinutes or eviction, and the pruned copy makes its
   // load fail once the cache grace period (pruneGraceMs) has passed, which the user sees as an error on a request
   // they had already superseded. Not worth a retire list in a demo.
+  const rootsCache = new RootsCache({
+    folder: () => vscode.workspace.workspaceFolders?.[0]?.uri.fsPath,
+    langOf: defaultTagOf,
+  });
   const clearAnswersOf = (previousCachedPath: string) =>
     reloadGrammar(
       {
         engine: engineSession,
         lexiconNotices,
         listRefusals,
+        rootsCache,
         spell,
         search,
         analysis,
@@ -723,28 +729,34 @@ export function activate(context: vscode.ExtensionContext): VernApi {
   );
   /** A roots file changed on disk: each running PanGloss whose roots it holds is sent what is there now. */
   const rootsOnDisk = (uri: vscode.Uri) => {
-    tellUnreadable(uri.fsPath);
-    const folder = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
-    if (!folder) return;
-    const up = engineSession.startedEngines(catalogOf(openGrammar(), extraProjects));
-    // With no serve up, the next one reads the file itself; only the Words view's answers are stale.
-    if (up.length === 0) return void words.recheck();
-    void sendRoots(
-      up,
-      (cached) => {
-        const lang = defaultTagOf(cached);
-        const read = lang ? readRoots(folder, lang) : undefined;
-        if (!read?.ok) return undefined;
-        // PanGloss takes a document only under the grammar's own name.
-        return read.value ?? emptyDocument(stemStore.nameOf(cached), "", null);
+    void handleRootsOnDisk({
+      folder: () => vscode.workspace.workspaceFolders?.[0]?.uri.fsPath,
+      filePath: uri.fsPath,
+      tellUnreadable,
+      rootsCache,
+      catalog: () => catalogOf(openGrammar(), extraProjects),
+      startedEngines: (catalog) => engineSession.startedEngines(catalog),
+      langOf: defaultTagOf,
+      analysis,
+      recheckWords: () => void words.recheck(),
+      sendRoots: (up) => {
+        const folder = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
+        if (!folder) return Promise.resolve(false);
+        return sendRoots(
+          up,
+          (cached) => {
+            const lang = defaultTagOf(cached);
+            const read = lang ? readRoots(folder, lang) : undefined;
+            if (!read?.ok) return undefined;
+            // PanGloss takes a document only under the grammar's own name.
+            return read.value ?? emptyDocument(stemStore.nameOf(cached), "", null);
+          },
+          (p, notice) => lexiconNotices.set(p, notice),
+        );
       },
-      (p, notice) => lexiconNotices.set(p, notice),
-    )
-      // As after Add Root. The Words view may have classified again before PanGloss had them.
-      .then((taken) => (taken ? rootsTaken() : undefined))
-      .catch((e) =>
-        output.appendLine(`Vern: could not send changed roots: ${(e as Error).message}`),
-      );
+      rootsTaken,
+      log: (line) => output.appendLine(line),
+    });
   };
   context.subscriptions.push(
     watchPangloss(
@@ -937,6 +949,7 @@ export function activate(context: vscode.ExtensionContext): VernApi {
     }),
   );
   const configChanged = () => {
+    rootsCache.invalidate();
     languages.invalidate();
     languagesChanged.fire();
     openDocs?.invalidate();
@@ -966,9 +979,14 @@ export function activate(context: vscode.ExtensionContext): VernApi {
     grammar: grammarOf,
     addedWords: (p) => {
       const cached = p ?? cachedPath();
-      const path = cached ? rootsFileOf(cached) : undefined;
-      const doc = cached ? rootsOf(cached) : undefined;
-      return path ? { doc, file: vscode.workspace.asRelativePath(path, false) } : undefined;
+      const got = cached ? rootsCache.get(cached) : undefined;
+      return got
+        ? { doc: got.doc, file: vscode.workspace.asRelativePath(got.path, false) }
+        : undefined;
+    },
+    onRootsChanged: (p) => {
+      const cached = p ?? cachedPath();
+      if (cached) rootsCache.forget(cached);
     },
     editAddedWords: async (p) => {
       const cached = p ?? cachedPath();
@@ -1564,6 +1582,7 @@ export function activate(context: vscode.ExtensionContext): VernApi {
 
   /** PanGloss holds other roots: what was remembered about words is stale, and the views read it again. */
   async function rootsTaken(): Promise<void> {
+    rootsCache.invalidate();
     spell.clearCaches();
     void spell.refreshAll();
     await words.recheck();

@@ -29,6 +29,8 @@ export interface ControllerOptions {
   stillOpen?: (project?: string) => boolean;
   /** False while nothing shows the panel; asked before a word is analyzed again. It may `invalidate` first. */
   visible?: () => boolean;
+  /** Called when an engine reports new Added stems (`onLexicon`), before `onChange` or re-analysis runs. */
+  onLexicon?: (project?: string) => void;
   /** Up to this many unique words get serial full detail; more get light only. */
   fullLimit?: number;
   /** Hard cap on the words one selection analyzes. */
@@ -53,8 +55,8 @@ const LIGHT_NOTIFY_EVERY = 25;
  */
 export class AnalysisController {
   readonly state: ControllerState = { busy: false };
-  private readonly opts: Required<Omit<ControllerOptions, "analyzer" | "onChange">> &
-    Pick<ControllerOptions, "analyzer" | "onChange">;
+  private readonly opts: Required<Omit<ControllerOptions, "analyzer" | "onChange" | "onLexicon">> &
+    Pick<ControllerOptions, "analyzer" | "onChange" | "onLexicon">;
   private timer: ReturnType<typeof setTimeout> | undefined;
   /** The engine last resolved per project, for the synchronous peek, and the grammar identity its results were shown under. */
   private readonly engines = new Map<
@@ -277,13 +279,30 @@ export class AnalysisController {
   /** PanGloss holds other Added stems in `key`'s project: what was asked before may no longer hold. */
   private stemsChanged(key: string, a: Analyzer): void {
     if (this.engines.get(key)?.analyzer !== a) return;
+    this.opts.onLexicon?.(key || undefined);
+    this.markStemsChanged((p) => (p ?? "") === key);
+  }
+
+  /**
+   * A roots file changed on disk without an engine `onLexicon` event (e.g. no serve was running): mark matching
+   * selection items as outdated and re-analyze the shown word when the panel is visible (or when next opened).
+   */
+  rootsChanged(match: (project?: string) => boolean): void {
+    this.markStemsChanged(match);
+  }
+
+  private markStemsChanged(match: (project?: string) => boolean): void {
     const sel = this.state.selection;
-    if (sel && (sel.done < sel.total || sel.items.some((i) => (i.project ?? "") === key))) {
+    if (sel && (sel.done < sel.total || sel.items.some((i) => match(i.project)))) {
       sel.stemsChanged = true;
       this.opts.onChange();
     }
     // A word not yet answered may become the shown one, so it is owed a second asking too.
-    if (!this.state.busy && (this.state.analysisProject ?? "") !== key) return;
+    if (
+      !this.state.busy &&
+      (this.state.analysis === undefined || !match(this.state.analysisProject))
+    )
+      return;
     this.stale = true;
     this.catchUp();
   }

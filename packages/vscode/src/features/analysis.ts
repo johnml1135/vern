@@ -55,6 +55,8 @@ export interface AnalysisDeps {
   sharedLabel(project: string): string;
   /** The added words of a project (the open one when none is named) and the file that holds them. */
   addedWords(project?: string): { doc: LexiconDocument | undefined; file: string } | undefined;
+  /** Called when PanGloss takes new Added stems for a project, so the host can drop its cached roots doc. */
+  onRootsChanged?: (project?: string) => void;
   /** Opens the file of the added words of a project (the open one when none is named). */
   editAddedWords(project?: string): Promise<void>;
   /** A line for the Vern output channel. */
@@ -78,6 +80,11 @@ export interface AnalysisFeature {
   close(): void;
   /** Whether `vern.analysis.documentSelector` matches the document: the documents Vern reads as vernacular. */
   isVernDocument(doc: vscode.TextDocument): boolean;
+  /**
+   * The roots file of `projects` changed on disk without a running serve taking it: re-read the shown word when
+   * visible (or mark it stale until shown), or just redraw cards when `reanalyze` is false.
+   */
+  rootsChanged(projects: readonly string[], opts?: { reanalyze?: boolean }): void;
 }
 
 const SELECTOR_KEY = "analysis.documentSelector";
@@ -104,6 +111,7 @@ export function register(context: vscode.ExtensionContext, deps: AnalysisDeps): 
       syncGrammar();
       return panel !== undefined;
     },
+    onLexicon: (project) => deps.onRootsChanged?.(project),
     onChange: () => {
       const a = controller.state.analysis;
       if (a && a.detail === "full") last = a;
@@ -524,6 +532,24 @@ export function register(context: vscode.ExtensionContext, deps: AnalysisDeps): 
       last = undefined;
       controller.invalidate();
       getOpenDocs()?.invalidate();
+    },
+    rootsChanged: (projects, opts) => {
+      if (projects.length === 0) return;
+      // Drop any project-switch staleness before matching `analysisProject` against the current open project.
+      syncGrammar();
+      const matches = (p?: string) => {
+        const resolved = p ?? session.project?.cachedPath;
+        return resolved !== undefined && projects.includes(resolved);
+      };
+      if (opts?.reanalyze === false) {
+        const c = controller.state;
+        const hit =
+          (c.analysis !== undefined && matches(c.analysisProject)) ||
+          c.selection?.items.some((i) => matches(i.project)) === true;
+        if (hit) void panel?.webview.postMessage({ type: "vern.changed" });
+        return;
+      }
+      controller.rootsChanged(matches);
     },
   };
 }
