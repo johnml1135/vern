@@ -157,6 +157,166 @@ describe("reading by blocks equals reading the whole file", () => {
   });
 });
 
+describe("fwmd HTML blocks across ::: closers (#725) and list-ending ::: / {...} lines (#665)", () => {
+  const pad = "Zorp blento.\n\n".repeat(1400); // > 16 KB chunk boundary
+  const longList = "- item zorp blento\n".repeat(1800); // forces uncuttableEnd
+
+  it.each([
+    ["#725 div closer ends <div before unclosed <pre", "::: {lang=ab}\n<div\n:::\n<pre\n\nword"],
+    ["#665-1 {.note} under list before comment", "- a\n{.note}\n  <!-- x\n\nb\n-->\nc"],
+    ["#665-2 ::: {.v} under list before comment", "- a\n::: {.v}\n  <!--\n\nb\n-->\n:::\nc"],
+    ["#665-3 {.x} under list before <pre", "- a\n{.x}\n  <pre\n\nb\n\n</pre>\nc"],
+  ])("%s (fwmd and plain markdown)", (label, text) => {
+    expectSame(text, fwmdExtractor, label);
+    expectSame(text, markdownExtractor, label);
+  });
+
+  it("handles nested, spaced, indented, and fenced ::: lines and type 1-7 HTML blocks", () => {
+    const cases: [string, string][] = [
+      ["type-1 <pre closed by :::", "::: {lang=ab}\n<pre\n:::\n<script\n\nword"],
+      ["type-2 <!-- closed by :::", "::: {lang=ab}\n<!--\n:::\n<pre\n\nword"],
+      ["no open div before :::", "<div\n:::\n<pre\n\nword"],
+      [
+        "outer 3-colon + inner 4-colon closed by 3-colon",
+        "::: {lang=ab}\n:::: {lang=cd}\n<div\n:::\n<pre\n\nword",
+      ],
+      ["4-colon div not closed by 3-colon", ":::: {lang=ab}\n<div\n:::\n<pre\n\nword"],
+      ["closer with leading and trailing spaces", "::: {lang=ab}\n<div\n  :::  \t\n<pre\n\nword"],
+      [
+        "closer with trailing attr is not a closer",
+        "::: {lang=ab}\n<div\n::: {lang=cd}\n<pre\n\nword",
+      ],
+      ["4-space indented ::: is not a closer", "::: {lang=ab}\n<div\n    :::\n<pre\n\nword"],
+      [
+        "::: inside a code fence does not end fence or div",
+        "::: {lang=ab}\n```\n:::\n<pre\n\nword\n```\n:::",
+      ],
+      ["closer terminates unclosed fence before <pre", "::: {lang=ab}\n```\n:::\n<pre\n\nword"],
+      [
+        "closer ends list inside div before comment",
+        "::: {lang=ab}\n- a\n:::\n  <!--\n\nb\n-->\nc",
+      ],
+      ["closer ends list inside div before <pre", "::: {lang=ab}\n- a\n:::\n  <pre\n\nb\n"],
+      ["invalid attr line keeps list open", "- a\n{not valid}\n  <!-- x\n\nb\n-->\nc"],
+      ["empty braces keep list open", "- a\n{}\n  <!-- x\n\nb\n-->\nc"],
+      ["1-space attr breaks 2-space list item", "- a\n {.note}\n  <!-- x\n\nb\n-->\nc"],
+      ["2-space attr stays inside 2-space list item", "- a\n  {.note}\n  <!-- x\n\nb\n-->\nc"],
+      ["stacked attr lines break list", "- a\n{.x}\n{.y}\n  <!--\n\nb\n-->\nc"],
+      ["nested list attr breaks outer item", "- a\n  - b\n{.note}\n  <!-- x\n\nb\n-->\nc"],
+      ["div class-word syntax breaks list", "- a\n::: v\n  <!--\n\nb\n-->\n:::\nc"],
+      ["#665-1 inside div", "::: {lang=ab}\n- a\n{.note}\n  <!-- x\n\nb\n-->\nc\n:::"],
+      ["#665-2 multi-paragraph comment", "- a\n::: {.v}\n  <!--\n\nword\n\nmore\n-->\n:::\nc"],
+      [
+        "ordered list with 3-space indented comment after attr",
+        "1. a\n{.note}\n   <!-- x\n\nb\n-->\nc",
+      ],
+      ["refdef then attr then custom tag", "[ref]: http://x\n{.note}\n  <custom>\n\nb\n"],
+    ];
+    for (const [label, text] of cases) {
+      expectSame(text, fwmdExtractor, label);
+      expectSame(text, markdownExtractor, label);
+    }
+  });
+
+  it(
+    "handles chunk boundaries, htmlEnd, fenceEnd, and uncuttableEnd",
+    () => {
+      const cases: [string, string][] = [
+        ["#725 cross-chunk div opener", `::: {lang=ab}\n\n${pad}<div\n:::\n<pre\n\nword`],
+        [
+          "#725 htmlEnd stops at ::: before <pre",
+          `::: {lang=ab}\n<div\n${"line\n".repeat(4000)}:::\n<pre\n\nword\n\nmore`,
+        ],
+        [
+          "#725 htmlEnd cross-chunk div opener",
+          `::: {lang=ab}\n\n${pad}<div\n${"line\n".repeat(4000)}:::\n<pre\n\nword\n\nmore`,
+        ],
+        [
+          "#725 htmlEnd stops at ::: before prose",
+          `::: {lang=ab}\n<div\n${"line\n".repeat(4000)}:::\n\nprose\n\nmore`,
+        ],
+        [
+          "#725 htmlEnd on <pre stops at :::",
+          `::: {lang=ab}\n<pre\n${"line\n".repeat(4000)}:::\n<pre\n\nword\n\nmore`,
+        ],
+        [
+          "#725 fenceEnd stops at ::: before <pre",
+          `::: {lang=ab}\n\`\`\`\n${"line\n".repeat(4000)}:::\n<pre\n\nword\n\nmore`,
+        ],
+        [
+          "#725 long html after closer in same chunk as div",
+          `::: {lang=ab}\n<div\n:::\n<pre\n\n${"word\n\n".repeat(3000)}`,
+        ],
+        [
+          "#725 long list inside div then <div ::: <pre",
+          `::: {lang=ab}\n${longList}<div\n:::\n<pre\n\nword\n\nmore`,
+        ],
+        ["#665-1 after chunk pad", `${pad}- a\n{.note}\n  <!-- x\n\nb\n-->\nc`],
+        ["#665-2 after chunk pad", `${pad}- a\n::: {.v}\n  <!--\n\nb\n-->\n:::\nc`],
+        ["#665-3 after chunk pad", `${pad}- a\n{.x}\n  <pre\n\nb\n\n</pre>\nc`],
+        [
+          "#665-1 after long list (uncuttableEnd)",
+          `${longList}- a\n{.note}\n  <!-- x\n\nb\n-->\nc\n\n${"word.\n\n".repeat(100)}`,
+        ],
+        [
+          "#665-2 after long list (uncuttableEnd)",
+          `${longList}- a\n::: {.v}\n  <!--\n\nb\n-->\n:::\nc\n\n${"word.\n\n".repeat(100)}`,
+        ],
+        [
+          "#665-3 after long list (uncuttableEnd)",
+          `${longList}- a\n{.x}\n  <pre\n\nb\n\n</pre>\nc\n\n${"word.\n\n".repeat(100)}`,
+        ],
+      ];
+      for (const [label, text] of cases) {
+        expectSame(text, fwmdExtractor, label);
+      }
+    },
+    SLOW,
+  );
+
+  it(
+    "fwmd: 100 seeded random documents mixing ::: divs, {...} attr lines, lists, and raw HTML",
+    () => {
+      const pick = <T>(r: () => number, xs: readonly T[]): T =>
+        xs[Math.floor(r() * xs.length)] as T;
+      const pieces = [
+        "- item zorp",
+        "  - sub blento",
+        "1. ord quix",
+        "{.note}",
+        " {.x}",
+        "  {.y}",
+        "{not valid}",
+        "::: {lang=ab}",
+        ":::: {lang=cd}",
+        "::: v",
+        ":::",
+        "::::",
+        "  :::",
+        "<div",
+        "  <div",
+        "<pre",
+        "  <pre",
+        "</pre>",
+        "<!-- x",
+        "  <!-- x",
+        "-->",
+        "<script",
+        "</script>",
+        "```",
+        "word",
+        "",
+      ] as const;
+      for (let seed = 1; seed <= 100; seed++) {
+        const r = mulberry32(seed + 90_000);
+        const lines = Array.from({ length: 40 }, () => pick(r, pieces));
+        expectSame(lines.join("\n"), fwmdExtractor, `html-div-attr seed ${seed}`);
+      }
+    },
+    SLOW,
+  );
+});
+
 describe("a long block", () => {
   const word = (i: number) => `w${(i * 7919) % 1000}x`;
 

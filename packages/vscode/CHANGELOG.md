@@ -10,6 +10,8 @@ Releases are also listed, with generated notes, on the [GitHub releases page](ht
 
 - Vern now reads Markdown with the parser of FieldWorks Markdown 0.6.0. After certain lists, a closing `:::` line no longer ends the wrong block, so the text after it is checked in its own language, and a paragraph with very many unclosed links no longer takes a very long time to check ([#721](https://github.com/johnml1135/vern/issues/721)).
 
+- In FieldWorks Markdown (`*.fw.md`), an unclosed HTML block or code block after a closing `:::` line, or after a `:::` or `{...}` line under a list item, is now read the same as the whole file: hidden HTML text is no longer checked and visible text after it is no longer skipped ([#725](https://github.com/johnml1135/vern/issues/725), [#665](https://github.com/johnml1135/vern/issues/665)).
+
 ## 0.7.0 (Preview)
 
 **Before you update:** Vern now also installs FieldWorks Markdown, which opens your `*.fw.md` files in its own editor, and there are no more updates for 32-bit ARM Linux or Alpine Linux. In a project with words you added as stems, Search now takes longer. Read the notes below.

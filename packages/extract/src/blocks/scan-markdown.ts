@@ -1,5 +1,5 @@
 import MarkdownIt from "markdown-it";
-import { canCutBefore, type DocContext } from "../../vendor/markdown-it-fwmd/runs.js";
+import { canCutBefore, type DocContext, fwmdSyntax } from "../../vendor/markdown-it-fwmd/runs.js";
 import { documentContext } from "../markdown.ts";
 import { eachLine, isBlank } from "./scan-util.ts";
 import { lineRanges, type TextSource } from "./source.ts";
@@ -12,6 +12,138 @@ import { type BlockShape, LIMITS, type Oversize } from "./types.ts";
  */
 const md = new MarkdownIt("commonmark").enable("table");
 md.core.ruler.disable(["inline", "text_join", "linkify", "replacements", "smartquotes"], true);
+
+/**
+ * FWMD block-structure parser used when `fwmd` is true: reuses the vendored `fwmdSyntax` directly so div
+ * openers/closers (#725), `endBeforeCloser` for fences and HTML blocks, and `{...}` attribute lines (#665) match the
+ * whole-file reader without copying any rule. Only `normalize` and `block` run.
+ */
+const mdFwmd = new MarkdownIt("commonmark").enable("table").use(fwmdSyntax);
+mdFwmd.core.ruler.disable(
+  [
+    "fwmd_front_matter",
+    "fwmd_headings",
+    "inline",
+    "fwmd_attrs",
+    "linkify",
+    "replacements",
+    "smartquotes",
+    "text_join",
+  ],
+  true,
+);
+
+/** Synthetic opener lines that restore open top-level FWMD divs when parsing a slice mid-document. */
+function divPrefix(openDivs: readonly number[]): string {
+  return openDivs.length === 0 ? "" : openDivs.map((len) => `${":".repeat(len)} x\n`).join("");
+}
+
+/** Whether line `text[s, e)` closes a top-level FWMD div whose shortest open fence is `minDiv`. */
+function closesDiv(text: string, s: number, e: number, minDiv: number): boolean {
+  let col = 0;
+  let i = s;
+  while (i < e) {
+    const c = text.charCodeAt(i);
+    if (c === 32) {
+      col++;
+      i++;
+    } else if (c === 9) {
+      col += 4 - (col % 4);
+      i++;
+    } else break;
+  }
+  if (col >= 4) return false;
+  const from = i;
+  while (i < e && text.charCodeAt(i) === 58) i++;
+  return i - from >= minDiv && isBlank(text, i, e);
+}
+
+/**
+ * Parses `text` (covering lines `[from, end)`) for top-level blocks. In `fwmd` mode, prepends `openDivs` so divs
+ * opened in earlier chunks still close HTML blocks and fences, treats direct children of top-level divs as cuttable
+ * `tops`, and returns each top's open-div stack plus the stack remaining open at `end`.
+ */
+function parseChunk(
+  text: string,
+  from: number,
+  end: number,
+  fwmd: boolean,
+  openDivs: readonly number[],
+): { tops: Top[]; divStacks: number[][]; openAtEnd: number[] } {
+  if (!fwmd) {
+    const tops: Top[] = [];
+    for (const t of md.parse(text, {})) {
+      if (t.level === 0 && t.map) tops.push({ line: from + t.map[0], type: t.type });
+    }
+    return { tops, divStacks: [], openAtEnd: [] };
+  }
+  const prefixLines = openDivs.length;
+  const totalLines = prefixLines + (end - from);
+  const tokens = mdFwmd.parse(divPrefix(openDivs) + text, {});
+  const tops: Top[] = [];
+  const divStacks: number[][] = [];
+  const openAtEnd: number[] = [];
+  const divs: number[] = [];
+  let others = 0;
+  for (const t of tokens) {
+    if (t.type === "div_open") {
+      const meta = t.meta as { fence: number; closed: boolean };
+      if (others === 0 && t.map && t.map[0] >= prefixLines) {
+        tops.push({ line: from + t.map[0] - prefixLines, type: t.type });
+        divStacks.push(divs.slice());
+      }
+      if (others === 0 && !meta.closed && t.map && t.map[1] === totalLines)
+        openAtEnd.push(meta.fence);
+      divs.push(meta.fence);
+      continue;
+    }
+    if (t.type === "div_close") {
+      divs.pop();
+      continue;
+    }
+    if (t.nesting === 1) {
+      if (others === 0 && t.map && t.map[0] >= prefixLines) {
+        tops.push({ line: from + t.map[0] - prefixLines, type: t.type });
+        divStacks.push(divs.slice());
+      }
+      others++;
+    } else if (t.nesting === -1) {
+      others--;
+    } else if (others === 0 && t.map && t.map[0] >= prefixLines) {
+      tops.push({ line: from + t.map[0] - prefixLines, type: t.type });
+      divStacks.push(divs.slice());
+    }
+  }
+  return { tops, divStacks, openAtEnd };
+}
+
+/** The open top-level FWMD div fence lengths after lines `[from, to)`, given `openDivs` before `from`. */
+function advanceOpenDivs(
+  source: TextSource,
+  from: number,
+  to: number,
+  openDivs: readonly number[],
+): number[] {
+  if (from >= to) return openDivs.slice();
+  const prefixLines = openDivs.length;
+  const totalLines = prefixLines + (to - from);
+  const text = divPrefix(openDivs) + source.text(from, to).replace(/^\uFEFF/, "");
+  const stack: number[] = [];
+  let others = 0;
+  for (const t of mdFwmd.parse(text, {})) {
+    if (t.type === "div_open") {
+      const meta = t.meta as { fence: number; closed: boolean };
+      if (others === 0 && !meta.closed && t.map && t.map[1] === totalLines) stack.push(meta.fence);
+    } else if (t.type === "div_close") {
+      // Only unclosed divs reaching `totalLines` remain open.
+    } else if (t.nesting === 1) {
+      others++;
+    } else if (t.nesting === -1) {
+      others--;
+    }
+  }
+  return stack;
+}
 
 /** What the first pass over a Markdown or fwmd text found: where blocks start, and what is known about them. */
 export interface MarkdownCuts {
@@ -88,6 +220,7 @@ function* fenceEnd(
   source: TextSource,
   startLine: number,
   signal: AbortSignal | undefined,
+  minDiv = 0,
 ): Generator<void, number | undefined> {
   const open = /^\uFEFF? {0,3}(`{3,}|~{3,})/.exec(source.text(startLine, startLine + 1));
   if (!open) return startLine + 1;
@@ -99,6 +232,10 @@ function* fenceEnd(
     n = a;
     let end = -1;
     eachLine(chunk, (s, e) => {
+      if (minDiv > 0 && closesDiv(chunk, s, e, minDiv)) {
+        end = n;
+        return true;
+      }
       n++;
       if (closesFence(chunk, s, e, ch, fence.length)) {
         end = n;
@@ -127,6 +264,7 @@ function* htmlEnd(
   source: TextSource,
   startLine: number,
   signal: AbortSignal | undefined,
+  minDiv = 0,
 ): Generator<void, number | undefined> {
   const first = source.text(startLine, startLine + 1).replace(/^\uFEFF/, "");
   const kind = HTML_ENDS.find(([open]) => open.test(first));
@@ -136,6 +274,10 @@ function* htmlEnd(
     let n = a;
     let end = -1;
     eachLine(chunk, (s, e) => {
+      if (minDiv > 0 && closesDiv(chunk, s, e, minDiv)) {
+        end = n;
+        return true;
+      }
       n++;
       if (kind ? kind[1].test(chunk.slice(s, e)) : isBlank(chunk, s, e)) {
         // Types 1 to 5 end on the line with the closing pattern; types 6 and 7 end before the blank line.
@@ -155,11 +297,21 @@ function* htmlEnd(
  * The fences and HTML blocks markdown-it finds in lines `[from, to)`, inside a list item or not: the line after each, by
  * the line it starts at. `from` must be a line it reads as the whole text does: the start of a top-level block.
  */
-function rawBlocks(source: TextSource, from: number, to: number): Map<number, number> {
+function rawBlocks(
+  source: TextSource,
+  from: number,
+  to: number,
+  fwmd: boolean,
+  openDivs: readonly number[],
+): Map<number, number> {
   const found = new Map<number, number>();
-  for (const t of md.parse(source.text(from, to).replace(/^\uFEFF/, ""), {})) {
-    if ((t.type === "fence" || t.type === "html_block") && t.map)
-      found.set(from + t.map[0], from + t.map[1]);
+  const prefixLines = fwmd ? openDivs.length : 0;
+  const parser = fwmd ? mdFwmd : md;
+  const text =
+    (prefixLines === 0 ? "" : divPrefix(openDivs)) + source.text(from, to).replace(/^\uFEFF/, "");
+  for (const t of parser.parse(text, {})) {
+    if ((t.type === "fence" || t.type === "html_block") && t.map && t.map[0] >= prefixLines)
+      found.set(from + t.map[0] - prefixLines, from + t.map[1] - prefixLines);
   }
   return found;
 }
@@ -184,14 +336,18 @@ function* uncuttableEnd(
   source: TextSource,
   startLine: number,
   cuttable: (line: number, from: number, lines: string) => boolean,
+  fwmd: boolean,
+  openDivs: readonly number[],
   signal: AbortSignal | undefined,
-): Generator<void, number | undefined> {
+): Generator<void, { endLine: number; openDivs: number[] } | undefined> {
   let afterBlank = false;
   /**
    * The last line at column 0, a list item or after a blank line, that is in no fence or HTML block: a parse may start
    * there.
    */
   let sound = startLine;
+  let soundDivs = openDivs.slice();
+  let sawDiv = false;
   /** The line before is text at column 0 that is no list item: a paragraph may go on here. */
   let afterText = false;
   let raw = new Map<number, number>();
@@ -199,6 +355,7 @@ function* uncuttableEnd(
   let parsedTo = 0;
   /** The line after the fence or HTML block being passed over. */
   let inside = 0;
+  let endDivs = soundDivs;
   for (const [a, b] of lineRanges(source, startLine + 1, source.lineCount)) {
     const chunk = source.text(a, b);
     let n = a;
@@ -232,7 +389,7 @@ function* uncuttableEnd(
               source.offsetAt(parsedTo) - source.offsetAt(parsedTo - 1) > LIMITS.longLineChars
             )
               parsedTo--;
-            raw = rawBlocks(source, sound, parsedTo);
+            raw = rawBlocks(source, sound, parsedTo, fwmd, soundDivs);
           }
         }
         const after = raw.get(n);
@@ -243,22 +400,41 @@ function* uncuttableEnd(
       }
       if (stop) {
         end = n;
+        endDivs = fwmd && sawDiv ? advanceOpenDivs(source, sound, n, soundDivs) : soundDivs;
         return true;
       }
+      if (
+        fwmd &&
+        n >= inside &&
+        c === 58 &&
+        chunk.charCodeAt(i + 1) === 58 &&
+        chunk.charCodeAt(i + 2) === 58
+      )
+        sawDiv = true;
       ITEM.lastIndex = s;
       const marker = n >= inside ? ITEM.exec(chunk) : null;
       const item = marker !== null && (!afterText || (marker[1] ?? "1") === "1");
-      if (candidate || item) sound = n;
+      if (candidate || item) {
+        if (fwmd && sawDiv) {
+          if (source.offsetAt(n) - source.offsetAt(sound) >= LIMITS.chunkChars) {
+            soundDivs = advanceOpenDivs(source, sound, n, soundDivs);
+            sound = n;
+            sawDiv = false;
+          }
+        } else {
+          sound = n;
+        }
+      }
       afterBlank = blank;
       afterText = !blank && first !== 32 && first !== 9 && marker === null;
       n++;
       return false;
     });
-    if (end >= 0) return end;
+    if (end >= 0) return { endLine: end, openDivs: endDivs };
     yield;
     if (signal?.aborted) return undefined;
   }
-  return source.lineCount;
+  return { endLine: source.lineCount, openDivs: [] };
 }
 
 /**
@@ -320,6 +496,7 @@ export function* markdownCuts(
   addCut(frontMatterEnd);
 
   let line = fm.endLine;
+  let openDivs: number[] = [];
   let growth = 1;
   while (line < total) {
     if (signal?.aborted) return undefined;
@@ -346,10 +523,7 @@ export function* markdownCuts(
     let text = source.text(from, end);
     if (from === 0) text = text.replace(/^\uFEFF/, "");
     chunk = { from, lines: text.split(/\r\n|\r|\n/, end - from) };
-    const tops: Top[] = [];
-    for (const t of md.parse(text, {})) {
-      if (t.level === 0 && t.map) tops.push({ line: from + t.map[0], type: t.type });
-    }
+    const { tops, divStacks, openAtEnd } = parseChunk(text, from, end, fwmd, openDivs);
     yield;
     if (signal?.aborted) return undefined;
 
@@ -361,11 +535,13 @@ export function* markdownCuts(
     if (final || n === 0) {
       for (const t of tops) cutBefore(t.line);
       line = end;
+      openDivs = openAtEnd;
       continue;
     }
     if (n >= 3) {
       for (let i = 0; i < n - 2; i++) cutBefore((tops[i] as Top).line);
       line = (tops[n - 2] as Top).line;
+      if (fwmd) openDivs = divStacks[n - 2] as number[];
       continue;
     }
     // One or two blocks fill the chunk.
@@ -373,19 +549,23 @@ export function* markdownCuts(
     const big = last as Top;
     if (scanned) {
       cutBefore(big.line);
+      const bigDivs = fwmd ? (divStacks[n - 1] as number[]) : [];
+      const minDiv = bigDivs.length > 0 ? Math.min(...bigDivs) : 0;
       const e =
         big.type === "fence"
-          ? yield* fenceEnd(source, big.line, signal)
-          : yield* htmlEnd(source, big.line, signal);
+          ? yield* fenceEnd(source, big.line, signal, minDiv)
+          : yield* htmlEnd(source, big.line, signal, minDiv);
       if (e === undefined) return undefined;
       const shape = big.type === "fence" ? "fence" : "html";
       scannedBlocks.push({ start: source.offsetAt(big.line), endLine: e, shape });
       line = e;
+      if (fwmd) openDivs = bigDivs;
       continue;
     }
     if (big.line > from) {
       cutBefore(big.line);
       line = big.line;
+      if (fwmd) openDivs = divStacks[n - 1] as number[];
       continue;
     }
     // A paragraph, heading or rule that blank lines follow is done; else look at more of the block, and if even that
@@ -395,16 +575,18 @@ export function* markdownCuts(
       isBlank(lineAt(end) ?? "")
     ) {
       line = end;
+      openDivs = openAtEnd;
       continue;
     }
     if (g < LIMITS.maxChunkGrowth) {
       growth = g * 2;
       continue;
     }
-    const e = yield* uncuttableEnd(source, big.line, cuttable, signal);
+    const e = yield* uncuttableEnd(source, big.line, cuttable, fwmd, openDivs, signal);
     if (e === undefined) return undefined;
-    cutBefore(e < total ? e : from);
-    line = e;
+    cutBefore(e.endLine < total ? e.endLine : from);
+    line = e.endLine;
+    openDivs = e.openDivs;
   }
   // A fence or HTML block is one only if the block that starts with it holds nothing else.
   const shapes = new Map<number, BlockShape>();
