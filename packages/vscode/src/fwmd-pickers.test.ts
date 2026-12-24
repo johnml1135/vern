@@ -12,6 +12,7 @@ import {
   type PickerGrammar,
   type PickerHost,
   type PickerItem,
+  pickerGrammars,
   pickFromLexicon,
   registerPickers,
 } from "./fwmd-pickers.ts";
@@ -429,5 +430,17 @@ describe("pickers with private-use languages (#646)", () => {
     await settle();
     expect(qp.labels()).toEqual(['No open project has the language "qaa-x-def"']);
     expect(engine).not.toHaveBeenCalled();
+  });
+});
+
+describe("the pickers' projects (#677)", () => {
+  it("are each under the name the window gives them, not the grammar's", () => {
+    const ws = [{ id: "ta", kind: "vern" as const }];
+    const got = pickerGrammars(
+      [{ project: "/s/1/tam.fwdata" }, { project: "/s/2/tam.fwdata" }],
+      () => ({ name: "tam", index: { ws: () => ws } }),
+      { label: (p) => (p === "/s/1/tam.fwdata" ? "tam (tam)" : "tam (tam-old)") },
+    );
+    expect(got.map((g) => g.name)).toEqual(["tam (tam)", "tam (tam-old)"]);
   });
 });

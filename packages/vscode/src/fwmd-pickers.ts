@@ -11,11 +11,24 @@ import {
 import type { FwmdApi, PickerRequest, PickerResult } from "@vern/extract/fwmd-api";
 import type { WsInfo } from "@vern/fieldworks/types";
 import type * as vscode from "vscode";
+import type { ProjectNames } from "./project-names.ts";
 
 export interface PickerGrammar {
   project: string;
   name: string;
   ws: readonly Pick<WsInfo, "id" | "kind">[];
+}
+
+/** The open projects as the pickers offer them, each under the name the rest of the window gives it. */
+export function pickerGrammars(
+  catalog: readonly { project: string }[],
+  grammarOf: (project: string) => { index: { ws(): PickerGrammar["ws"] } } | undefined,
+  names: Pick<ProjectNames, "label">,
+): PickerGrammar[] {
+  return catalog.flatMap(({ project }) => {
+    const g = grammarOf(project);
+    return g ? [{ project, name: names.label(project), ws: g.index.ws() }] : [];
+  });
 }
 
 export interface PickerItem extends vscode.QuickPickItem {

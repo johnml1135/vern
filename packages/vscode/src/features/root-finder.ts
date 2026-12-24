@@ -29,6 +29,8 @@ export interface RootFinderDeps {
   nameOf(project: string): string;
   /** What to call a project on screen (`ProjectNames`). */
   label(project: string): string;
+  /** The same for the log. */
+  sharedLabel(project: string): string;
   indexOf(project: string): ProjectIndex | undefined;
   /** The FieldWorks project the cached copy came from, for the write guard. */
   sourceOf(project: string): string | undefined;
@@ -85,6 +87,7 @@ export function register(
   };
   const controller = new RootFinderController({
     projects: () => projects,
+    sharedLabel: deps.sharedLabel,
     defaultProject: deps.defaultProject,
     async prepare(project, filter, signal) {
       const onAbort = () => reading.dispose();

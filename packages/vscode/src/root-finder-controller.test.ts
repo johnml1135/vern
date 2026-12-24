@@ -64,6 +64,7 @@ async function setup(data: Partial<FakeEngineData> = {}, over: Partial<RootFinde
   const log = { changed: 0, ignored: [] as string[], accepted: 0, prepared: 0 };
   const deps: RootFinderDeps = {
     projects: () => [{ project: "/p", label: "Swahili" }],
+    sharedLabel: () => "Swahili",
     defaultProject: () => "/p",
     prepare: async () => {
       log.prepared++;
@@ -532,6 +533,29 @@ describe("RootFinderController and rows of a project it no longer shows (#654)",
     expect(t.c.state().notes).toEqual([
       "Could not add roots to Swahili, the project shown before: open a folder",
     ]);
+  });
+
+  it("logs a project shown before without its whole path (#677)", async () => {
+    const lines: string[] = [];
+    const t = await setup(
+      {},
+      {
+        projects: () => [
+          { project: "/p", label: "tam (/home/ana/tam)" },
+          { project: "/q", label: "tam (/home/ben/tam)" },
+        ],
+        sharedLabel: () => "tam (tam) 1",
+        log: (l) => void lines.push(l),
+      },
+    );
+    await t.c.run();
+    const key = t.c.state().rows[0]?.key as string;
+    const ignored = t.c.ignore("/p", [key]);
+    await t.c.setFilter({ pattern: "" }, "/q");
+    await ignored;
+    expect(t.c.state().notes.join()).toContain("tam (/home/ana/tam)");
+    expect(lines.join("\n")).toContain("tam (tam) 1");
+    expect(lines.join("\n")).not.toContain("/home/");
   });
 
   it.each([

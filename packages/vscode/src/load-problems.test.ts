@@ -18,3 +18,18 @@ describe("reportLoadProblems", () => {
     expect(calls).toEqual([]);
   });
 });
+
+describe("load problems of two projects of one name (#677)", () => {
+  it("shows the folder on screen and logs the name that holds no whole path", () => {
+    const lines: string[] = [];
+    const warned: string[] = [];
+    reportLoadProblems(
+      "tam.fwdata (/home/ana/tam)",
+      ["x"],
+      { log: (l) => void lines.push(l), warn: (m) => void warned.push(m) },
+      "tam.fwdata (tam) 1",
+    );
+    expect(warned[0]).toContain("/home/ana/tam");
+    expect(lines).toEqual(["tam.fwdata (tam) 1: x"]);
+  });
+});

@@ -49,6 +49,8 @@ export interface AnalysisDeps {
   grammar(project?: string): { name: string; source: string; index: ProjectIndex } | undefined;
   /** What to call a project, by its copy or its own file (`ProjectNames`). */
   label(project: string): string;
+  /** The same for a message that also reaches the log. */
+  sharedLabel(project: string): string;
   /** A line for the Vern output channel. */
   log(line: string): void;
   /** Webview method names in call order, for the integration test. */
@@ -149,7 +151,7 @@ export function register(context: vscode.ExtensionContext, deps: AnalysisDeps): 
               ok: false,
               error: {
                 code: "no_project",
-                message: `the engine for ${deps.label(project)} is not available`,
+                message: `the engine for ${deps.sharedLabel(project)} is not available`,
               },
             };
       },

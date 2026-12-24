@@ -53,6 +53,7 @@ async function rootFinder(fwdata: string, workspace: string) {
   const words = STEMS.flatMap((s) => ENDINGS.map((e) => s + e));
   const c = new RootFinderController({
     projects: () => [{ project: fwdata, label: "Tamil" }],
+    sharedLabel: () => "Tamil",
     defaultProject: () => fwdata,
     prepare: async () => ({
       ok: true,

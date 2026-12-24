@@ -87,8 +87,8 @@ export class ProjectNames {
   readonly shared: NameOf = (project) => this.among([], "shared")(project);
 
   /** Where the file's name is shown with its `.fwdata` (load problems). */
-  file(source: string): string {
-    return basename(source) + this.label(source).slice(stemOf(source).length);
+  file(source: string, use: keyof Names = "shown"): string {
+    return basename(source) + this.among([], use)(source).slice(stemOf(source).length);
   }
 
   #named(sources: ReadonlySet<string>): Map<string, Names> {

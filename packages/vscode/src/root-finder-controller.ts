@@ -52,6 +52,8 @@ export interface RootFinderDeps {
   lexiconTaken(project: string): void;
   changed(): void;
   log(line: string): void;
+  /** What the log calls a project: it never holds a whole path. */
+  sharedLabel(project: string): string;
 }
 
 /** Where "Learn more" goes: the design note that says what the Root finder needs from PanGloss. */
@@ -419,7 +421,7 @@ export class RootFinderController {
     for (const row of this.#rows())
       if (keys.includes(row.key)) for (const w of row.words) words.add(w.word);
     if (words.size === 0) return;
-    const label = this.#labelOf(project);
+    const names = this.#namesOf(project);
     const count = `${words.size} word${words.size === 1 ? "" : "s"}`;
     let written: boolean;
     try {
@@ -427,14 +429,16 @@ export class RootFinderController {
     } catch (e) {
       if (project === this.#project) throw e;
       return this.#tellElsewhere(
-        `Could not ignore ${count} in ${label}, the project shown before: ${message(e)}`,
+        names,
+        (name) => `Could not ignore ${count} in ${name}, the project shown before: ${message(e)}`,
       );
     }
     // The view moved on while the list was written: the rows it shows now are not these.
     if (!written) {
       if (project !== this.#project)
         return this.#tellElsewhere(
-          `Could not ignore ${count} in ${label}, the project shown before.`,
+          names,
+          (name) => `Could not ignore ${count} in ${name}, the project shown before.`,
         );
       this.#notes.push(
         `Nothing was ignored: ${count} could not be written to the list, so ${words.size === 1 ? "it is" : "they are"} still shown.`,
@@ -442,7 +446,10 @@ export class RootFinderController {
       return this.#deps.changed();
     }
     if (project !== this.#project)
-      return this.#tellElsewhere(`Ignored ${count} in ${label}, the project shown before.`);
+      return this.#tellElsewhere(
+        names,
+        (name) => `Ignored ${count} in ${name}, the project shown before.`,
+      );
     for (const w of words) this.#settled.add(w);
     this.#notes.push(`Ignored ${count}.`);
     this.#deps.changed();
@@ -483,7 +490,7 @@ export class RootFinderController {
       if (failures.length > 0) this.#deps.changed();
       return { ok: true, value: 0 };
     }
-    const label = this.#labelOf(project);
+    const names = this.#namesOf(project);
     const saved = await saveStems(
       {
         engineFor: (p) => this.#deps.engine(p),
@@ -495,7 +502,9 @@ export class RootFinderController {
     if (!saved.ok) {
       if (project === this.#project) return this.#acceptFailed(saved.error);
       this.#tellElsewhere(
-        `Could not add roots to ${label}, the project shown before: ${saved.error.message}`,
+        names,
+        (name) =>
+          `Could not add roots to ${name}, the project shown before: ${saved.error.message}`,
       );
       return saved;
     }
@@ -508,8 +517,8 @@ export class RootFinderController {
     const notice = saveNotice(applied, saved.value.fingerprint);
     /** The view moved on: the roots are saved, and what there is to say goes in one note naming their project. */
     const elsewhere = (more?: string) => {
-      this.#tellElsewhere(
-        [`Added ${roots} to ${label}, the project shown before${already}.`, notice, more]
+      this.#tellElsewhere(names, (name) =>
+        [`Added ${roots} to ${name}, the project shown before${already}.`, notice, more]
           .filter(Boolean)
           .join(" "),
       );
@@ -534,14 +543,19 @@ export class RootFinderController {
     return { ok: true, value: n };
   }
 
-  #labelOf(project: string): string {
-    return this.#deps.projects().find((p) => p.project === project)?.label ?? "another project";
+  /** Taken when an action starts: the project may have left the list by the time it ends. */
+  #namesOf(project: string): { shown: string; shared: string } {
+    const shown = this.#deps.projects().find((p) => p.project === project)?.label;
+    return shown === undefined
+      ? { shown: "another project", shared: "another project" }
+      : { shown, shared: this.#deps.sharedLabel(project) };
   }
 
   /** How an action ended for a project the view has since left: it is never silent. */
-  #tellElsewhere(note: string): void {
-    if (!this.#notes.includes(note)) this.#notes.push(note);
-    this.#deps.log(`Vern roots: ${note}`);
+  #tellElsewhere(names: { shown: string; shared: string }, note: (name: string) => string): void {
+    const shown = note(names.shown);
+    if (!this.#notes.includes(shown)) this.#notes.push(shown);
+    this.#deps.log(`Vern roots: ${note(names.shared)}`);
     this.#deps.changed();
   }
 

@@ -69,6 +69,7 @@ import { register as registerSpell } from "./features/spellcheck.ts";
 import { register as registerTextPolicy } from "./features/text-policy.ts";
 import { register as registerWordReport } from "./features/word-report.ts";
 import { register as registerWords } from "./features/words.ts";
+import { pickerGrammars } from "./fwmd-pickers.ts";
 import {
   catalogOf,
   type GrammarProject,
@@ -294,7 +295,7 @@ export function activate(context: vscode.ExtensionContext): VernApi {
     ...extraProjects.map((p) => ({ source: p.source, copy: p.handle.cachedPath })),
   ]);
   const loadProblems = (source: string, problems: readonly string[]) =>
-    reportLoadProblems(names.file(source), problems, problemSink);
+    reportLoadProblems(names.file(source), problems, problemSink, names.file(source, "shared"));
   // A reload of any grammar project, the open one or an extra, is everything or nothing (#327, #336): the serve on
   // the old copy is stopped before the reload returns, and before the views are told, so the two serves never run
   // side by side; no answer from before is served after it. grammar-reload.ts lists what is forgotten; the views
@@ -553,23 +554,23 @@ export function activate(context: vscode.ExtensionContext): VernApi {
       if (scope) {
         const open = openGrammar();
         const main = grammarOf();
-        const message =
-          addedMessage(
-            {
-              name: names.among([source])(source),
-              project: handle.cachedPath,
-              vernacular: vernacularOf(index),
-            },
-            open && main
-              ? {
-                  name: names.among([source])(open.cachedPath),
-                  project: open.cachedPath,
-                  vernacular: vernacularOf(open.index),
-                }
-              : undefined,
-          ) + (scope === "global" ? " It is in your user settings, so every window uses it." : "");
-        output.appendLine(message);
-        void vscode.window.showInformationMessage(message);
+        const message = (use: "shown" | "shared") => {
+          const label = names.among([source], use);
+          return (
+            addedMessage(
+              { name: label(source), project: handle.cachedPath, vernacular: vernacularOf(index) },
+              open && main
+                ? {
+                    name: label(open.cachedPath),
+                    project: open.cachedPath,
+                    vernacular: vernacularOf(open.index),
+                  }
+                : undefined,
+            ) + (scope === "global" ? " It is in your user settings, so every window uses it." : "")
+          );
+        };
+        output.appendLine(message("shared"));
+        void vscode.window.showInformationMessage(message("shown"));
       }
       return { handle, index };
     },
@@ -971,6 +972,7 @@ export function activate(context: vscode.ExtensionContext): VernApi {
     rpcCalls,
     openDocs: () => openDocs,
     label: names.label,
+    sharedLabel: names.shared,
   });
 
   const spellChanged = new vscode.EventEmitter<void>();
@@ -1111,10 +1113,7 @@ export function activate(context: vscode.ExtensionContext): VernApi {
     pickers: {
       grammars: async () => {
         await syncExtras();
-        return (await currentCatalog()).flatMap(({ project: cached }) => {
-          const g = grammarOf(cached);
-          return g ? [{ project: cached, name: names.label(cached), ws: g.index.ws() }] : [];
-        });
+        return pickerGrammars(await currentCatalog(), grammarOf, names);
       },
       engine: (p) => engineFor(p),
       costTable: async (engine, grammar) => {
@@ -1582,8 +1581,7 @@ export function activate(context: vscode.ExtensionContext): VernApi {
     defaultProject: cachedPath,
     engineFor,
     loadedEngine: (p) => engineSession.readyEngine(p),
-    label: names.label,
-    sharedLabel: names.shared,
+    names,
     spell,
     dictionaryTags: () => spellDictionaries?.dictionaries.packs().map((p) => p.language) ?? [],
     dictionaryFlag: () => engineSession.dictionaryFlag(),
@@ -1602,6 +1600,7 @@ export function activate(context: vscode.ExtensionContext): VernApi {
     engineFor: (p) => engineFor(p),
     nameOf: (p) => grammarOf(p)?.name ?? basename(p, ".fwdata"),
     label: names.label,
+    sharedLabel: names.shared,
     indexOf: (p) => grammarOf(p)?.index,
     sourceOf,
     spell,

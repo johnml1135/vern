@@ -18,6 +18,8 @@ const h = vi.hoisted(() => {
     onVisibility: undefined as undefined | ((e: { visible: boolean }) => void),
     disposables: [] as { dispose(): void }[],
     dirs: new Set<string>(),
+    /** How often the tree was told to draw again. */
+    drawn: 0,
   };
   return { watchers, state };
 });
@@ -84,7 +86,11 @@ vi.mock("vscode", () => {
       executeCommand: () => Promise.resolve(),
     },
     window: {
-      createTreeView: () => ({
+      createTreeView: (
+        _id: string,
+        o: { treeDataProvider: { onDidChangeTreeData(l: () => void): unknown } },
+      ) => ({
+        _drawing: o.treeDataProvider.onDidChangeTreeData(() => h.state.drawn++),
         get visible() {
           return h.state.visible;
         },
@@ -163,12 +169,23 @@ vi.mock("@vern/engine", async (orig) => ({
 }));
 
 import { openSetChanges } from "../grammar-catalog.ts";
+import { ProjectNames } from "../project-names.ts";
 import { isScannedPath } from "../scan-paths.ts";
+import { generateWordReport } from "../word-report.ts";
 import { register } from "./words.ts";
 
 const uri = (p: string) => ({ scheme: "file", fsPath: p });
 
-function setup(opts: { watch?: boolean; files?: Iterable<string> } = {}) {
+function setup(
+  opts: {
+    watch?: boolean;
+    files?: Iterable<string>;
+    names?: ProjectNames;
+    /** PanGloss cannot be started. */
+    noEngine?: boolean;
+  } = {},
+) {
+  const log: string[] = [];
   let reads = 0;
   const files = new Set(opts.files);
   const chosen = { now: true };
@@ -223,20 +240,22 @@ function setup(opts: { watch?: boolean; files?: Iterable<string> } = {}) {
       },
       defaultProject: () => undefined,
       engineFor: async () => ({ ok: false, error: { code: "x", message: "x" } }),
-      loadedEngine: () => undefined,
-      label: (p: string) => p,
-      sharedLabel: (p: string) => p,
+      loadedEngine: () => ({ state: { kind: "ready", grammar: { grammarId: "g1" } } }),
+      names: opts.names ?? { label: (p: string) => p, shared: (p: string) => p },
       spell: {
-        spellEngine: async () => ({
-          dictionariesAvailable: false,
-          classify: async (words: string[]) => {
-            wf.classifies++;
-            return {
-              ok: true,
-              value: { results: new Map(words.map((w) => [w, { bucket: wf.bucket }])) },
-            };
-          },
-        }),
+        spellEngine: async () =>
+          opts.noEngine
+            ? undefined
+            : {
+                dictionariesAvailable: false,
+                classify: async (words: string[]) => {
+                  wf.classifies++;
+                  return {
+                    ok: true,
+                    value: { results: new Map(words.map((w) => [w, { bucket: wf.bucket }])) },
+                  };
+                },
+              },
         ignoredWords: async () => new Set(),
         onIgnoreChanged: () => ({ dispose() {} }),
       },
@@ -245,7 +264,7 @@ function setup(opts: { watch?: boolean; files?: Iterable<string> } = {}) {
       engine: { epoch: () => engine.epoch, settled: () => engine.gate },
       onProjectChanged: projectChanged.event,
       chosen: () => chosen.now,
-      log: () => {},
+      log: (line: string) => void log.push(line),
     } as never,
   );
   const watch = opts.watch ?? true;
@@ -253,6 +272,9 @@ function setup(opts: { watch?: boolean; files?: Iterable<string> } = {}) {
   const w = h.watchers.at(-1) as (typeof h.watchers)[number];
   return {
     feature,
+    log,
+    /** The catalog is as it was, but `vern.grammarProjects` was synced. */
+    grammarsSynced: () => grammars(),
     files,
     chosen,
     w,
@@ -828,5 +850,59 @@ describe("the Words view follows the open grammars (#613)", () => {
     t.show(true);
     await settle(10);
     expect(t.reads()).toBe(2);
+  });
+});
+
+describe("the Words view and the Word Report name projects of one file name (#677)", () => {
+  const ana = { source: "/home/ana/tam/tam.fwdata", copy: "p" };
+  const ben = { source: "/home/ben/tam/tam.fwdata", copy: "q" };
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    h.state.visible = false;
+    wf.during = undefined;
+    wf.unreadable = [];
+    wf.words = ["mtoto"];
+    wf.bucket = "accepted";
+  });
+  afterEach(() => vi.useRealTimers());
+
+  it("names the groups on screen, and draws them again when a second of the name is added", async () => {
+    let open = [ana];
+    const t = setup({ names: new ProjectNames(() => open) });
+    t.show(true);
+    await settle(10);
+    const labels = () => t.feature.controller.view().languages.map((l) => l.label);
+    expect(labels()).toEqual(["tam"]);
+    open = [ana, ben];
+    const drawn = h.state.drawn;
+    t.grammarsSynced();
+    expect(h.state.drawn).toBeGreaterThan(drawn);
+    expect(labels()).toEqual(["tam (/home/ana/tam)"]);
+  });
+
+  it("puts no whole path in a report or its counts", async () => {
+    const t = setup({ names: new ProjectNames(() => [ana, ben]) });
+    t.openGrammars("p", "q");
+    const report = await generateWordReport({
+      scope: "workspace",
+      signal: new AbortController().signal,
+      controllerFor: (changed) => t.feature.reportController({ kind: "workspace" }, changed),
+      provenance: () => t.feature.provenance(),
+    });
+    if (!report.ok) throw new Error(report.error.message);
+    const { markdown, countsTsv } = report.value;
+    // The heading of the language, and the grammar in the provenance.
+    expect(markdown).toContain("### tam (tam) 1");
+    expect(markdown).toMatch(/tam \(tam\) 2\b/);
+    expect(`${markdown}${countsTsv}`).not.toContain("/home/");
+  });
+
+  it("logs a PanGloss that will not start without the whole path", async () => {
+    const t = setup({ names: new ProjectNames(() => [ana, ben]), noEngine: true });
+    t.show(true);
+    await settle(10);
+    expect(t.log.join("\n")).toContain("no engine for tam (tam) 1");
+    expect(t.log.join("\n")).not.toContain("/home/");
   });
 });

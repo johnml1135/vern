@@ -23,6 +23,7 @@ import { plural } from "../format.ts";
 import { routingOf } from "../grammar-catalog.ts";
 import type { LanguageHost } from "../language-host.ts";
 import { openPlace } from "../open-place.ts";
+import type { ProjectNames } from "../project-names.ts";
 import {
   inScope,
   type ProvenanceProject,
@@ -89,9 +90,8 @@ export interface WordsDeps {
   engineFor(project: string): Promise<Result<PanGlossEngine>>;
   /** An engine that is ready now; nothing is started. Other languages are asked only through these. */
   loadedEngine(project: string): PanGlossEngine | undefined;
-  /** What to call a project, on screen and in copied text and reports (`ProjectNames`). */
-  label(project: string): string;
-  sharedLabel(project: string): string;
+  /** What to call a project: `label` on screen, `shared` in text that leaves the window or reaches the log. */
+  names: Pick<ProjectNames, "label" | "shared">;
   /** The spell engine of a project on the squiggles' shared cache, and the ignore lists. */
   spell: {
     spellEngine(project: string): Promise<SpellEngine | undefined>;
@@ -429,7 +429,10 @@ export function register(context: vscode.ExtensionContext, deps: WordsDeps): Wor
     if (!spell)
       return {
         ok: false,
-        error: { code: "engine_unavailable", message: `no engine for ${deps.label(project)}` },
+        error: {
+          code: "engine_unavailable",
+          message: `no engine for ${deps.names.shared(project)}`,
+        },
       };
     const catalog = await deps.catalog();
     const own = catalog.find((c) => c.project === project)?.vernacular ?? [];
@@ -470,7 +473,7 @@ export function register(context: vscode.ExtensionContext, deps: WordsDeps): Wor
     generation: () => shared.generation,
     engine: deps.engine,
     classify: guarded.classify,
-    labelOf: (project) => labelOf(project, deps.label),
+    labelOf: (project) => labelOf(project, deps.names.label),
     log: deps.log,
   };
   const controller = new WordsController({
@@ -1086,7 +1089,7 @@ export function register(context: vscode.ExtensionContext, deps: WordsDeps): Wor
               stems: roots.ok ? (roots.value?.entries.length ?? 0) : undefined,
             });
           }
-        projects.push({ name: deps.sharedLabel(c.project), state: engine.state, lists });
+        projects.push({ name: deps.names.shared(c.project), state: engine.state, lists });
       }
       return provenanceOf({
         projects,
@@ -1123,7 +1126,7 @@ export function register(context: vscode.ExtensionContext, deps: WordsDeps): Wor
       return new WordsController({
         ...reading,
         // A report leaves the window.
-        labelOf: (project) => labelOf(project, deps.sharedLabel),
+        labelOf: (project) => labelOf(project, deps.names.shared),
         scan: scopedScan(shared, readWorkspace, keep, stamp),
         changed,
       });

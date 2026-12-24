@@ -50,6 +50,7 @@ async function setup() {
   /** The unknown words each reading finds. */
   const words = { now: ["kitabu", "kiti"] };
   const log: string[] = [];
+  let posted = 0;
   let grammars = () => {};
   const feature = register(
     { subscriptions: [] } as never,
@@ -73,7 +74,9 @@ async function setup() {
       defaultProject: () => "p",
       engineFor: async () => ({ ok: true, value: engine }),
       nameOf: (p: string) => p,
-      label: (p: string) => p,
+      // As `ProjectNames` does: a project is told apart once another is open.
+      label: (p: string) => (catalog.now.some((c) => c.project === "r") ? `${p} (folder)` : p),
+      sharedLabel: (p: string) => p,
       lexiconNotices: { get: () => undefined, onChange: () => () => {} },
       onProjectChanged: () => ({ dispose() {} }),
       onGrammarsChanged: (l: () => void) => {
@@ -90,7 +93,13 @@ async function setup() {
       shown = f;
     },
     onDidDispose: () => {},
-    webview: { options: {}, postMessage: async () => true },
+    webview: {
+      options: {},
+      postMessage: async () => {
+        posted++;
+        return true;
+      },
+    },
   };
   let shown = () => {};
   const c = feature.controller;
@@ -100,6 +109,8 @@ async function setup() {
     read,
     log,
     words,
+    posted: () => posted,
+    labels: () => c.state().projects.map((p) => p.label),
     notes: () => c.state().notes,
     open: async () => {
       h.provider?.resolveWebviewView(view);
@@ -144,6 +155,19 @@ describe("the Root finder follows the open grammars (#614)", () => {
     await t.openGrammars(P);
     expect(t.stems()).toEqual(["kitab"]);
     expect(t.read).toHaveLength(reads);
+  });
+
+  it("names the projects again, and tells the page, when one is added or removed (#677)", async () => {
+    const t = await setup();
+    await t.open();
+    await t.c.run();
+    expect(t.labels()).toEqual(["p"]);
+    const before = t.posted();
+    await t.openGrammars(P, "r");
+    expect(t.labels()).toEqual(["p (folder)", "r (folder)"]);
+    expect(t.posted()).toBeGreaterThan(before);
+    await t.openGrammars(P);
+    expect(t.labels()).toEqual(["p"]);
   });
 
   it("does not abort a run for a project of another language", async () => {
