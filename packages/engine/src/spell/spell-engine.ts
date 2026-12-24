@@ -20,7 +20,7 @@ import { DICTIONARIES_CAPABILITY } from "./dictionaries.ts";
 
 /**
  * What asking for the grammar's stem classes came to. `unavailable`: the loaded PanGloss's `--describe` does not say
- * `inventory` answers `stemClasses` (the old picker applies). `cannotAdd`: it does, and the answer has no
+ * `inventory` answers `stemClasses`. `cannotAdd`: it does, and the answer has no
  * `stemClasses`: the grammar cannot hold added stems, which is not an empty list. `stopped`: a deadline, a cancel or
  * a work limit ended it before every class was listed.
  */

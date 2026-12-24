@@ -106,7 +106,7 @@ export interface Api {
     params: { hits: { wordform: string; project?: string }[] };
     result: null;
   };
-  /** The morpheme picker: lexicon entries of the open project whose form or gloss starts with `text` (best first, at most `ENTRY_CHOICE_LIMIT`), or the one entry with this `id` (for a query that names it), or `sample`: at most `ENTRY_CHOICE_LIMIT` entries that have a category and a meaning, to show what can be typed when a search finds nothing (#297). `null` when no project lexicon is loaded (the view says so); `[]` when nothing matches. */
+  /** The morpheme picker: text queries use PanGloss `lexiconSearch` (at most `ENTRY_CHOICE_LIMIT`); `id` hydrates an entry/MSA from `ProjectIndex` / `suppliedLexicon`; `sample` returns up to `ENTRY_CHOICE_LIMIT` example entries with a category and a meaning (#297), using an already-ready engine's `lexiconSearch` (`kind: "root"`) when available or `ProjectIndex` otherwise. `null` when no project lexicon is loaded; `[]` when nothing matches. */
   "search.entries": {
     params: { text: string } | { id: string } | { sample: true };
     result: EntryChoice[] | null;

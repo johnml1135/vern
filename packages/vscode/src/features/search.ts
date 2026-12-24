@@ -58,6 +58,8 @@ export interface SearchDeps {
   ensureSearch(): Promise<Result<WorkspaceDeps>>;
   /** Full engine handle for `lexiconSearch` and `inventory` (`featureAbbreviations`). */
   ensureEngine?(): Promise<Result<PanGlossEngine>>;
+  /** Returns the open project's engine only when it is already ready (never spawns `serve`). */
+  readyEngine?(): PanGlossEngine | undefined;
   /** Supplied/Added stems (`LexiconDocument`) for hydrating Added-stem chips past PanGloss's 500-root search limit. */
   suppliedLexicon?: () => LexiconDocument | undefined;
   /**
@@ -660,14 +662,19 @@ export function register(context: vscode.ExtensionContext, deps: SearchDeps): Se
   async function hydrateEntries(
     q: Api["search.entries"]["params"],
   ): Promise<Api["search.entries"]["result"]> {
-    if ("id" in q) return entryChoices(deps.session.index, q, deps.suppliedLexicon?.());
+    const epoch = projectEpoch;
+    const index = deps.session.index;
+    const supplied = deps.suppliedLexicon?.();
+    if ("id" in q) return entryChoices(index, q, supplied);
+    // Placeholder sample chips must not cold-start `serve` when Search opens; reuse only an already-ready engine.
+    if ("sample" in q) {
+      const res = await searchEntryChoices(deps.readyEngine?.(), index, q, supplied);
+      return epoch === projectEpoch ? res : null;
+    }
     const engine = deps.session.project ? await fullEngine() : undefined;
-    return searchEntryChoices(
-      engine?.ok ? engine.value : undefined,
-      deps.session.index,
-      q,
-      deps.suppliedLexicon?.(),
-    );
+    if (epoch !== projectEpoch) return null;
+    const res = await searchEntryChoices(engine?.ok ? engine.value : undefined, index, q, supplied);
+    return epoch === projectEpoch ? res : null;
   }
 
   const handlers: Handlers = {

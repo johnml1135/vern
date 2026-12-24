@@ -1164,6 +1164,12 @@ export function activate(context: vscode.ExtensionContext): VernApi {
     editors,
     ensureSearch,
     ensureEngine: () => engineFor(),
+    readyEngine: () => {
+      const p = cachedPath();
+      return p && engineSession.stateOf(p).kind === "ready"
+        ? engineSession.pool()?.engine(p)
+        : undefined;
+    },
     suppliedLexicon: () => {
       const p = cachedPath();
       return p ? rootsOf(p) : undefined;

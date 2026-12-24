@@ -229,7 +229,7 @@ function pickSample(choices: readonly EntryChoice[]): EntryChoice[] {
 
 function choiceOfRow(row: LexiconSearchRow): EntryChoice {
   return {
-    id: row.entryGuid ?? row.msaGuid ?? row.form,
+    id: row.entryGuid ?? (row.msaGuid ? `msa:${row.msaGuid}` : row.form),
     form: row.citationForm || row.form,
     category: row.category ?? "",
     gloss: row.gloss ?? "",
@@ -315,9 +315,11 @@ export async function searchEntryChoices(
     return res.value.rows.slice(0, ENTRY_CHOICE_LIMIT).map(choiceOfRow);
   }
   if (typeof engine?.lexiconSearch === "function") {
-    const res = await engine.lexiconSearch("", { limit: 50 });
-    if (!res.ok) return null;
-    return pickSample(res.value.rows.map(choiceOfRow));
+    const res = await engine.lexiconSearch("", { kind: "root", limit: 50 });
+    if (res.ok) {
+      const sampled = pickSample(res.value.rows.map(choiceOfRow));
+      if (sampled.length > 0) return sampled;
+    }
   }
   return entryChoices(index, q, supplied);
 }

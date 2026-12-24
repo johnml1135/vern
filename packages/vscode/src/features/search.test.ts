@@ -81,6 +81,9 @@ function setup(
     before?: boolean;
     routing?: () => Promise<undefined>;
     ensureSearch?: () => Promise<void>;
+    ensureEngine?: () => Promise<Result<unknown>>;
+    readyEngine?: () => unknown;
+    index?: unknown;
   } = {},
 ) {
   h.runs.length = 0;
@@ -106,6 +109,8 @@ function setup(
         await opts.ensureSearch?.();
         return { ok: true, value: { engine: {} } as never };
       },
+      ...(opts.ensureEngine ? { ensureEngine: opts.ensureEngine as never } : {}),
+      ...(opts.readyEngine ? { readyEngine: opts.readyEngine as never } : {}),
       routing: opts.routing ?? (async () => undefined),
       openProjects: () => [...(open.project ? [open.project.sourcePath] : []), ...extras.now],
       label: (p: string) => basename(p, ".fwdata"),
@@ -118,7 +123,7 @@ function setup(
         get project() {
           return open.project;
         },
-        index: undefined,
+        index: opts.index as never,
       } as never,
       languages: { sourcesResolver: async () => undefined } as never,
       onProjectChanged: ((l: () => void) => {
@@ -404,5 +409,54 @@ describe("Search opened during start-up (#647)", () => {
     done();
     await vi.waitFor(() => expect(w.posted.length).toBeGreaterThan(before));
     expect(w.current().project).toBe("tam");
+  });
+});
+
+describe("search.entries host guards", () => {
+  it("does not cold-start serve for { sample: true }, using readyEngine only", async () => {
+    const ensureSearch = vi.fn(async () => {});
+    const ensureEngine = vi.fn(async () => ({ ok: true as const, value: {} }));
+    const readyEngine = vi.fn(() => undefined);
+    setup({ ensureSearch, ensureEngine, readyEngine });
+    const res = await h.handlers?.["search.entries"]?.({ sample: true });
+    expect(res).toBeNull();
+    expect(readyEngine).toHaveBeenCalledTimes(1);
+    expect(ensureSearch).not.toHaveBeenCalled();
+    expect(ensureEngine).not.toHaveBeenCalled();
+  });
+
+  it("drops stale search.entries text results if the project changes mid-request", async () => {
+    let releaseEngine!: (r: Result<unknown>) => void;
+    const lexiconSearch = vi.fn(async () => ({
+      ok: true as const,
+      value: {
+        rows: [
+          {
+            entryGuid: "g1",
+            kind: "root" as const,
+            form: "ga",
+            gloss: "go",
+            category: "v",
+            matchedField: "form" as const,
+            matchedSpans: [],
+            score: 0,
+          },
+        ],
+        totalMatched: 1,
+        didYouMean: null,
+        counts: { kind: {}, category: {}, slot: {} },
+      },
+    }));
+    const w = setup({
+      ensureEngine: () =>
+        new Promise<Result<unknown>>((resolve) => {
+          releaseEngine = resolve;
+        }),
+    });
+    const pending = h.handlers?.["search.entries"]?.({ text: "ga" }) as Promise<unknown>;
+    w.pick(swh);
+    releaseEngine({ ok: true, value: { lexiconSearch } });
+    expect(await pending).toBeNull();
+    expect(lexiconSearch).not.toHaveBeenCalled();
   });
 });

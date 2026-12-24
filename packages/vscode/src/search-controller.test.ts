@@ -334,8 +334,8 @@ describe("entryChoices", () => {
         rows: [
           {
             entryGuid: "p1",
-            kind: "suffix" as const,
-            form: "-kal",
+            kind: "root" as const,
+            form: "kal",
             gloss: "PL",
             category: "n",
             matchedField: "form" as const,
@@ -370,7 +370,58 @@ describe("entryChoices", () => {
     expect(
       (await searchEntryChoices({ lexiconSearch }, index, { sample: true }))?.map((c) => c.id),
     ).toEqual(["g1", "p1"]);
-    expect(lexiconSearch).toHaveBeenCalledWith("", { limit: 50 });
+    expect(lexiconSearch).toHaveBeenCalledWith("", { kind: "root", limit: 50 });
+  });
+
+  it("prefixes msaGuid with msa: when entryGuid is absent, and falls back to index for sample on error or empty", async () => {
+    const msaOnly = vi.fn(async () => ({
+      ok: true as const,
+      value: {
+        rows: [
+          {
+            msaGuid: "m2",
+            kind: "suffix" as const,
+            form: "-kan",
+            gloss: "CAUS",
+            category: "v",
+            matchedField: "form" as const,
+            matchedSpans: [],
+            score: 0,
+          },
+        ],
+        totalMatched: 1,
+        didYouMean: null,
+        counts: { kind: {}, category: {}, slot: {} },
+      },
+    }));
+    expect(await searchEntryChoices({ lexiconSearch: msaOnly }, index, { text: "kan" })).toEqual([
+      { id: "msa:m2", form: "-kan", category: "v", gloss: "CAUS" },
+    ]);
+
+    const failing = vi.fn(async () => ({
+      ok: false as const,
+      error: { code: "unsupported_op", message: "no lexiconSearch" },
+    }));
+    expect(
+      (await searchEntryChoices({ lexiconSearch: failing }, index, { sample: true }))?.map(
+        (c) => c.id,
+      ),
+    ).toEqual(["g1", "g2", "g4"]);
+
+    const empty = vi.fn(async () => ({
+      ok: true as const,
+      value: {
+        rows: [],
+        totalMatched: 0,
+        didYouMean: null,
+        counts: { kind: {}, category: {}, slot: {} },
+      },
+    }));
+    expect(
+      (await searchEntryChoices({ lexiconSearch: empty }, index, { sample: true }))?.map(
+        (c) => c.id,
+      ),
+    ).toEqual(["g1", "g2", "g4"]);
   });
 
   it("samples entries that have a category and a meaning, for the 'nothing found' hint (#297)", () => {
