@@ -87,8 +87,8 @@ import {
   wordIsFineTitle,
 } from "../spell-wording.ts";
 import { TypingHoldback } from "../typing-holdback.ts";
-import { awaitReady } from "../wait-ready.ts";
 import { isListRefusal, type WordListRefusals } from "../word-list-refusals.ts";
+import { WorkspaceInputs } from "../workspace-inputs.ts";
 import type { AnalysisFeature } from "./analysis.ts";
 import type { EditorView } from "./editors.ts";
 import type { ShownDocuments } from "./shown-documents.ts";
@@ -141,6 +141,8 @@ export interface SpellDeps {
   panglossBinary?(): Promise<string | undefined>;
   /** Tells the person of a list PanGloss refused. */
   listRefusals?: WordListRefusals;
+  /** Shared workspace inputs coordinator (owned by `extension.ts`). */
+  inputs?: WorkspaceInputs | undefined;
   /** Where Added stems are kept and how they reach PanGloss; absent: the menu offers no Added stem entries. */
   addedStems?: StemStoreDeps;
 }
@@ -1098,12 +1100,12 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
     },
   };
 
+  /** Shared workspace inputs coordinator: tracks last-sent texts across `word-lists`, `roots`, and `text-policy`. */
+  const inputs = deps.inputs ?? new WorkspaceInputs();
+
   /** The text PanGloss should hold for a list: the file as it is (comments and all), or an empty document when there is no file. */
   const listsDocument = async (root: string, tag: string): Promise<string> =>
     (await store.readRaw(root, tag)) ?? emptyWordListsToml(tag);
-
-  /** The text last sent for each list file: an answer about an earlier one says nothing about the file now. */
-  const lastSent = new Map<string, string>();
 
   /**
    * Sends a language's lists to every engine that is up or starting and holds the language (`wordLists`), side by side.
@@ -1141,8 +1143,8 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
       document,
       up.map((e) => e.project),
     );
-    lastSent.set(samePath(path), document);
-    const current = () => lastSent.get(samePath(path)) === document;
+    inputs.noteListSent(path, document);
+    const current = () => inputs.isCurrent("word-lists", path, document, true);
     let told = false;
     const send = async ({ project, engine }: (typeof up)[number]): Promise<ListPush> => {
       const failed = (message: string, reason?: string) =>
@@ -1175,12 +1177,15 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
       : undefined;
     // One warning for the text, naming every ready grammar that refused it (#606).
     const warn = deps.listRefusals?.hold(path);
-    const answers = await awaitReady(up, send, async (answer) => {
-      if (answer === "unasked" || !current() || !counted) return;
-      const before = await counted;
-      const after = await ignoredWords(root, tag);
-      for (const word of new Set([...moved, ...differing(before, after)])) ignoreChanged.fire(word);
-    }).finally(() => warn?.());
+    const answers = await inputs
+      .pushReady(up, send, async (answer) => {
+        if (answer === "unasked" || !current() || !counted) return;
+        const before = await counted;
+        const after = await ignoredWords(root, tag);
+        for (const word of new Set([...moved, ...differing(before, after)]))
+          ignoreChanged.fire(word);
+      })
+      .finally(() => warn?.());
     if (answers.includes("refused")) return "refused";
     return answers.length === 0 || answers.includes("unasked") ? "unasked" : "taken";
   }
@@ -1522,16 +1527,12 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
   const watchLists = (): vscode.Disposable => {
     const deleteWatcher = vscode.workspace.createFileSystemWatcher("**/*", true, true, false);
     const parts = [
-      watchPangloss(listsRoot, "word-lists.*.toml", (u) => void listChanged(u), {
-        extraPaths: () => [...lastSent.keys()],
-        differs: (path, text) => {
-          const held = lastSent.get(samePath(path));
-          if (held === undefined) return false;
-          const tag = languageOfListFile(path);
-          if (!tag) return false;
-          return (text ?? emptyWordListsToml(tag)) !== held;
-        },
-      }),
+      watchPangloss(
+        listsRoot,
+        "word-lists.*.toml",
+        (u) => void listChanged(u),
+        inputs.wordListsWatchOptions(languageOfListFile, emptyWordListsToml),
+      ),
       vscode.workspace.onWillSaveTextDocument((e) => {
         const path = e.document.uri.fsPath;
         // Only the files the watcher above reports, which is what takes them out again.
@@ -1702,12 +1703,10 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
       controller.clearMemos();
     },
     noteListSent: (path, document) => {
-      const key = samePath(path);
-      if (document === undefined) lastSent.delete(key);
-      else lastSent.set(key, document);
+      inputs.noteListSent(path, document);
     },
     forgetListSent: () => {
-      lastSent.clear();
+      inputs.clearKind("word-lists");
     },
     spellEngine,
     ignoredWords,

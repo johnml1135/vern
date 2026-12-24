@@ -9,7 +9,7 @@ import {
   type TextPolicyRequest,
   textPolicyPath,
 } from "@vern/engine";
-import { awaitReady } from "./wait-ready.ts";
+import { dispatchReady, SerialCoalescer } from "./workspace-inputs.ts";
 
 /** One refusal by PanGloss: its message, and the document that was sent (to tell which file it was). */
 export interface Refusal {
@@ -91,7 +91,7 @@ export function createPolicySync(deps: {
   requestsFor(vernacular: readonly string[], defaultTag: string | undefined): TextPolicyRequest[];
   log(line: string): void;
 }): (late?: (refused: Refusal[], last: boolean) => unknown) => Promise<Refusal[]> {
-  const running = new Map<string, { again: boolean; done: Promise<Refusal[]> }>();
+  const coalescer = new SerialCoalescer<Refusal[]>();
 
   function markOtherLanguages(ref: PolicyEngineRef, refused: Refusal[]): void {
     const language = refused.filter((r) => r.reason === "language");
@@ -103,41 +103,25 @@ export function createPolicySync(deps: {
   }
 
   function start(ref: PolicyEngineRef): Promise<Refusal[]> {
-    const held = running.get(ref.project);
-    if (held) {
-      held.again = true;
-      return held.done;
-    }
-    const slot = { again: false, done: Promise.resolve([] as Refusal[]) };
-    slot.done = (async () => {
+    return coalescer.run(ref.project, async () => {
       // What PanGloss refused in the last pass: an older read's refusal is not the file's now.
-      let refused: Refusal[] = [];
+      const refused: Refusal[] = [];
       try {
-        do {
-          slot.again = false;
-          refused = [];
-          try {
-            await syncTextPolicy(
-              ref.engine,
-              deps.requestsFor(ref.vernacular, ref.defaultTag),
-              deps.log,
-              ref.project,
-              refused,
-            );
-          } catch (e) {
-            deps.log(
-              `Vern text policy: could not send the text policy for ${ref.project}: ${(e as Error).message}`,
-            );
-          }
-        } while (slot.again);
-        markOtherLanguages(ref, refused);
-        return refused;
-      } finally {
-        running.delete(ref.project);
+        await syncTextPolicy(
+          ref.engine,
+          deps.requestsFor(ref.vernacular, ref.defaultTag),
+          deps.log,
+          ref.project,
+          refused,
+        );
+      } catch (e) {
+        deps.log(
+          `Vern text policy: could not send the text policy for ${ref.project}: ${(e as Error).message}`,
+        );
       }
-    })();
-    running.set(ref.project, slot);
-    return slot.done;
+      markOtherLanguages(ref, refused);
+      return refused;
+    });
   }
 
   /**
@@ -147,8 +131,7 @@ export function createPolicySync(deps: {
    */
   return async (late = () => {}) => {
     const engines = deps.engines();
-    let waiting = engines.filter((e) => e.engine.state.kind === "loading").length;
-    const answers = await awaitReady(engines, start, (refused) => late(refused, --waiting === 0));
+    const answers = await dispatchReady(engines, start, late);
     return answers.flat();
   };
 }

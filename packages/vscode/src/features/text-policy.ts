@@ -1,14 +1,6 @@
-import { readFile } from "node:fs/promises";
 import {
-  type Equivalence,
-  type ListDeltas,
-  type ListEdit,
   type NonWordRuleKey,
   type PanGlossEngine,
-  type PolicyListField,
-  parseListDeltas,
-  parseTextPolicyDelta,
-  TextPolicyError,
   type TextPolicyOutcome,
   type TextPolicyRequest,
   textPolicyPath,
@@ -16,13 +8,12 @@ import {
 import * as vscode from "vscode";
 import { watchPangloss } from "../pangloss-folder.ts";
 import {
-  createPolicySync,
-  type PolicyEngineRef,
-  type Refusal,
-  restorePolicyFile,
-  writeNonWordRule,
-  writePolicyList,
-} from "../text-policy-sync.ts";
+  type AskPromptItem,
+  policyTagChoices,
+  TextPolicyController,
+  type TextPolicyListAdd,
+} from "../text-policy-controller.ts";
+import type { PolicyEngineRef } from "../text-policy-sync.ts";
 import {
   effectiveEquivalences,
   fileListRows,
@@ -41,9 +32,7 @@ import {
   ruleRows,
   summaryLine,
 } from "../text-policy-view.ts";
-
-/** A value put in a list by the command's argument, as the picker's prompt does. */
-type ListAdd = { list: PolicyListField; value: string } | { rule: Equivalence };
+import type { WorkspaceInputs } from "../workspace-inputs.ts";
 
 export const TEXT_POLICY_COMMAND = "vern.textPolicy.edit";
 
@@ -63,142 +52,23 @@ export interface TextPolicyDeps {
   /** The `set` requests for the folder's files for these tags, read fresh from disk (the same read a serve gets at start). */
   requestsFor(vernacular: readonly string[], defaultTag: string | undefined): TextPolicyRequest[];
   log(line: string): void;
+  /** Shared workspace inputs coordinator (owned by `extension.ts`). */
+  inputs?: WorkspaceInputs | undefined;
 }
 
 /**
- * **Vern: Text Policy** (vern#523): shows the text policy PanGloss holds (`textPolicy`), where each switch comes from, and
- * turns the `[non_word_rules]` switches on or off by writing only that key to `.pangloss/text-policy.<language>.toml`.
- * The folder's files are watched: a change on disk (this picker, a hand edit, a pull) is sent to every engine that is up,
- * and the new `inputsStamp` rechecks what was checked. A serve that starts later reads the files itself; they are sent to
- * it again once it is up, because what it refused while loading is only in the log.
+ * **Vern: Text Policy** (vern#523): thin VS Code QuickPick/command/watcher adapter over `TextPolicyController`.
  */
 export function register(context: vscode.ExtensionContext, deps: TextPolicyDeps): void {
-  /** What each grammar's files said when they were last read for a send, by its tags. */
-  const lastSent = new Map<string, string>();
-  const keyOf = (tags: readonly string[], def: string | undefined) => `${tags.join(",")}|${def}`;
-  const syncAll = createPolicySync({
-    engines: () => deps.loadedEngines(),
-    requestsFor: (tags, defaultTag) => {
-      const requests = deps.requestsFor(tags, defaultTag);
-      lastSent.set(keyOf(tags, defaultTag), JSON.stringify(requests));
-      return requests;
-    },
-    log: (line) => deps.log(line),
+  const controller = new TextPolicyController({
+    workspaceFolder: deps.workspaceFolder,
+    loadedEngines: deps.loadedEngines,
+    requestsFor: deps.requestsFor,
+    warn: (message) => void vscode.window.showWarningMessage(message),
+    info: (message) => void vscode.window.showInformationMessage(message),
+    log: deps.log,
+    inputs: deps.inputs,
   });
-
-  /**
-   * The files with a change that some grammar has not answered yet, by path: the text from before the oldest such
-   * change, the text Vern wrote last, and how many changes lie between. A grammar still loading may refuse a change
-   * after later ones were made on top of it, so a refusal goes back to `before`, not to the change before the last.
-   */
-  const unanswered = new Map<
-    string,
-    {
-      tag: string;
-      root: string;
-      before: string | undefined;
-      wrote: string | undefined;
-      changes: number;
-    }
-  >();
-  /**
-   * Documents whose refusal says nothing any more: one already dealt with (the same refusal reaches every choice that
-   * waited for that grammar), or one Vern has since written over before every grammar answered. It speaks again while
-   * a file holds it: put back by hand, by a pull or by undo.
-   */
-  const undone = new Set<string>();
-  /**
-   * Refused documents already warned about, with the tag of their file, so that one refusal gives one warning however
-   * many file events, grammars and restarts report it. A text no file holds any more is forgotten: put back, it is news
-   * again.
-   */
-  const told = new Map<string, string | undefined>();
-  /** One write at a time: a second one waits, so neither reads the file the other is changing. */
-  let queue: Promise<void> = Promise.resolve();
-
-  async function settle(answers: readonly Refusal[]): Promise<void> {
-    // Another language's file waiting for its own session is not a change PanGloss turned down: it is kept (#673).
-    const refused = answers.filter((r) => !r.otherLanguage);
-    for (const [path, file] of unanswered) {
-      const own = refused.filter((r) => r.document !== undefined && r.document === file.wrote);
-      if (own.length === 0) continue;
-      unanswered.delete(path);
-      undone.add(file.wrote as string);
-      const put = await restorePolicyFile(file.root, file.tag, file.before, file.wrote);
-      if (put) await syncAll();
-      const name = `.pangloss/text-policy.${file.tag}.toml`;
-      const [what, how] =
-        file.changes === 1
-          ? ["that change", `The file is unchanged (${name}).`]
-          : ["the text policy", `Vern undid your last ${file.changes} changes to ${name}.`];
-      void vscode.window.showWarningMessage(
-        `Vern: PanGloss did not take ${what}: ${own.map((r) => r.message).join(" ")} ${
-          put ? how : `${name} changed meanwhile, so Vern left it as it is.`
-        }`,
-      );
-    }
-    if (refused.length === 0 && told.size === 0) return;
-    // The text each file holds now, with the tag in its name.
-    const inForce = new Map<string | undefined, string>();
-    for (const e of deps.loadedEngines())
-      for (const tag of new Set([...e.vernacular, ...(e.defaultTag ? [e.defaultTag] : [])]))
-        for (const r of deps.requestsFor([tag], tag))
-          inForce.set((r as { document?: string }).document, tag);
-    // Read by the file's own tag, not from the grammars that are up: with PanGloss stopped, the file still holds it.
-    for (const [document, tag] of told) {
-      const held = tag
-        ? deps
-            .requestsFor([tag], tag)
-            .some((r) => (r as { document?: string }).document === document)
-        : inForce.has(document);
-      if (!held) told.delete(document);
-    }
-    const others = new Map<string | undefined, string>();
-    for (const { document, message } of refused) {
-      if (document !== undefined) {
-        if (told.has(document) || (undone.has(document) && !inForce.has(document))) continue;
-      }
-      const tag = inForce.get(document);
-      const file = tag ? `.pangloss/text-policy.${tag}.toml` : "a text policy file";
-      others.set(document, `${file}: ${message}`);
-    }
-    for (const document of others.keys())
-      if (document !== undefined) told.set(document, inForce.get(document));
-    if (others.size > 0)
-      void vscode.window.showWarningMessage(
-        `Vern: PanGloss did not take ${[...others.values()].join(" ")}`,
-      );
-  }
-
-  /** What the watcher's send is refused is said too: a hand edit, a pull or an undo has nobody else to say it. */
-  async function send(): Promise<void> {
-    const hear = (refused: Refusal[]): void => {
-      // Behind the writes already queued, so the picker's own refusal is dealt with by the picker's rules first.
-      queue = queue.then(async () => {
-        try {
-          await settle(refused);
-        } catch (e) {
-          deps.log(`Vern text policy: ${(e as Error).message}`);
-        }
-      });
-    };
-    hear(await syncAll(hear));
-  }
-
-  async function get(engine: PanGlossEngine): Promise<TextPolicyOutcome | undefined> {
-    const r = await engine.textPolicy?.({});
-    if (!r) {
-      void vscode.window.showWarningMessage(
-        "Vern: this PanGloss cannot show a text policy; update Vern.",
-      );
-      return undefined;
-    }
-    if (!r.ok) {
-      void vscode.window.showWarningMessage(`Vern: ${r.error.message}`);
-      return undefined;
-    }
-    return r.value;
-  }
 
   type Item = vscode.QuickPickItem & {
     key?: NonWordRuleKey;
@@ -211,41 +81,12 @@ export function register(context: vscode.ExtensionContext, deps: TextPolicyDeps)
     back?: true;
   };
 
-  /** What the file says about the switches and the lists; `problem` when it cannot be read. */
-  interface FileState {
-    rules: Partial<Record<NonWordRuleKey, boolean>>;
-    deltas: ListDeltas;
-    problem?: string;
-    has: boolean;
-  }
-  async function readFileState(root: string, tag: string): Promise<FileState> {
-    let text: string | undefined;
-    try {
-      text = await readFile(textPolicyPath(root, tag), "utf8");
-    } catch (e) {
-      if ((e as NodeJS.ErrnoException).code !== "ENOENT")
-        return {
-          rules: {},
-          deltas: parseListDeltas(undefined),
-          problem: `${(e as Error).message}: fix .pangloss/text-policy.${tag}.toml`,
-          has: true,
-        };
-    }
-    try {
-      return {
-        rules: text === undefined ? {} : parseTextPolicyDelta(text).nonWordRules,
-        deltas: parseListDeltas(text),
-        has: text !== undefined,
-      };
-    } catch (e) {
-      return {
-        rules: {},
-        deltas: parseListDeltas(undefined),
-        problem: `${(e as Error).message}: fix .pangloss/text-policy.${tag}.toml`,
-        has: true,
-      };
-    }
-  }
+  const toAskItems = (items: AskPromptItem[]): Item[] =>
+    items.map((i) => ({
+      label: i.label,
+      ...(i.kind === "use" ? { use: true as const } : { back: true as const }),
+      ...(i.alwaysShow ? { alwaysShow: true } : {}),
+    }));
 
   const listItems = (rows: ListRow[]): Item[] => [
     { label: "Lists (pick one to change it)", kind: vscode.QuickPickItemKind.Separator } as Item,
@@ -302,8 +143,7 @@ export function register(context: vscode.ExtensionContext, deps: TextPolicyDeps)
   ];
 
   async function openFile(root: string, tag: string): Promise<void> {
-    const path = textPolicyPath(root, tag);
-    const uri = vscode.Uri.file(path);
+    const uri = vscode.Uri.file(textPolicyPath(root, tag));
     try {
       await vscode.workspace.fs.stat(uri);
     } catch {
@@ -317,10 +157,7 @@ export function register(context: vscode.ExtensionContext, deps: TextPolicyDeps)
 
   /** Which language's file: the default one without a question when the project has one vernacular language. */
   async function chooseTag(defaultTag: string): Promise<string | undefined> {
-    const all = [...new Set([defaultTag, ...(deps.vernaculars?.() ?? [])])].filter(
-      // `default` is the file name for no language: no session holds it.
-      (t) => t !== "" && t !== "default",
-    );
+    const all = policyTagChoices(defaultTag, deps.vernaculars?.());
     if (all.length < 2) return defaultTag;
     const picked = await vscode.window.showQuickPick<vscode.QuickPickItem>(
       all.map(
@@ -338,7 +175,7 @@ export function register(context: vscode.ExtensionContext, deps: TextPolicyDeps)
   async function edit(arg?: {
     key?: NonWordRuleKey;
     /** Puts a value in a list as the picker's prompt does (for a keybinding or a test); the picker then shows the result. */
-    add?: ListAdd | ListAdd[];
+    add?: TextPolicyListAdd | TextPolicyListAdd[];
   }): Promise<void> {
     const root = deps.workspaceFolder();
     if (!root) {
@@ -362,7 +199,7 @@ export function register(context: vscode.ExtensionContext, deps: TextPolicyDeps)
     if (held) {
       engine = await deps.engine();
       if (!engine) return;
-      outcome = await get(engine);
+      outcome = await controller.readPolicy(engine);
       if (!outcome) return;
     }
 
@@ -370,16 +207,15 @@ export function register(context: vscode.ExtensionContext, deps: TextPolicyDeps)
     pick.title = "Vern: Text Policy";
     pick.matchOnDescription = true;
 
-    /** The picker is on the settings, on one list's menu, or asking for a value. */
-    type View =
-      | { kind: "main" }
-      | { kind: "list"; id: ListId }
-      | { kind: "ask"; id: ListId; text: string; optional: boolean; then(value: string): void };
-    let view: View = { kind: "main" };
-    let file = await readFileState(root, tag);
+    let file = await controller.readFileState(root, tag);
+    let closed = false;
+    let renderedView: object | undefined;
 
     const render = async (): Promise<void> => {
-      file = await readFileState(root, tag);
+      file = await controller.readFileState(root, tag);
+      const view = picker.view;
+      const changed = view !== renderedView;
+      renderedView = view;
       if (view.kind === "main") {
         pick.title = "Vern: Text Policy";
         pick.placeholder = file.problem
@@ -425,153 +261,38 @@ export function register(context: vscode.ExtensionContext, deps: TextPolicyDeps)
       }
       pick.title = `Vern: Text Policy · ${LIST_TEXT[view.id].label}`;
       pick.placeholder = view.text;
-      pick.items = askItems(pick.value);
+      if (changed) pick.value = "";
+      pick.items = toAskItems(picker.askItems(pick.value));
     };
 
-    const askItems = (typed: string): Item[] => {
-      const back: Item = { label: "$(arrow-left) Back", back: true };
-      if (view.kind !== "ask") return [back];
-      if (typed !== "")
-        return [{ label: `$(check) Use ${typed}`, use: true, alwaysShow: true }, back];
-      return view.optional
-        ? [{ label: "$(check) Leave this empty", use: true, alwaysShow: true }, back]
-        : [back];
+    const hooks = {
+      setBusy: (busy: boolean) => {
+        pick.busy = busy;
+      },
+      show: async () => {
+        // Not once the picker is closed: asking could start an idle serve again for nothing.
+        if (closed) return;
+        if (engine) outcome = (await controller.readPolicy(engine)) ?? outcome;
+        await render();
+      },
     };
-
-    /** Takes the next typed answer from the picker's own text box: a second input box would close the picker. */
-    const ask = (
-      id: ListId,
-      text: string,
-      optional: boolean,
-      then: (value: string) => void,
-    ): void => {
-      view = { kind: "ask", id, text, optional, then };
-      pick.value = "";
-      void render();
-    };
+    const picker = controller.createPicker(root, tag, hooks);
 
     await render();
     // Opened from a Words row: the switch of the rule that decided the word is the highlighted row.
     const first = arg?.key ? pick.items.find((i) => i.key === arg.key) : undefined;
     if (first) pick.activeItems = [first];
 
-    let closed = false;
-    /** Runs a write, hands the files to every engine that is up, and shows what PanGloss now holds. */
-    const apply = (
-      write: () => Promise<{ before: string | undefined; after: string | undefined }>,
-    ): Promise<void> => {
-      const show = async (): Promise<void> => {
-        // Not once the picker is closed: asking could start an idle serve again for nothing.
-        if (closed) return;
-        if (engine) outcome = (await get(engine)) ?? outcome;
-        await render();
-      };
-      const run = async (): Promise<void> => {
-        pick.busy = true;
-        try {
-          const { before, after } = await write();
-          const path = textPolicyPath(root, tag);
-          if (before !== after) {
-            const held = unanswered.get(path);
-            // A text Vern did not write lies between (a hand edit, a pull): that is not Vern's to undo.
-            const earlier = held?.wrote === before ? held : undefined;
-            // Written over either way, so its refusal is no longer news.
-            if (held?.wrote !== undefined) undone.add(held.wrote);
-            unanswered.set(path, {
-              tag,
-              root,
-              before: earlier ? earlier.before : before,
-              wrote: after,
-              changes: (earlier?.changes ?? 0) + 1,
-            });
-            if (after !== undefined) undone.delete(after);
-          }
-          const answered = () => {
-            if (unanswered.get(path)?.wrote === after) unanswered.delete(path);
-          };
-          const loading = deps.loadedEngines().some((e) => e.engine.state.kind === "loading");
-          const refused = await syncAll((late, last) => {
-            // Behind the writes already queued, this one included.
-            queue = queue.then(async () => {
-              try {
-                await settle(late);
-                if (last) answered();
-                await show();
-              } catch (e) {
-                deps.log(`Vern text policy: ${(e as Error).message}`);
-              }
-            });
-          });
-          await settle(refused);
-          if (!loading) answered();
-          await show();
-        } catch (e) {
-          deps.log(`Vern text policy: ${(e as Error).message}`);
-          const fix = `Fix .pangloss/text-policy.${tag}.toml, then try again.`;
-          void vscode.window.showWarningMessage(
-            e instanceof TextPolicyError
-              ? `Vern: ${e.message}. ${fix}`
-              : `Vern: could not write the text policy: ${(e as Error).message}`,
-          );
-        } finally {
-          pick.busy = false;
-        }
-      };
-      queue = queue.then(run);
-      return queue;
-    };
-    const applyRule = (key: NonWordRuleKey, value: boolean | undefined): Promise<void> =>
-      apply(() => writeNonWordRule(root, tag, key, value));
-    const applyList = (edit: ListEdit): Promise<void> =>
-      apply(() => writePolicyList(root, tag, edit));
-
-    /** The prompt for a value to put in (or take out of) a string list. */
-    const askValue = (id: Exclude<ListId, "equivalences">, op: "add" | "remove"): void =>
-      ask(
-        id,
-        op === "add"
-          ? LIST_TEXT[id].prompt
-          : `Type the ${LIST_TEXT[id].one} of the list from before to remove, then press Enter.`,
-        false,
-        (value) => {
-          view = { kind: "list", id };
-          void applyList({ list: id, op, value });
-        },
-      );
-
-    /** The four answers of a rule, one after the other; the note may be empty. */
-    const askRule = (): void =>
-      ask(
-        "equivalences",
-        "A short name for the rule, such as saltillo, then press Enter.",
-        false,
-        (id) =>
-          ask("equivalences", "The spelling to replace, then press Enter.", false, (from) =>
-            ask("equivalences", "What to read it as instead, then press Enter.", false, (to) =>
-              ask(
-                "equivalences",
-                "A note for the next person (optional), then press Enter.",
-                true,
-                (note) => {
-                  view = { kind: "list", id: "equivalences" };
-                  void applyList({
-                    list: "equivalences",
-                    op: "add",
-                    rule: { id, from, to, ...(note !== "" ? { note } : {}) },
-                  });
-                },
-              ),
-            ),
-          ),
-      );
-
     if (arg?.add) {
       const adds = Array.isArray(arg.add) ? arg.add : [arg.add];
       for (const a of adds)
-        await applyList(
+        await controller.applyList(
+          root,
+          tag,
           "rule" in a
             ? { list: "equivalences", op: "add", rule: a.rule }
             : { list: a.list, op: "add", value: a.value },
+          hooks,
         );
       // Show the list just added to, with the rows next to it: the pictures show the feature, not the top of the list.
       const last = adds[adds.length - 1];
@@ -583,60 +304,39 @@ export function register(context: vscode.ExtensionContext, deps: TextPolicyDeps)
 
     await new Promise<void>((done) => {
       pick.onDidChangeValue(() => {
-        if (view.kind === "ask") pick.items = askItems(pick.value);
+        if (picker.view.kind === "ask") pick.items = toAskItems(picker.askItems(pick.value));
       });
       pick.onDidAccept(() => {
         const item = pick.selectedItems[0];
         if (!item) return;
-        if (view.kind === "ask") {
-          if (item.use) view.then(pick.value);
-          else if (item.back) {
-            view = { kind: "list", id: view.id };
+        if (picker.view.kind === "ask") {
+          const kind = item.use ? "use" : item.back ? "back" : undefined;
+          if (!kind) return;
+          if (picker.acceptAsk(kind, pick.value)) {
             pick.value = "";
+            void render();
+          } else if (picker.view.kind === "ask") {
             void render();
           }
           return;
         }
-        if (view.kind === "list") {
-          const m = item.menu;
-          const id = view.id;
-          if (!m || m.action === "info") return;
-          if (m.action === "back") {
-            view = { kind: "main" };
-            void render();
-          } else if (m.action === "add") {
-            if (id === "equivalences") askRule();
-            else askValue(id, "add");
-          } else if (m.action === "drop") {
-            if (id === "equivalences")
-              ask(
-                id,
-                "Type the name of the rule from before to remove, then press Enter.",
-                false,
-                (name) => {
-                  view = { kind: "list", id };
-                  void applyList({ list: "equivalences", op: "remove", id: name });
-                },
-              );
-            else askValue(id, "remove");
-          } else if (m.edit) void applyList(m.edit);
+        if (picker.view.kind === "list") {
+          if (picker.acceptListMenu(item.menu) === "render") void render();
           return;
         }
-        if (item.key) void applyRule(item.key, !item.on);
+        if (item.key) void controller.applyRule(root, tag, item.key, !item.on, hooks);
         else if (item.list) {
-          const rows = file.deltas[item.list];
-          if (rows.byHand) {
+          if (picker.openList(item.list, file.deltas[item.list].byHand === true) === "byHand") {
             void vscode.window.showInformationMessage(
               `Vern: ${LIST_TEXT[item.list].label} is written by hand in .pangloss/text-policy.${tag}.toml; change it there.`,
             );
             return;
           }
-          view = { kind: "list", id: item.list };
           void render();
         } else if (item.open) void openFile(root, tag);
       });
       pick.onDidTriggerItemButton((e) => {
-        if (e.item.key) void applyRule(e.item.key, undefined);
+        if (e.item.key) void controller.applyRule(root, tag, e.item.key, undefined, hooks);
       });
       pick.onDidHide(() => {
         closed = true;
@@ -647,34 +347,14 @@ export function register(context: vscode.ExtensionContext, deps: TextPolicyDeps)
     });
   }
 
-  /** A file already wrong when a grammar starts is refused during the load, so it is asked about again (#674). */
-  const started = (): void => {
-    const some = deps
-      .loadedEngines()
-      .some((e) => deps.requestsFor(e.vernacular, e.defaultTag).length > 0);
-    if (some) void send();
-  };
-
   context.subscriptions.push(
-    deps.engineReady(started),
+    deps.engineReady(() => controller.started()),
     vscode.commands.registerCommand(TEXT_POLICY_COMMAND, edit),
-    watchPangloss(deps.workspaceFolder, "text-policy.*.toml", () => void send(), {
-      extraPaths: () => {
-        const root = deps.workspaceFolder();
-        if (!root) return [];
-        return deps
-          .loadedEngines()
-          .flatMap((e) => e.vernacular.map((tag) => textPolicyPath(root, tag)));
-      },
-      differs: () =>
-        deps
-          .loadedEngines()
-          .some(
-            (e) =>
-              lastSent.has(keyOf(e.vernacular, e.defaultTag)) &&
-              JSON.stringify(deps.requestsFor(e.vernacular, e.defaultTag)) !==
-                lastSent.get(keyOf(e.vernacular, e.defaultTag)),
-          ),
-    }),
+    watchPangloss(
+      deps.workspaceFolder,
+      "text-policy.*.toml",
+      () => void controller.send(),
+      controller.watchOptions(),
+    ),
   );
 }

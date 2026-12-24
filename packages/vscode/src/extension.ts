@@ -118,6 +118,7 @@ import { notifyUnsaved } from "./unsaved-notice.ts";
 import { isListRefusal, WordListRefusals } from "./word-list-refusals.ts";
 import { type PlaceRow, placesOf, type WordsView } from "./words-controller.ts";
 import { rowFlags, whyLines } from "./words-why.ts";
+import { WorkspaceInputs } from "./workspace-inputs.ts";
 
 const PROJECT_KEY = "vern.project";
 /** Set by "Close project" (#494): this workspace has no project until one is chosen again, whatever `vern.grammarProjects` lists. */
@@ -319,6 +320,7 @@ export function activate(context: vscode.ExtensionContext): VernApi {
     folder: () => vscode.workspace.workspaceFolders?.[0]?.uri.fsPath,
     langOf: defaultTagOf,
   });
+  const workspaceInputs = new WorkspaceInputs();
   const clearAnswersOf = (previousCachedPath: string) =>
     reloadGrammar(
       {
@@ -326,7 +328,7 @@ export function activate(context: vscode.ExtensionContext): VernApi {
         lexiconNotices,
         listRefusals,
         rootsCache,
-        sentLists: { clear: () => spell.forgetListSent() },
+        workspaceInputs,
         spell,
         search,
         analysis,
@@ -498,8 +500,6 @@ export function activate(context: vscode.ExtensionContext): VernApi {
     },
   );
   listRefusals.onChange(render);
-  /** The file each list document sent to a starting serve was read from, to name it in a refusal. */
-  const listsSent = new Map<string, string>();
   // The engine side (binary, pool, router, settings snapshot) lives in EngineSession, which has no vscode import.
   const engineSession = new EngineSession({
     resolveBinary: () => resolveBinary(() => panGloss.resolution()),
@@ -530,11 +530,12 @@ export function activate(context: vscode.ExtensionContext): VernApi {
     wordListsOf,
     onWordListsRefused: (project, request, error) => {
       if (!("document" in request) || !isListRefusal(error.code)) return;
-      const path = listsSent.get(request.document);
+      const path = workspaceInputs.listPathFor(request.document);
       if (path) listRefusals.refused(path, project, request.document, error.message);
     },
     onWordListsTaken: (project, request) => {
-      const path = "document" in request ? listsSent.get(request.document) : undefined;
+      const path =
+        "document" in request ? workspaceInputs.listPathFor(request.document) : undefined;
       if (path) listRefusals.taken(path, project);
     },
     // The workspace's text policy for the project's languages, read fresh at every start too.
@@ -786,20 +787,14 @@ export function activate(context: vscode.ExtensionContext): VernApi {
       () => vscode.workspace.workspaceFolders?.[0]?.uri.fsPath,
       "roots.*.json",
       rootsOnDisk,
-      {
-        extraPaths: () => {
-          const folder = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
-          if (!folder) return [];
-          const catalog = catalogOf(openGrammar(), extraProjects);
-          return engineSession.startedEngines(catalog).flatMap((e) => {
-            const lang = defaultTagOf(e.project);
-            const p = lang ? rootsPath(folder, lang) : undefined;
-            return p?.ok ? [p.value] : [];
-          });
-        },
-        differs: (filePath) => {
-          const folder = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
-          if (!folder) return false;
+      workspaceInputs.rootsWatchOptions({
+        folder: () => vscode.workspace.workspaceFolders?.[0]?.uri.fsPath,
+        startedProjects: () =>
+          engineSession
+            .startedEngines(catalogOf(openGrammar(), extraProjects))
+            .map((e) => e.project),
+        langOf: defaultTagOf,
+        fileDiffers: (folder, filePath) => {
           const catalog = catalogOf(openGrammar(), extraProjects);
           return rootsFileDiffers({
             folder,
@@ -809,7 +804,7 @@ export function activate(context: vscode.ExtensionContext): VernApi {
             langOf: defaultTagOf,
           });
         },
-      },
+      }),
     ),
   );
 
@@ -828,11 +823,11 @@ export function activate(context: vscode.ExtensionContext): VernApi {
       const path = wordListPath(folder, tag);
       try {
         const document = readFileSync(path, "utf8");
-        listsSent.set(document, path);
-        spell.noteListSent(path, document);
+        workspaceInputs.noteListSent(path, document, cached);
         return [{ document }];
       } catch (e) {
-        if ((e as NodeJS.ErrnoException).code === "ENOENT") spell.noteListSent(path, undefined);
+        if ((e as NodeJS.ErrnoException).code === "ENOENT")
+          workspaceInputs.noteListSent(path, undefined);
         else
           output.appendLine(`Vern: could not read the ${tag} word lists: ${(e as Error).message}`);
         return [];
@@ -1101,6 +1096,7 @@ export function activate(context: vscode.ExtensionContext): VernApi {
     engine: () => ensureEngine(),
     engineReady: engineReady.event,
     requestsFor: (tags, defaultTag) => textPolicyFor(tags, defaultTag),
+    inputs: workspaceInputs,
     log: (line) => output.appendLine(line),
   });
   const stemStore: StemStoreDeps = {
@@ -1112,6 +1108,7 @@ export function activate(context: vscode.ExtensionContext): VernApi {
   };
   const spell = registerSpell(context, {
     listRefusals,
+    inputs: workspaceInputs,
     shown,
     keyboard: spellKeyboard,
     dictionaries: spellDictionaries.dictionaries,
