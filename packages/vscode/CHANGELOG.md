@@ -6,6 +6,8 @@ Releases are also listed, with generated notes, on the [GitHub releases page](ht
 
 - **The Analysis panel shows the stems you added as your own.** Clicking one opens a card with its form, gloss, word class and file, and a button to edit that file; before, the click did nothing ([#710](https://github.com/johnml1135/vern/issues/710)). A stem that replaces a FieldWorks entry shows its own headword, not the entry's ([#711](https://github.com/johnml1135/vern/issues/711)). After you add, edit or remove stems, the word in the panel is analyzed again (after a hand edit of the file, only while PanGloss is running), and a list of selected words says it was analyzed before the change. If the file of added words cannot be read, the card says so and opens it.
 
+- Vern now ships PanGloss v0.51.0 ([release notes](https://github.com/sillsdev/PanGloss/releases/tag/v0.51.0)), which finds readings it used to miss in five kinds of word: where a sound rule or allomorph condition has an optional sound before or after it (two kinds), where a deleted sound is needed by both a root and an affix, or by two or more affix slots, and where one rule changes two sounds in the same word. A few words can also lose a reading that was wrong. Saved results are worked out again once ([#723](https://github.com/johnml1135/vern/issues/723)).
+
 ## 0.7.0 (Preview)
 
 **Before you update:** Vern now also installs FieldWorks Markdown, which opens your `*.fw.md` files in its own editor, and there are no more updates for 32-bit ARM Linux or Alpine Linux. In a project with words you added as stems, Search now takes longer. Read the notes below.
