@@ -87,8 +87,8 @@ suite("vern wrong-script fix (vern#538)", () => {
       );
       assert.deepStrictEqual(
         shown,
-        ["a.log:1:1", "a.log:1:10", "a.log:2:10", "b.log:1:6"],
-        "the preview lists the clean places by line and column",
+        ["$(file) a.log", "a.log:1:1", "a.log:1:10", "a.log:2:10", "$(file) b.log", "b.log:1:6"],
+        "the preview groups clean places by file header, then line and column",
       );
       assert.deepStrictEqual(outcome, { changed: 4, files: 2, skipped: 1, cancelled: false });
       // Left unsaved, as VS Code's refactors are: disk is untouched, the changed files are dirty, one undo reverts each.

@@ -1,8 +1,13 @@
 import type { WordVerdict } from "@vern/engine";
 import { describe, expect, it } from "vitest";
 import {
+  fileHeaderCount,
+  filesNeedingRescan,
+  groupSitesByFile,
   isFieldWorksData,
+  type PreviewNode,
   planFix,
+  reconcilePreviewSelection,
   scriptChangesOf,
   scriptFixOf,
   stillTheWord,
@@ -87,7 +92,71 @@ describe("planFix", () => {
     ]);
     expect(plan.files).toBe(2);
     expect(plan.unlisted).toBe(2);
+    expect(plan.perFile).toEqual(
+      new Map([
+        ["a.txt", 3],
+        ["b.txt", 2],
+      ]),
+    );
+    expect(filesNeedingRescan(plan)).toEqual(["a.txt", "b.txt"]);
     expect(plan.replacement).toBe("tay");
+  });
+
+  it("groups sites by file and identifies only files missing occurrences past the cap (#561)", () => {
+    const sites = [at("a.txt", 0), at("a.txt", 4), at("b.txt", 2)];
+    expect(groupSitesByFile(sites).map((g) => [g.path, g.sites.length])).toEqual([
+      ["a.txt", 2],
+      ["b.txt", 1],
+    ]);
+    const plan = planFix("t\u0430y", "tay", {
+      occurrences: sites,
+      count: 4,
+      perFile: new Map([
+        ["a.txt", 2],
+        ["b.txt", 2],
+      ]),
+    });
+    expect(filesNeedingRescan(plan)).toEqual(["b.txt"]);
+    expect(fileHeaderCount(3, 3)).toBe("3 places");
+    expect(fileHeaderCount(2, 3)).toBe("2 of 3 places");
+    expect(fileHeaderCount(1, 1)).toBe("1 place");
+  });
+});
+
+describe("reconcilePreviewSelection (#561)", () => {
+  const ha: PreviewNode = { filePath: "a.txt", isFileHeader: true };
+  const a1: PreviewNode = { filePath: "a.txt" };
+  const a2: PreviewNode = { filePath: "a.txt" };
+  const hb: PreviewNode = { filePath: "b.txt", isFileHeader: true };
+  const b1: PreviewNode = { filePath: "b.txt" };
+  const all = [ha, a1, a2, hb, b1];
+
+  it("unticking a file header clears all places in that file", () => {
+    const next = reconcilePreviewSelection(all, all, [a1, a2, hb, b1]);
+    expect(next).toEqual([hb, b1]);
+  });
+
+  it("ticking a file header selects all places in that file", () => {
+    const prev = [hb, b1];
+    const next = reconcilePreviewSelection(all, prev, [ha, hb, b1]);
+    expect(next).toEqual(all);
+  });
+
+  it("unticking one place unchecks its header without affecting siblings or other files", () => {
+    const next = reconcilePreviewSelection(all, all, [ha, a2, hb, b1]);
+    expect(next).toEqual([a2, hb, b1]);
+  });
+
+  it("re-ticking the last missing place re-checks its file header", () => {
+    const prev = [a2, hb, b1];
+    const next = reconcilePreviewSelection(all, prev, [a1, a2, hb, b1]);
+    expect(next).toEqual(all);
+  });
+
+  it("re-ticking a partially selected file header selects all its places", () => {
+    const prev = [a2, hb, b1];
+    const next = reconcilePreviewSelection(all, prev, [ha, a2, hb, b1]);
+    expect(next).toEqual(all);
   });
 });
 

@@ -1207,9 +1207,40 @@ export function register(context: vscode.ExtensionContext, deps: WordsDeps): Wor
       const replacement = scriptFixOf(n.row.verdict);
       const found = controller.wordform(n.project, n.row.word);
       if (!replacement || replacement === n.row.word || !found) return undefined;
+      const rescan = async (paths: readonly string[]): Promise<Occurrence[] | undefined> => {
+        const only = new Set(
+          paths.flatMap((p) => {
+            const u = uris.get(p);
+            return u ? [u.fsPath] : [];
+          }),
+        );
+        if (only.size === 0) return [];
+        const ws = await deps.search.workspace(new AbortController().signal, only);
+        const sources = await deps.languages.sourcesResolver();
+        const catalog = await deps.catalog();
+        if (!ws || !sources || catalog.length === 0) return undefined;
+        const defaultProject = deps.defaultProject();
+        const r = await workspaceWordforms(ws.files, {
+          routing: {
+            catalog,
+            ...(defaultProject ? { defaultProject } : {}),
+            sources: (file) =>
+              sources({ path: ws.uris.get(file.path)?.fsPath ?? file.path, text: file.text }),
+            segmenterOf: (project) => deps.engineFor(project),
+          },
+          code: ws.code,
+          maxWordforms: Number.POSITIVE_INFINITY,
+          maxOccurrences: Number.POSITIVE_INFINITY,
+        });
+        if (!r.ok) return undefined;
+        return r.value.groups.find((g) => g.project === n.project)?.wordforms.get(n.row.word)
+          ?.occurrences;
+      };
       const outcome = await applyScriptFix(
         planFix(n.row.word, replacement, found, fixChangesText(n.row.verdict)),
         (p) => uris.get(p),
+        undefined,
+        rescan,
       );
       if (!outcome.cancelled)
         void vscode.window.showInformationMessage(

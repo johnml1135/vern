@@ -55,6 +55,8 @@ export interface FixPlan {
   /** Tokens of the word the scan counted but did not keep a place for (a word has at most so many kept places). */
   unlisted: number;
   files: number;
+  /** Exact token counts per file from the scan, so files past the 100-place cap can be rescanned on demand (#561). */
+  perFile?: ReadonlyMap<string, number>;
   /** The swaps in words (`describeChanges`), for the preview's title; PanGloss's data, nothing worked out here. */
   changesText?: string;
 }
@@ -75,8 +77,86 @@ export function planFix(
     sites,
     unlisted: Math.max(0, found.count - found.occurrences.length),
     files: new Set(sites.map((s) => s.path)).size,
+    ...(found.perFile ? { perFile: new Map(found.perFile) } : {}),
     ...(changesText ? { changesText } : {}),
   };
+}
+
+export interface PreviewNode {
+  filePath: string;
+  isFileHeader?: true;
+}
+
+/** Groups already-sorted sites by their `path`, preserving order (#561). */
+export function groupSitesByFile<T extends { path: string }>(
+  sites: readonly T[],
+): { path: string; sites: T[] }[] {
+  const out: { path: string; sites: T[] }[] = [];
+  for (const site of sites) {
+    const last = out.at(-1);
+    if (last?.path === site.path) last.sites.push(site);
+    else out.push({ path: site.path, sites: [site] });
+  }
+  return out;
+}
+
+/** File paths whose kept `sites` are fewer than the exact count recorded in `plan.perFile` (#561). */
+export function filesNeedingRescan(plan: FixPlan): string[] {
+  if (!plan.perFile || plan.unlisted <= 0) return [];
+  const kept = new Map<string, number>();
+  for (const s of plan.sites) kept.set(s.path, (kept.get(s.path) ?? 0) + 1);
+  const missing: string[] = [];
+  for (const [path, expected] of plan.perFile) {
+    if ((kept.get(path) ?? 0) < expected) missing.push(path);
+  }
+  return missing;
+}
+
+/** Formats a file header's place count: "3 places" when all are selected, "2 of 3 places" otherwise (#561). */
+export function fileHeaderCount(selected: number, total: number): string {
+  const unit = total === 1 ? "place" : "places";
+  return selected === total ? `${total} ${unit}` : `${selected} of ${total} ${unit}`;
+}
+
+/**
+ * Keeps file header rows and their child place rows in sync during a live QuickPick selection change (#561).
+ * Toggling a file header selects or clears every place in that file; toggling individual places keeps the header
+ * ticked if and only if every place in that file is selected.
+ */
+export function reconcilePreviewSelection<T extends PreviewNode>(
+  allItems: readonly T[],
+  prevSelected: readonly T[],
+  nextSelected: readonly T[],
+): T[] {
+  const prev = new Set(prevSelected);
+  const next = new Set(nextSelected);
+  const byFile = new Map<string, { header?: T; children: T[] }>();
+  for (const item of allItems) {
+    let g = byFile.get(item.filePath);
+    if (!g) {
+      g = { children: [] };
+      byFile.set(item.filePath, g);
+    }
+    if (item.isFileHeader) g.header = item;
+    else g.children.push(item);
+  }
+  const result = new Set(next);
+  for (const g of byFile.values()) {
+    const h = g.header;
+    if (!h) continue;
+    const wasHeader = prev.has(h);
+    const nowHeader = next.has(h);
+    if (wasHeader && !nowHeader) {
+      for (const c of g.children) result.delete(c);
+    } else if (!wasHeader && nowHeader) {
+      for (const c of g.children) result.add(c);
+    } else {
+      const allChildren = g.children.every((c) => result.has(c));
+      if (allChildren) result.add(h);
+      else result.delete(h);
+    }
+  }
+  return allItems.filter((item) => result.has(item));
 }
 
 /** Whether the text now at a place is still the word (NFC either way: a file may hold it decomposed). */
