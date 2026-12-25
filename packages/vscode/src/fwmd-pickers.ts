@@ -97,19 +97,21 @@ export function grammarFor(
 }
 
 /**
- * Resolves the gloss text and writing system to display/write for a row. Prefers an exact `glosses[requestedGlossWs]`
- * entry when PanGloss provides it; otherwise uses `row.gloss` and flags fallback when `row.glossWs` differs.
+ * Resolves the gloss text and writing system to display/write for a row. Matches `requestedGlossWs` case-insensitively
+ * against `row.glosses` keys (skipping empty strings) to match BCP 47 and PanGloss semantics; otherwise uses `row.gloss`
+ * and flags fallback when `row.glossWs` differs.
  */
 function glossOf(
   row: LexiconSearchRow,
   requestedGlossWs?: string,
 ): { text: string | undefined; ws: string | undefined; fallback: boolean } {
-  if (
-    requestedGlossWs !== undefined &&
-    row.glosses !== undefined &&
-    Object.hasOwn(row.glosses, requestedGlossWs)
-  ) {
-    return { text: row.glosses[requestedGlossWs], ws: requestedGlossWs, fallback: false };
+  if (requestedGlossWs !== undefined && row.glosses !== undefined) {
+    const want = requestedGlossWs.toLowerCase();
+    for (const [k, v] of Object.entries(row.glosses)) {
+      if (k.toLowerCase() === want && v !== "") {
+        return { text: v, ws: k, fallback: false };
+      }
+    }
   }
   const text = row.gloss;
   const ws = row.glossWs;
@@ -121,12 +123,16 @@ function glossOf(
   return { text, ws, fallback };
 }
 
+function headOf(row: LexiconSearchRow): string {
+  return row.headword || row.lexemeForm || row.citationForm || row.form;
+}
+
 /**
- * The entry's display label: PanGloss's headword (citation form or lexeme form), with homograph disambiguation when
- * above zero (matching `project-index.ts`).
+ * The entry's display label: PanGloss's headword (citation form or lexeme form), with plain homograph digits appended
+ * when above zero (without doubling if the headword already ends with them).
  */
 function labelOf(row: LexiconSearchRow): string {
-  const head = row.headword ?? row.lexemeForm ?? row.citationForm ?? row.form;
+  const head = headOf(row);
   if (row.homograph !== undefined && row.homograph > 0 && !head.endsWith(String(row.homograph))) {
     return `${head}${row.homograph}`;
   }
@@ -134,7 +140,7 @@ function labelOf(row: LexiconSearchRow): string {
 }
 
 const rowItem = (row: LexiconSearchRow, requestedGlossWs?: string): PickerItem => {
-  const head = row.headword ?? row.lexemeForm ?? row.citationForm ?? row.form;
+  const head = headOf(row);
   const gloss = glossOf(row, requestedGlossWs);
   const glossText =
     gloss.text !== undefined
@@ -180,6 +186,20 @@ function separated(morpheme: string): { before: string; form: string; after: str
 }
 
 /**
+ * Chooses the form written by Pick Morpheme: prefers `lexemeForm` (avoiding allomorph or circumfix display forms),
+ * and preserves PanGloss's leading/trailing affix marker when picking into an unhyphenated cell.
+ */
+function writableForm(row: LexiconSearchRow, before: string, after: string): string {
+  const base = row.lexemeForm || row.form;
+  if (before === "" && after === "" && row.form !== base && !base.includes("...")) {
+    const lead = !/^[-=]/.test(base) ? (/^([-=])/.exec(row.form)?.[1] ?? "") : "";
+    const trail = !/[-=]$/.test(base) ? (/([-=])$/.exec(row.form)?.[1] ?? "") : "";
+    return `${lead}${base}${trail}`;
+  }
+  return base;
+}
+
+/**
  * A gloss pick (the gloss and word class cells) leaves the morpheme as written. A morpheme pick writes the lexeme form
  * when PanGloss supplies it (avoiding allomorph or circumfix display forms). FWMD writes `guid` to `\sn`, so a sense
  * with no gloss gives none: the line's gloss would not be that sense's.
@@ -194,7 +214,7 @@ function resultOf(
   const keep = (v: string) => `${before}${v}${after}`;
   const gloss = glossOf(row, requestedGlossWs).text;
   return {
-    ...(kind !== "gloss" && { text: keep(row.lexemeForm || row.form) }),
+    ...(kind !== "gloss" && { text: keep(writableForm(row, before, after)) }),
     ...(gloss !== undefined && { gloss: keep(gloss) }),
     ...(row.category !== undefined && { pos: keep(row.category) }),
     ...(gloss !== undefined && row.senseGuid !== undefined && { guid: row.senseGuid }),
@@ -216,7 +236,9 @@ export function pickFromLexicon(
   const { before, form, after } = separated(request.morpheme ?? "");
   const initialQuery = form || request.word || request.query || "";
   // For gloss picks, `request.lang` is the gloss line's analysis WS; for morpheme picks it is vernacular.
-  const requestedGlossWs = request.kind === "gloss" ? request.lang : undefined;
+  // PanGloss rejects empty/whitespace `glossWs` with `bad_request`.
+  const trimmedLang = request.lang?.trim();
+  const requestedGlossWs = request.kind === "gloss" && trimmedLang ? trimmedLang : undefined;
   qp.value = initialQuery;
   // Proposed API that VS Code honours: without it the typed text reorders PanGloss's rows.
   (qp as { sortByLabel?: boolean }).sortByLabel = false;
@@ -297,15 +319,16 @@ export function pickFromLexicon(
         };
       }
       const items = rows.map((r) => rowItem(r, requestedGlossWs));
-      const current = request.currentGuid?.toLowerCase();
+      const currentGuid = request.currentGuid?.trim();
+      const current = currentGuid ? currentGuid.toLowerCase() : undefined;
       let active = current
         ? items.find((i) => i.row?.senseGuid?.toLowerCase() === current)
         : undefined;
       let pinnedItem: PickerItem | undefined;
-      if (current && !active && request.currentGuid && query === initialQuery) {
+      if (current && !active && currentGuid && query === initialQuery) {
         // When the recorded sense falls outside the first LIMIT rows, fetch it by GUID rather than guessing (#643).
         const pinnedRes = await engine.lexiconSearch?.("", {
-          senseGuids: [request.currentGuid],
+          senseGuids: [currentGuid],
           limit: 1,
           signal,
           ...(requestedGlossWs !== undefined && { glossWs: requestedGlossWs }),
@@ -343,7 +366,10 @@ export function pickFromLexicon(
     const pickedEntry = pickedRow.entryGuid.toLowerCase();
     let exact = writtenFormExact;
     if (!exact) {
-      const res = await activeEngine.lexiconSearch(form, { limit: LIMIT });
+      const res = await activeEngine.lexiconSearch(form, {
+        limit: LIMIT,
+        ...(gone && { signal: gone }),
+      });
       if (!res.ok) return;
       exact = {
         guids: exactEntryGuidsOf(res.value.rows),
@@ -354,9 +380,10 @@ export function pickFromLexicon(
     if (!exact.complete) {
       const check = await activeEngine.lexiconSearch(form, {
         entryGuids: [pickedRow.entryGuid],
-        limit: 1,
+        limit: 10,
+        ...(gone && { signal: gone }),
       });
-      if (check.ok && exactEntryGuidsOf(check.value.rows).has(pickedEntry)) return;
+      if (!check.ok || exactEntryGuidsOf(check.value.rows).has(pickedEntry)) return;
     }
     if (gone?.aborted) return;
     host.info?.(

@@ -12,15 +12,15 @@ For someone writing interlinear text in FieldWorks Markdown's Rich Text Editor. 
 
 Click a morpheme or its gloss in an example, then the small **▾** beside it (**Pick morpheme** or **Pick gloss**). The Category cell, when the example has that line, has the same button as the gloss.
 
-![The list of dictionary entries, சென் "go" first](img/fwmd-pickers-gloss.light.png)
+![The list of dictionary entries, செல் "go" first](img/fwmd-pickers-gloss.light.png)
 
 **What you should see**
 
 - A list that opens at once, titled with the project it reads, for example **Pick a gloss from tam**. While the grammar is still loading it says so, and the list fills when it is ready.
 - The morpheme you clicked already typed in the box, without its joining `-` or `=`.
-- When the file already records a sense for that morpheme, the list opens on its row, if the row is among those shown. **Enter** keeps it.
-- Each entry with its form, gloss and word class. When the entry's headword differs from the form and the project records it as a citation form, it is shown in brackets. Type to look for another, by form or by gloss. PanGloss decides which entries match and in what order; a spelling close to yours is offered as **Did you mean ...?**.
-- At most 50 entries; the last line says how many there are when there are more.
+- When the file already records a sense for that morpheme, the list opens on its row. If that sense falls outside the first 50 matches, Vern fetches it by identifier and places it at the top of the list without reordering the other rows. **Enter** keeps it.
+- Each entry shows its headword (citation form or lexeme form, with its homograph number when above zero), gloss, and word class. When the matched form differs from the headword (such as an allomorph or an affixed form), it is shown in brackets. On **Pick gloss**, Vern asks PanGloss for the gloss in the line's analysis language; if a sense falls back to a different writing system, that tag is shown in square brackets beside the gloss. Type to look for another, by form or by gloss. PanGloss decides which entries match and in what order; a spelling close to yours is offered as **Did you mean ...?**.
+- At most 50 search matches; the last line says how many there are when there are more.
 
 **If it does not work**
 
@@ -49,15 +49,16 @@ Press **Enter** or click the entry. **Esc** closes the list and changes nothing.
 **What you should see**
 
 - After **Pick gloss**, the gloss is the entry's gloss and your morpheme stays as you wrote it.
-- After **Pick morpheme**, the morpheme is also written as the form the list showed. The `-` or `=` that joined it to its word stays.
+- After **Pick morpheme**, the morpheme is written as the entry's lexeme form. The `-` or `=` that joined it to its word stays (and an affix marker from PanGloss is kept when the cell had none).
 - In **Source**, a `\sn` line under the example holds the picked sense's identifier. A `*` there is a morpheme with no sense.
 
 **Look before you go on**
 
 - A gloss of several words is written with periods between them, so `some people` is written `some.people`, and `mother-in-law` is written `mother.in.law`.
-- **Pick morpheme** writes the form the list shows, even when you wrote another form of the same entry, and that form may not be the headword.
+- **Pick morpheme** writes the entry's lexeme form when PanGloss supplies one (for example `செல்` instead of the allomorph `சென்`), keeping the line's joining `-` or `=` (and preserving PanGloss's affix marker when picking into an unhyphenated cell).
 - If the sense has no gloss, **Pick morpheme** writes the form and records no sense, because the gloss on your line may belong to another one.
-- The gloss is in the language PanGloss reads glosses in, whichever language the line says.
+- **Pick gloss** asks for the gloss in the line's analysis language and writes that language's gloss when available; when PanGloss falls back to another language, the tag appears in square brackets in the list.
+- If **Pick gloss** chooses a sense whose entry differs from PanGloss's exact match for the written morpheme, Vern still writes the pick and `\sn`, and shows a non-blocking information hint.
 - An entry with no sense, such as a word you added as a root in Vern, can be picked; it records no sense.
 
 ## In the dark theme
@@ -72,10 +73,7 @@ Press **Enter** or click the entry. **Esc** closes the list and changes nothing.
 
 Ana glosses examples from a project with 3,000 to 30,000 entries. She can reach any entry by form or gloss without opening FieldWorks, and the sense goes with it. The gaps:
 
-- **Pick morpheme** writes the form the list shows, which can differ from the form she wrote ([#642](https://github.com/johnml1135/vern/issues/642)).
-- An entry with no citation form shows no headword, only the form the list gives it ([#642](https://github.com/johnml1135/vern/issues/642)).
-- A recorded sense that is not among the 50 rows shown is not highlighted ([#643](https://github.com/johnml1135/vern/issues/643)).
-- The gloss is not asked for in the line's analysis language ([#641](https://github.com/johnml1135/vern/issues/641)).
+- **Pick morpheme** does not send a gloss language, because FieldWorks Markdown's picker request only gives the morpheme line's vernacular language for that cell.
 - With two open projects that share the example's vernacular language, the chosen one is read. The title says which.
 - There is no picker for a link to a dictionary entry.
 - From the message about a language she can pick another project, which replaces the chosen one; keeping both still takes the `vern.grammarProjects` setting ([#607](https://github.com/johnml1135/vern/issues/607)).

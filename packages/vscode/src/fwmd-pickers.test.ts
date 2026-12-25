@@ -557,6 +557,67 @@ describe("Pick gloss passes glossWs and surfaces fallback WS (#641)", () => {
     await expect(result).resolves.toEqual({ gloss: "go", pos: "v", guid: "sense-செல்" });
   });
 
+  it("omits glossWs when request.lang is empty or whitespace-only", async () => {
+    const engine = await fake({
+      lexiconSearch: () => outcome([row("go", { gloss: "go", glossWs: "en" })]),
+    });
+    const empty = setup(ok(engine), {}, { kind: "gloss", lang: "", currentGuid: "   " });
+    await settle();
+    expect(engine.lexiconSearchCalls).toHaveLength(1);
+    expect(engine.lexiconSearchCalls[0]?.opts.glossWs).toBeUndefined();
+    empty.qp.hide();
+
+    const ws = setup(ok(engine), {}, { kind: "gloss", lang: "   " });
+    await settle();
+    expect(engine.lexiconSearchCalls[1]?.opts.glossWs).toBeUndefined();
+    ws.qp.hide();
+  });
+
+  it("matches glosses keys case-insensitively and skips empty values", async () => {
+    const engine = await fake({
+      lexiconSearch: () =>
+        outcome([
+          row("செல்", {
+            gloss: "aller",
+            glossWs: "fr",
+            glosses: { en: "go", fr: "aller" },
+          }),
+          row("வா", {
+            gloss: "venir",
+            glossWs: "fr",
+            glosses: { "pt-br": "ir", en: "" },
+          }),
+        ]),
+    });
+    const enUpper = setup(
+      ok(engine),
+      { grammars: async () => [multiWsTam] },
+      { kind: "gloss", lang: "EN", morpheme: "செல்" },
+    );
+    await settle();
+    expect(enUpper.qp.items.map((i) => i.description)).toEqual(["go · v", "venir [fr] · v"]);
+    enUpper.qp.accept(enUpper.qp.items[0]);
+    await expect(enUpper.result).resolves.toEqual({ gloss: "go", pos: "v", guid: "sense-செல்" });
+
+    const ptGrammar: PickerGrammar = {
+      project: "/tam",
+      name: "tam",
+      ws: [
+        { id: "ta", kind: "vern" },
+        { id: "pt-BR", kind: "analysis" },
+      ],
+    };
+    const pt = setup(
+      ok(engine),
+      { grammars: async () => [ptGrammar] },
+      { kind: "gloss", lang: "pt-BR", morpheme: "வா" },
+    );
+    await settle();
+    expect(pt.qp.items[1]?.description).toBe("ir · v");
+    pt.qp.accept(pt.qp.items[1]);
+    await expect(pt.result).resolves.toEqual({ gloss: "ir", pos: "v", guid: "sense-வா" });
+  });
+
   it("omits guid when gloss is absent even if senseGuid is present", async () => {
     const engine = await fake({
       lexiconRows: [
@@ -647,6 +708,25 @@ describe("Pick morpheme shows headword/lexemeForm and homograph (#642)", () => {
     expect(b.qp.items[1]?.description).toBe("(ta-) · TA · v");
     b.qp.accept(b.qp.items[1]);
     await expect(b.result).resolves.toMatchObject({ text: "ta-" });
+  });
+
+  it("preserves affix markers when picking an affix into an empty or unhyphenated cell", async () => {
+    const engine = await fake({
+      lexiconSearch: () =>
+        outcome([
+          row("-கள்", { headword: "கள்", lexemeForm: "கள்", gloss: "PL" }),
+          row("ta-", { headword: "ta", lexemeForm: "ta", gloss: "TA" }),
+        ]),
+    });
+    const suffix = setup(ok(engine), {}, { kind: "morpheme", lang: "ta", morpheme: "" });
+    await settle();
+    suffix.qp.accept(suffix.qp.items[0]);
+    await expect(suffix.result).resolves.toMatchObject({ text: "-கள்" });
+
+    const prefix = setup(ok(engine), {}, { kind: "morpheme", lang: "ta", morpheme: "ta" });
+    await settle();
+    prefix.qp.accept(prefix.qp.items[1]);
+    await expect(prefix.result).resolves.toMatchObject({ text: "ta-" });
   });
 });
 
@@ -913,6 +993,52 @@ describe("Pick gloss hints when the picked sense belongs to another entry (#604)
     );
     await settle();
     expect(qp.activeItems[0]?.row?.senseGuid).toBe("sense-late");
+    qp.accept(qp.activeItems[0]);
+    await expect(result).resolves.toMatchObject({ gloss: "late", guid: "sense-late" });
+    await settle();
+    expect(info).not.toHaveBeenCalled();
+  });
+
+  it("stays quiet when the truncated entryGuids verification fails", async () => {
+    const info = vi.fn();
+    const engine = await fake({});
+    engine.lexiconSearch = (_q, opts) => {
+      if (opts?.senseGuids?.length) {
+        return Promise.resolve({
+          ok: true,
+          value: outcome([
+            row("செல்", {
+              entryGuid: "entry-late",
+              senseGuid: "sense-late",
+              gloss: "late",
+            }),
+          ]),
+        });
+      }
+      if (opts?.entryGuids?.length) {
+        return Promise.resolve({ ok: false, error: { code: "internal", message: "boom" } });
+      }
+      return Promise.resolve({
+        ok: true,
+        value: outcome(
+          [
+            row("செல்", {
+              entryGuid: "entry-first",
+              matchKind: "exact",
+              matchedField: "form",
+            }),
+          ],
+          null,
+          80,
+        ),
+      });
+    };
+    const { qp, result } = setup(
+      ok(engine),
+      { info },
+      { kind: "gloss", lang: "en", morpheme: "செல்", currentGuid: "sense-late" },
+    );
+    await settle();
     qp.accept(qp.activeItems[0]);
     await expect(result).resolves.toMatchObject({ gloss: "late", guid: "sense-late" });
     await settle();
