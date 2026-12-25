@@ -1338,286 +1338,299 @@ suite("vern integration on the tam sample", () => {
     await vscode.commands.executeCommand("workbench.action.closePanel");
     const stepAside = ["vern.rootFinder", "vern.buildWord"];
     for (const id of stepAside) await vscode.commands.executeCommand(`${id}.removeView`);
-    await vscode.commands.executeCommand("vern.words.reveal", { project, word: english[0] });
-    await takeScreenshot("words-buckets", { theme: "both", settleMs: 2500 });
+    try {
+      await vscode.commands.executeCommand("vern.words.reveal", { project, word: english[0] });
+      await takeScreenshot("words-buckets", { theme: "both", settleMs: 2500 });
 
-    // Copy puts the word, PanGloss's bucket and rule ids and the evidence on the clipboard (#539).
-    const englishNode = {
-      kind: "word",
-      project,
-      group: "other-language",
-      row: englishRow,
-    };
-    await vscode.env.clipboard.writeText("");
-    await vscode.commands.executeCommand("vern.words.copy", englishNode);
-    const copied = (await vscode.env.clipboard.readText()).split("\n");
-    assert.strictEqual(copied[0], `Word: ${firstEnglish}`);
-    assert.match(
-      copied[1] ?? "",
-      new RegExp(`^Found: ${englishRow?.count} times? in ${englishRow?.files} files?$`),
-    );
-    assert.ok(copied.includes("Reason: another script"), `reason copied: ${copied.join(" | ")}`);
-    assert.ok(copied.includes("Bucket: other-script"), "PanGloss's bucket id is copied");
-    for (const line of englishWhy.slice(1))
-      assert.ok(copied.includes(line), `evidence line copied: ${line}`);
-    // A reason line of the tree copies the same text.
-    await vscode.env.clipboard.writeText("");
-    await vscode.commands.executeCommand("vern.words.copy", {
-      kind: "why",
-      project,
-      word: firstEnglish,
-      line: englishWhy[0],
-    });
-    assert.strictEqual(
-      (await vscode.env.clipboard.readText()).split("\n")[0],
-      `Word: ${firstEnglish}`,
-    );
-
-    // Counts per bucket sit under each group and match the rows (#540); the filter shows one bucket only.
-    const rowsOf = () => api.wordsView().languages.flatMap((l) => l.groups.flatMap((g) => g.words));
-    const allRows = rowsOf();
-    const scriptWords = allRows.filter((r) => r.verdict.bucket === "other-script");
-    assert.ok(scriptWords.length > 0 && scriptWords.length < allRows.length, "several buckets");
-    const group = api
-      .wordsView()
-      .languages.find((l) => l.project === project)
-      ?.groups.find((g) => g.key === "other-language");
-    assert.strictEqual(
-      group?.buckets.find((b) => b.label === "another script")?.words,
-      group?.words.filter((r) => r.verdict.bucket === "other-script").length,
-      "the group's count for a bucket is its rows in that bucket",
-    );
-    assert.ok(
-      group && groupDescription(group).includes("Another script"),
-      `group row description includes reason count (#557): ${group ? groupDescription(group) : "missing"}`,
-    );
-    // Copy Shown Words works without a reason filter too (#557).
-    await vscode.env.clipboard.writeText("");
-    await vscode.commands.executeCommand("vern.words.copyReason", { includePlaces: false });
-    const unfilteredCopy = (await vscode.env.clipboard.readText()).split("\n");
-    assert.strictEqual(unfilteredCopy[0], "word\treason\tbucket\trule id\ttokens");
-    assert.strictEqual(
-      unfilteredCopy.length - 1,
-      allRows.length,
-      "unfiltered copy includes every shown word",
-    );
-    const countedTotal = api
-      .wordsView()
-      .languages.flatMap((l) => l.groups.flatMap((g) => g.buckets))
-      .reduce((a, b) => a + b.words, 0);
-    assert.strictEqual(countedTotal, allRows.length, "every row is counted in one bucket");
-    // The picker lists each bucket with its count.
-    const picking = vscode.commands.executeCommand("vern.words.bucket");
-    await takeScreenshot("words-bucket-picker", { theme: "both", settleMs: 1500 });
-    await vscode.commands.executeCommand("workbench.action.closeQuickOpen");
-    await picking;
-    await vscode.commands.executeCommand("vern.words.bucket", { bucket: "another script" });
-    await until(
-      () => api.wordsView().bucket === "another script",
-      "the bucket filter to apply",
-      10_000,
-    );
-    const filtered = rowsOf();
-    assert.strictEqual(filtered.length, scriptWords.length, "only the chosen bucket's words show");
-    assert.ok(
-      filtered.every((r) => r.verdict.bucket === "other-script"),
-      "every shown word is in that bucket",
-    );
-    assert.ok(
-      api.wordsMessage()?.includes("another script"),
-      `the message line names the bucket: ${api.wordsMessage()}`,
-    );
-    await vscode.commands.executeCommand("vern.words.reveal", { project, word: firstEnglish });
-    await takeScreenshot("words-bucket-filter", { theme: "both", settleMs: 2500 });
-    assert.ok(
-      api.wordsView().languages.every((l) => l.groups.every((g) => g.words.length > 0)),
-      "groups the reason filter leaves empty are not listed",
-    );
-    // Copy Shown Words puts a TSV header and exactly the shown words on the clipboard (#545, #556, #557).
-    await vscode.env.clipboard.writeText("");
-    await vscode.commands.executeCommand("vern.words.copyReason", { includePlaces: false });
-    const copiedList = (await vscode.env.clipboard.readText()).split("\n");
-    assert.strictEqual(
-      copiedList[0],
-      "word\treason\tbucket\trule id\ttokens",
-      "the copied TSV starts with column headers",
-    );
-    const copiedRows = copiedList.slice(1);
-    assert.deepStrictEqual(
-      copiedRows.map((l) => l.split("\t")[0]),
-      filtered.map((r) => r.word),
-      "the clipboard holds the shown words, in the order shown",
-    );
-    for (const [i, line] of copiedRows.entries()) {
-      const [word, reason, bucket, , tokens] = line.split("\t");
-      const row = filtered[i];
-      assert.strictEqual(reason, "Another script", `reason of ${word}`);
-      assert.strictEqual(bucket, "other-script", `bucket id of ${word}`);
-      assert.strictEqual(tokens, String(row?.count), `tokens of ${word}`);
-    }
-    await vscode.commands.executeCommand("vern.words.copyReason", { includePlaces: true });
-    const copiedWithPlaces = (await vscode.env.clipboard.readText()).split("\n");
-    assert.strictEqual(
-      copiedWithPlaces[0],
-      "word\treason\tbucket\trule id\ttokens\tplaces",
-      "the copied TSV with places includes the places header",
-    );
-    assert.strictEqual(copiedWithPlaces.length, copiedList.length);
-    const firstPlaces = copiedWithPlaces[1]?.split("\t")[5] ?? "";
-    assert.ok(
-      firstPlaces.length > 0 &&
-        firstPlaces.split("; ").every((p) => /^.+:\d+$/.test(p) || !p.includes(":")),
-      `places column should contain file:line entries: ${firstPlaces}`,
-    );
-    assert.ok(
-      /:\d+/.test(firstPlaces),
-      `at least one place should include a 1-based line number: ${firstPlaces}`,
-    );
-    // One action to fix a wrong-script word (vern#538, #560), only from PanGloss's real `evidence.fix`.
-    const fixable = allRows.find((r) => scriptFixOf(r.verdict) !== undefined);
-    const noFix = allRows.filter((r) => scriptFixOf(r.verdict) === undefined);
-    for (const r of noFix.slice(0, 50))
-      assert.ok(
-        !api.wordFlags(project, r.word)?.includes("vern.scriptFix"),
-        `${r.word}: no fix, no action`,
+      // Copy puts the word, PanGloss's bucket and rule ids and the evidence on the clipboard (#539).
+      const englishNode = {
+        kind: "word",
+        project,
+        group: "other-language",
+        row: englishRow,
+      };
+      await vscode.env.clipboard.writeText("");
+      await vscode.commands.executeCommand("vern.words.copy", englishNode);
+      const copied = (await vscode.env.clipboard.readText()).split("\n");
+      assert.strictEqual(copied[0], `Word: ${firstEnglish}`);
+      assert.match(
+        copied[1] ?? "",
+        new RegExp(`^Found: ${englishRow?.count} times? in ${englishRow?.files} files?$`),
       );
-    assert.ok(
-      fixable,
-      "the generated workspace has a word with a real PanGloss evidence.fix (#560)",
-    );
-    assert.strictEqual(
-      fixable.word,
-      m.wrongScript.word,
-      "the planted wrong-script word is offered",
-    );
-    assert.strictEqual(
-      scriptFixOf(fixable.verdict),
-      m.wrongScript.fix,
-      "PanGloss gives the expected fixed word",
-    );
-    assert.ok(
-      api.wordFlags(project, fixable.word)?.includes("vern.scriptFix"),
-      "a row with a fix carries the action",
-    );
-    const fixPlaces = api.wordPlaces(project, fixable.word);
-    assert.strictEqual(
-      fixPlaces.length,
-      m.wrongScript.files.reduce((a, f) => a + f.count, 0),
-      "the fixable word has all planted places",
-    );
-    const before = new Map(
-      fixPlaces.map(
-        (p) =>
-          [
-            resolve(m.workspace, p.path),
-            readFileSync(resolve(m.workspace, p.path), "utf8"),
-          ] as const,
-      ),
-    );
-    const applying = vscode.commands.executeCommand<{ changed: number; files: number } | undefined>(
-      "vern.words.fixScript",
-      { kind: "word", project, group: "undecided", row: fixable },
-    );
-    await takeScreenshot("words-fix-script-preview-sample", { theme: "both", settleMs: 1500 });
-    await vscode.commands.executeCommand("workbench.action.acceptSelectedQuickOpenItem");
-    const outcome = await applying;
-    assert.ok(
-      outcome && outcome.changed === fixPlaces.length,
-      "the fix changed all planted places",
-    );
-    assert.strictEqual(outcome.files, m.wrongScript.files.length, "across both planted files");
-    const replacement = scriptFixOf(fixable.verdict) as string;
-    // The edit is left unsaved: the open documents hold the new text, the disk the old.
-    for (const [p, text] of before) {
-      const doc = await vscode.workspace.openTextDocument(vscode.Uri.file(p));
+      assert.ok(copied.includes("Reason: another script"), `reason copied: ${copied.join(" | ")}`);
+      assert.ok(copied.includes("Bucket: other-script"), "PanGloss's bucket id is copied");
+      for (const line of englishWhy.slice(1))
+        assert.ok(copied.includes(line), `evidence line copied: ${line}`);
+      // A reason line of the tree copies the same text.
+      await vscode.env.clipboard.writeText("");
+      await vscode.commands.executeCommand("vern.words.copy", {
+        kind: "why",
+        project,
+        word: firstEnglish,
+        line: englishWhy[0],
+      });
       assert.strictEqual(
-        doc.getText(),
-        text.split(fixable.word).join(replacement),
-        `${basename(p)}: exactly the word's occurrences changed`,
+        (await vscode.env.clipboard.readText()).split("\n")[0],
+        `Word: ${firstEnglish}`,
       );
-      assert.strictEqual(readFileSync(p, "utf8"), text, `${basename(p)}: not saved by the fix`);
-    }
-    await vscode.commands.executeCommand("workbench.action.files.saveAll");
-    // Clear Words Filter clears the reason filter too so we observe the fixed word leave the full list.
-    await vscode.commands.executeCommand("vern.words.clearFilter");
-    assert.strictEqual(api.wordsView().bucket, undefined, "clear removes the reason filter");
-    await vscode.commands.executeCommand("vern.words.refresh");
-    const expectedRows = allRows.filter((r) => r.word !== fixable.word);
-    await until(
-      () => api.wordsView().status === "done" && !rowsOf().some((r) => r.word === fixable.word),
-      "the fixed word to leave the Words view",
-      120_000,
-    );
-    await until(
-      () => rowsOf().length === expectedRows.length,
-      "every bucket to show again",
-      10_000,
-    );
 
-    // The word report carries the reason of each word and per-reason totals that match the view (#544).
-    // Snapshot from the refreshed view so செல்வான்'s +2 tokens after fixing செல்𑌵ான் are included (#560).
-    const afterRows = rowsOf();
-    const viewTotals = new Map<string, { words: number; tokens: number }>();
-    for (const r of afterRows) {
-      const label = bucketName(bucketText(r.verdict));
-      const t = viewTotals.get(label) ?? { words: 0, tokens: 0 };
-      t.words += 1;
-      t.tokens += r.count;
-      viewTotals.set(label, t);
+      // Counts per bucket sit under each group and match the rows (#540); the filter shows one bucket only.
+      const rowsOf = () =>
+        api.wordsView().languages.flatMap((l) => l.groups.flatMap((g) => g.words));
+      const allRows = rowsOf();
+      const scriptWords = allRows.filter((r) => r.verdict.bucket === "other-script");
+      assert.ok(scriptWords.length > 0 && scriptWords.length < allRows.length, "several buckets");
+      const group = api
+        .wordsView()
+        .languages.find((l) => l.project === project)
+        ?.groups.find((g) => g.key === "other-language");
+      assert.strictEqual(
+        group?.buckets.find((b) => b.label === "another script")?.words,
+        group?.words.filter((r) => r.verdict.bucket === "other-script").length,
+        "the group's count for a bucket is its rows in that bucket",
+      );
+      assert.ok(
+        group && groupDescription(group).includes("Another script"),
+        `group row description includes reason count (#557): ${group ? groupDescription(group) : "missing"}`,
+      );
+      // Copy Shown Words works without a reason filter too (#557).
+      await vscode.env.clipboard.writeText("");
+      await vscode.commands.executeCommand("vern.words.copyReason", { includePlaces: false });
+      const unfilteredCopy = (await vscode.env.clipboard.readText()).split("\n");
+      assert.strictEqual(unfilteredCopy[0], "word\treason\tbucket\trule id\ttokens");
+      assert.strictEqual(
+        unfilteredCopy.length - 1,
+        allRows.length,
+        "unfiltered copy includes every shown word",
+      );
+      const countedTotal = api
+        .wordsView()
+        .languages.flatMap((l) => l.groups.flatMap((g) => g.buckets))
+        .reduce((a, b) => a + b.words, 0);
+      assert.strictEqual(countedTotal, allRows.length, "every row is counted in one bucket");
+      // The picker lists each bucket with its count.
+      const picking = vscode.commands.executeCommand("vern.words.bucket");
+      await takeScreenshot("words-bucket-picker", { theme: "both", settleMs: 1500 });
+      await vscode.commands.executeCommand("workbench.action.closeQuickOpen");
+      await picking;
+      await vscode.commands.executeCommand("vern.words.bucket", { bucket: "another script" });
+      await until(
+        () => api.wordsView().bucket === "another script",
+        "the bucket filter to apply",
+        10_000,
+      );
+      const filtered = rowsOf();
+      assert.strictEqual(
+        filtered.length,
+        scriptWords.length,
+        "only the chosen bucket's words show",
+      );
+      assert.ok(
+        filtered.every((r) => r.verdict.bucket === "other-script"),
+        "every shown word is in that bucket",
+      );
+      assert.ok(
+        api.wordsMessage()?.includes("another script"),
+        `the message line names the bucket: ${api.wordsMessage()}`,
+      );
+      await vscode.commands.executeCommand("vern.words.reveal", { project, word: firstEnglish });
+      await takeScreenshot("words-bucket-filter", { theme: "both", settleMs: 2500 });
+      assert.ok(
+        api.wordsView().languages.every((l) => l.groups.every((g) => g.words.length > 0)),
+        "groups the reason filter leaves empty are not listed",
+      );
+      // Copy Shown Words puts a TSV header and exactly the shown words on the clipboard (#545, #556, #557).
+      await vscode.env.clipboard.writeText("");
+      await vscode.commands.executeCommand("vern.words.copyReason", { includePlaces: false });
+      const copiedList = (await vscode.env.clipboard.readText()).split("\n");
+      assert.strictEqual(
+        copiedList[0],
+        "word\treason\tbucket\trule id\ttokens",
+        "the copied TSV starts with column headers",
+      );
+      const copiedRows = copiedList.slice(1);
+      assert.deepStrictEqual(
+        copiedRows.map((l) => l.split("\t")[0]),
+        filtered.map((r) => r.word),
+        "the clipboard holds the shown words, in the order shown",
+      );
+      for (const [i, line] of copiedRows.entries()) {
+        const [word, reason, bucket, , tokens] = line.split("\t");
+        const row = filtered[i];
+        assert.strictEqual(reason, "Another script", `reason of ${word}`);
+        assert.strictEqual(bucket, "other-script", `bucket id of ${word}`);
+        assert.strictEqual(tokens, String(row?.count), `tokens of ${word}`);
+      }
+      await vscode.commands.executeCommand("vern.words.copyReason", { includePlaces: true });
+      const copiedWithPlaces = (await vscode.env.clipboard.readText()).split("\n");
+      assert.strictEqual(
+        copiedWithPlaces[0],
+        "word\treason\tbucket\trule id\ttokens\tplaces",
+        "the copied TSV with places includes the places header",
+      );
+      assert.strictEqual(copiedWithPlaces.length, copiedList.length);
+      const firstPlaces = copiedWithPlaces[1]?.split("\t")[5] ?? "";
+      assert.ok(
+        firstPlaces.length > 0 &&
+          firstPlaces.split("; ").every((p) => /^.+:\d+$/.test(p) || !p.includes(":")),
+        `places column should contain file:line entries: ${firstPlaces}`,
+      );
+      assert.ok(
+        /:\d+/.test(firstPlaces),
+        `at least one place should include a 1-based line number: ${firstPlaces}`,
+      );
+      // Clear the reason filter before checking wrong-script (#560): "look-alike letters" is not in "another script".
+      await vscode.commands.executeCommand("vern.words.clearFilter");
+      assert.strictEqual(api.wordsView().bucket, undefined, "clear removes the reason filter");
+      await until(
+        () => api.wordsView().bucket === undefined && rowsOf().length === allRows.length,
+        "every bucket to show again before checking wrong-script",
+        10_000,
+      );
+      // One action to fix a wrong-script word (vern#538, #560), only from PanGloss's real `evidence.fix`.
+      const fixable = allRows.find((r) => scriptFixOf(r.verdict) !== undefined);
+      const noFix = allRows.filter((r) => scriptFixOf(r.verdict) === undefined);
+      for (const r of noFix.slice(0, 50))
+        assert.ok(
+          !api.wordFlags(project, r.word)?.includes("vern.scriptFix"),
+          `${r.word}: no fix, no action`,
+        );
+      assert.ok(
+        fixable,
+        "the generated workspace has a word with a real PanGloss evidence.fix (#560)",
+      );
+      assert.strictEqual(
+        fixable.word,
+        m.wrongScript.word,
+        "the planted wrong-script word is offered",
+      );
+      assert.strictEqual(
+        scriptFixOf(fixable.verdict),
+        m.wrongScript.fix,
+        "PanGloss gives the expected fixed word",
+      );
+      assert.ok(
+        api.wordFlags(project, fixable.word)?.includes("vern.scriptFix"),
+        "a row with a fix carries the action",
+      );
+      const fixPlaces = api.wordPlaces(project, fixable.word);
+      assert.strictEqual(
+        fixPlaces.length,
+        m.wrongScript.files.reduce((a, f) => a + f.count, 0),
+        "the fixable word has all planted places",
+      );
+      const before = new Map(
+        fixPlaces.map(
+          (p) =>
+            [
+              resolve(m.workspace, p.path),
+              readFileSync(resolve(m.workspace, p.path), "utf8"),
+            ] as const,
+        ),
+      );
+      const applying = vscode.commands.executeCommand<
+        { changed: number; files: number } | undefined
+      >("vern.words.fixScript", { kind: "word", project, group: "undecided", row: fixable });
+      await takeScreenshot("words-fix-script-preview-sample", { theme: "both", settleMs: 1500 });
+      await vscode.commands.executeCommand("workbench.action.acceptSelectedQuickOpenItem");
+      const outcome = await applying;
+      assert.ok(
+        outcome && outcome.changed === fixPlaces.length,
+        "the fix changed all planted places",
+      );
+      assert.strictEqual(outcome.files, m.wrongScript.files.length, "across both planted files");
+      const replacement = scriptFixOf(fixable.verdict) as string;
+      // The edit is left unsaved: the open documents hold the new text, the disk the old.
+      for (const [p, text] of before) {
+        const doc = await vscode.workspace.openTextDocument(vscode.Uri.file(p));
+        assert.strictEqual(
+          doc.getText(),
+          text.split(fixable.word).join(replacement),
+          `${basename(p)}: exactly the word's occurrences changed`,
+        );
+        assert.strictEqual(readFileSync(p, "utf8"), text, `${basename(p)}: not saved by the fix`);
+      }
+      await vscode.commands.executeCommand("workbench.action.files.saveAll");
+      await vscode.commands.executeCommand("vern.words.refresh");
+      const expectedRows = allRows.filter((r) => r.word !== fixable.word);
+      await until(
+        () => api.wordsView().status === "done" && !rowsOf().some((r) => r.word === fixable.word),
+        "the fixed word to leave the Words view",
+        120_000,
+      );
+      await until(
+        () => rowsOf().length === expectedRows.length,
+        "every bucket to show again",
+        10_000,
+      );
+
+      // The word report carries the reason of each word and per-reason totals that match the view (#544).
+      // Snapshot from the refreshed view so செல்வான்'s +2 tokens after fixing செல்𑌵ான் are included (#560).
+      const afterRows = rowsOf();
+      const viewTotals = new Map<string, { words: number; tokens: number }>();
+      for (const r of afterRows) {
+        const label = bucketName(bucketText(r.verdict));
+        const t = viewTotals.get(label) ?? { words: 0, tokens: 0 };
+        t.words += 1;
+        t.tokens += r.count;
+        viewTotals.set(label, t);
+      }
+      const reportMd = await vscode.commands.executeCommand<string>("vern.wordReport", {
+        scope: { kind: "workspace" },
+        morpheme: "",
+      });
+      const reasonSection = reportMd?.split("## Reasons")[1]?.split("\n## ")[0] ?? "";
+      const reported = new Map<string, { words: number; tokens: number }>();
+      for (const line of reasonSection.split("\n")) {
+        const cells = line.split("|").map((c) => c.trim());
+        if (cells.length >= 4 && /^\d+$/.test(cells[2] ?? ""))
+          reported.set(cells[1] ?? "", { words: Number(cells[2]), tokens: Number(cells[3]) });
+      }
+      assert.deepStrictEqual(
+        reported,
+        viewTotals,
+        "the report's words and tokens per reason match the view",
+      );
+      assert.ok(reported.size > 1, "several reasons in the report");
+      const tsvPath = join(tmpdir(), `vern-counts-${process.pid}.tsv`);
+      await vscode.commands.executeCommand("vern.wordReport.saveCounts", {
+        target: vscode.Uri.file(tsvPath),
+      });
+      const tsvRows = readFileSync(tsvPath, "utf8")
+        .replace(/^\uFEFF/, "")
+        .trimEnd()
+        .split("\n")
+        .map((l) => l.split("\t"));
+      rmSync(tsvPath, { force: true });
+      assert.deepStrictEqual(tsvRows[0], [
+        "language",
+        "word",
+        "status",
+        "tokens",
+        "files",
+        "reason",
+        "bucket",
+        "rule id",
+      ]);
+      const bucketOfWord = new Map(afterRows.map((r) => [r.word, r.verdict.bucket]));
+      const tsvWords = tsvRows.slice(1).filter((r) => bucketOfWord.has(r[1] ?? ""));
+      assert.strictEqual(
+        tsvWords.length,
+        afterRows.length,
+        "the TSV has a row for every word of the view",
+      );
+      for (const r of tsvWords) {
+        assert.strictEqual(r[6], bucketOfWord.get(r[1] ?? ""), `bucket id of ${r[1]}`);
+        assert.ok((r[5] ?? "") !== "", `reason of ${r[1]}`);
+      }
+    } finally {
+      await vscode.commands.executeCommand("vern.words.clearFilter");
+      await vscode.commands.executeCommand("workbench.action.closeAllEditors");
+      await vscode.commands.executeCommand("vscode.moveViews", {
+        viewIds: stepAside,
+        destinationId: "workbench.view.extension.vern",
+      });
     }
-    const reportMd = await vscode.commands.executeCommand<string>("vern.wordReport", {
-      scope: { kind: "workspace" },
-      morpheme: "",
-    });
-    const reasonSection = reportMd?.split("## Reasons")[1]?.split("\n## ")[0] ?? "";
-    const reported = new Map<string, { words: number; tokens: number }>();
-    for (const line of reasonSection.split("\n")) {
-      const cells = line.split("|").map((c) => c.trim());
-      if (cells.length >= 4 && /^\d+$/.test(cells[2] ?? ""))
-        reported.set(cells[1] ?? "", { words: Number(cells[2]), tokens: Number(cells[3]) });
-    }
-    assert.deepStrictEqual(
-      reported,
-      viewTotals,
-      "the report's words and tokens per reason match the view",
-    );
-    assert.ok(reported.size > 1, "several reasons in the report");
-    const tsvPath = join(tmpdir(), `vern-counts-${process.pid}.tsv`);
-    await vscode.commands.executeCommand("vern.wordReport.saveCounts", {
-      target: vscode.Uri.file(tsvPath),
-    });
-    const tsvRows = readFileSync(tsvPath, "utf8")
-      .replace(/^\uFEFF/, "")
-      .trimEnd()
-      .split("\n")
-      .map((l) => l.split("\t"));
-    rmSync(tsvPath, { force: true });
-    assert.deepStrictEqual(tsvRows[0], [
-      "language",
-      "word",
-      "status",
-      "tokens",
-      "files",
-      "reason",
-      "bucket",
-      "rule id",
-    ]);
-    const bucketOfWord = new Map(afterRows.map((r) => [r.word, r.verdict.bucket]));
-    const tsvWords = tsvRows.slice(1).filter((r) => bucketOfWord.has(r[1] ?? ""));
-    assert.strictEqual(
-      tsvWords.length,
-      afterRows.length,
-      "the TSV has a row for every word of the view",
-    );
-    for (const r of tsvWords) {
-      assert.strictEqual(r[6], bucketOfWord.get(r[1] ?? ""), `bucket id of ${r[1]}`);
-      assert.ok((r[5] ?? "") !== "", `reason of ${r[1]}`);
-    }
-    await vscode.commands.executeCommand("workbench.action.closeAllEditors");
-    await vscode.commands.executeCommand("vscode.moveViews", {
-      viewIds: stepAside,
-      destinationId: "workbench.view.extension.vern",
-    });
 
     // Quick fixes from the group: Ignore word and This word is fine take a word out of Unknown.
     const nodeOf = (word: string) => ({
