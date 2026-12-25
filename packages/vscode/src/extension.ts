@@ -669,6 +669,12 @@ export function activate(context: vscode.ExtensionContext): VernApi {
       ? { cachedPath: session.project.cachedPath, index: session.index }
       : undefined;
 
+  /** Writing systems for a project, preferring live `ready.writingSystems` (`#1745`) over `ProjectIndex.ws()`. */
+  const wsOf = (project?: string) => {
+    const p = project ?? cachedPath();
+    return engineSession.writingSystemsOf(p) ?? grammarOf(p)?.index.ws() ?? [];
+  };
+
   /** A project's engine (the open project's when none is named). */
   async function engineFor(project?: string): Promise<Result<PanGlossEngine>> {
     await restoring;
@@ -1075,6 +1081,8 @@ export function activate(context: vscode.ExtensionContext): VernApi {
     editors,
     ensureEngine,
     quietEngine,
+    readyEngine: (p) => engineSession.readyEngine(p ?? cachedPath()),
+    writingSystems: (p) => engineSession.writingSystemsOf(p ?? cachedPath()),
     routing: async () => ({ catalog: await currentCatalog(), ...defaultOf() }),
     grammar: grammarOf,
     addedWords: (p) => {
@@ -1287,7 +1295,7 @@ export function activate(context: vscode.ExtensionContext): VernApi {
     analysis: () => analysis,
     languages,
     hasProject: () => session.project !== undefined && session.index !== undefined,
-    writingSystems: () => session.index?.ws() ?? [],
+    writingSystems: () => wsOf(cachedPath()),
     onChange: languagesChanged.event,
     onAccepted: spell.onAccepted,
     openDocs,
@@ -1343,8 +1351,11 @@ export function activate(context: vscode.ExtensionContext): VernApi {
       },
     },
     projectChosen: () => session.project !== undefined && session.index !== undefined,
-    writingSystems: () => session.index?.ws() ?? [],
-    otherWritingSystems: () => registry.extras().map((p) => p.index.ws()),
+    writingSystems: () => wsOf(cachedPath()),
+    otherWritingSystems: () =>
+      registry
+        .extras()
+        .map((p) => engineSession.writingSystemsOf(p.handle.cachedPath) ?? p.index.ws()),
     projectNames: () => [
       ...grammarLabels(
         [session.project?.cachedPath, ...registry.extras().map((p) => p.handle.cachedPath)].filter(
@@ -1743,6 +1754,7 @@ export function activate(context: vscode.ExtensionContext): VernApi {
   buildWord = registerBuildWord(context, {
     session,
     ensureEngine: () => engineFor(),
+    writingSystems: () => engineSession.writingSystemsOf(cachedPath()),
     search,
     words,
     onProjectChanged: projectChanged.event,

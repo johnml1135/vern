@@ -78,7 +78,7 @@ vi.mock("vscode", () => {
 });
 
 import * as vscode from "vscode";
-import { register } from "./analysis.ts";
+import { headwordsFromEngine, register } from "./analysis.ts";
 import { Editors } from "./editors.ts";
 
 const full = (word: string): WordAnalysis => ({
@@ -497,5 +497,127 @@ describe("the documents Vern reads as vernacular (vern#565)", () => {
       feature.isVernDocument(new MockTextDocument(path, "word", "plaintext") as never);
     expect(is("/ws/texts/a.txt")).toBe(true);
     expect(is("/ws/.pangloss/notes.txt")).toBe(false);
+  });
+});
+
+describe("headwordsFromEngine (PanGloss #1751)", () => {
+  const ws = [
+    { id: "ta", kind: "vern" as const, rtl: false, isDefault: true, ldml: "project" as const },
+    { id: "en", kind: "analysis" as const, rtl: false, isDefault: true, ldml: "project" as const },
+  ];
+  const withMorphs = (entryIds: (string | undefined)[]): WordAnalysis => ({
+    word: "சென்றான்",
+    detail: "full",
+    status: "ok",
+    analyses: [
+      {
+        id: "a1",
+        index: 0,
+        surface: "சென்றான்",
+        guessed: false,
+        morphs: entryIds.map((entryId) => ({
+          form: "x",
+          formWs: "ta",
+          headword: "x",
+          gloss: "",
+          glossWs: "en",
+          kind: "stem" as const,
+          guessed: false,
+          entryId: entryId ?? "",
+          formId: "",
+          msaId: "",
+        })),
+      },
+    ],
+    capped: false,
+    guessed: false,
+    workSteps: 0,
+    elapsedMs: 0,
+  });
+
+  it("batches unique entryIds in a single lexiconEntry call and matches returned IDs case-insensitively", async () => {
+    const lexiconEntry = vi.fn(async () => ({
+      ok: true as const,
+      value: {
+        entries: [
+          {
+            id: "E1",
+            headword: { ta: "செல்" },
+            lexemeForm: { ta: "செல்" },
+            morphType: {},
+            allomorphs: [],
+            msas: [],
+            senses: [],
+          },
+          {
+            id: "e2",
+            headword: { ta: "-ஆன்" },
+            lexemeForm: { ta: "ஆன்" },
+            morphType: {},
+            allomorphs: [],
+            msas: [],
+            senses: [],
+          },
+        ],
+      },
+    }));
+    const indexEntry = vi.fn(() => {
+      throw new Error("should not touch ProjectIndex when lexiconEntry succeeds");
+    });
+    const engine = {
+      state: { kind: "ready" as const, project: "/p", loadMs: 0, capabilities: ["lexiconEntry"] },
+      lexiconEntry,
+    };
+
+    const heads = await headwordsFromEngine(engine, withMorphs(["e1", "E1", "E2", undefined]), ws, {
+      entry: indexEntry,
+    });
+
+    expect(lexiconEntry).toHaveBeenCalledTimes(1);
+    expect(lexiconEntry).toHaveBeenCalledWith({ entryIds: ["e1", "E2"] });
+    expect(heads).toEqual({ e1: "செல்", E1: "செல்", E2: "-ஆன்" });
+    expect(indexEntry).not.toHaveBeenCalled();
+  });
+
+  it("skips lexiconEntry when no morph has an entryId, and falls back to index when engine is idle or fails", async () => {
+    const lexiconEntry = vi.fn(async () => ({
+      ok: false as const,
+      error: { code: "bad_reply", message: "boom" },
+    }));
+    const indexEntry = vi.fn((id: string) =>
+      id === "e1"
+        ? {
+            id: "e1",
+            headword: { ta: "செல்" },
+            lexemeForm: { ta: "செல்" },
+            morphType: {},
+            allomorphs: [],
+            senses: [],
+            entryRefs: [],
+          }
+        : undefined,
+    );
+
+    // No entryIds -> zero engine calls
+    expect(await headwordsFromEngine({ lexiconEntry }, withMorphs([undefined]), ws)).toEqual({});
+    expect(lexiconEntry).not.toHaveBeenCalled();
+
+    // Idle engine -> falls back to index without calling lexiconEntry
+    expect(
+      await headwordsFromEngine({ state: { kind: "idle" }, lexiconEntry }, withMorphs(["e1"]), ws, {
+        entry: indexEntry,
+      }),
+    ).toEqual({ e1: "செல்" });
+    expect(lexiconEntry).not.toHaveBeenCalled();
+
+    // Failing lexiconEntry -> falls back to index
+    const readyFail = {
+      state: { kind: "ready" as const, project: "/p", loadMs: 0, capabilities: ["lexiconEntry"] },
+      lexiconEntry,
+    };
+    expect(
+      await headwordsFromEngine(readyFail, withMorphs(["e1"]), ws, { entry: indexEntry }),
+    ).toEqual({ e1: "செல்" });
+    expect(lexiconEntry).toHaveBeenCalledTimes(1);
   });
 });

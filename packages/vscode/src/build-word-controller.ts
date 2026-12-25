@@ -1,6 +1,5 @@
 import {
   type FeatureAbbreviations,
-  type GenerateMsaClass,
   type GenerateOutcome,
   type PanGlossEngine,
   type Result,
@@ -8,7 +7,6 @@ import {
   type TemplatesOutcome,
   type WorkspaceWords,
 } from "@vern/engine";
-import type { ProjectIndex } from "@vern/fieldworks";
 import type { WsInfo } from "@vern/fieldworks/types";
 import type { BuildWordMorpheme, BuildWordState } from "@vern/ui/host";
 
@@ -20,30 +18,9 @@ export interface BuildWordControllerDeps {
   projectKey: () => string | undefined;
   ws: () => WsInfo[] | undefined;
   engine: () => Promise<Result<PanGlossEngine>>;
-  index: () => ProjectIndex | undefined;
   warmAttestedWords: () => string[] | undefined;
   showFullFeatureNames: () => boolean;
   changed: () => void;
-}
-
-/** Resolves a FieldWorks MSA class from `ProjectIndex.msas`, falling back cleanly when unavailable. */
-export function resolveMsaClass(
-  index: ProjectIndex | undefined,
-  msaGuid: string,
-  fallback: GenerateMsaClass,
-): GenerateMsaClass {
-  const msa = index?.msa(msaGuid);
-  if (!msa) return fallback;
-  switch (msa.kind) {
-    case "stem":
-      return "MoStemMsa";
-    case "inflectional":
-      return "MoInflAffMsa";
-    case "derivational":
-      return "MoDerivAffMsa";
-    case "affix":
-      return "MoUnclassifiedAffixMsa";
-  }
 }
 
 /**
@@ -193,11 +170,7 @@ export class BuildWordController {
       return;
     }
 
-    const index = this.#deps.index();
-    this.#root = {
-      ...root,
-      msaClass: "MoStemMsa",
-    };
+    this.#root = { ...root };
     this.#generating = true;
     this.#deps.changed();
 
@@ -261,7 +234,7 @@ export class BuildWordController {
         }
       }
 
-      await this.#runGenerate(engine, index, seq, ac.signal);
+      await this.#runGenerate(engine, seq, ac.signal);
     } catch (err) {
       if (seq !== this.#runSeq || ac.signal.aborted) return;
       this.#generating = false;
@@ -275,11 +248,7 @@ export class BuildWordController {
     this.#inflight = undefined;
     const seq = ++this.#runSeq;
 
-    const index = this.#deps.index();
-    this.#affixes = affixes.map((a) => ({
-      ...a,
-      msaClass: a.msaClass ?? resolveMsaClass(index, a.msaGuid, "MoInflAffMsa"),
-    }));
+    this.#affixes = affixes.map((a) => ({ ...a }));
     this.#error = undefined;
 
     if (!this.#root) {
@@ -312,7 +281,7 @@ export class BuildWordController {
         return;
       }
 
-      await this.#runGenerate(engine, index, seq, ac.signal);
+      await this.#runGenerate(engine, seq, ac.signal);
     } catch (err) {
       if (seq !== this.#runSeq || ac.signal.aborted) return;
       this.#generating = false;
@@ -321,12 +290,7 @@ export class BuildWordController {
     }
   }
 
-  async #runGenerate(
-    engine: PanGlossEngine,
-    index: ProjectIndex | undefined,
-    seq: number,
-    signal: AbortSignal,
-  ): Promise<void> {
+  async #runGenerate(engine: PanGlossEngine, seq: number, signal: AbortSignal): Promise<void> {
     if (!this.#root || typeof engine.generate !== "function") {
       this.#generating = false;
       this.#deps.changed();
@@ -345,12 +309,13 @@ export class BuildWordController {
           root: {
             entryGuid: this.#root.entryGuid,
             msaGuid: this.#root.msaGuid,
-            msaClass: "MoStemMsa",
+            // PanGloss v0.52.0 (#1748) resolves `msaClass` from `msaGuid`; pass it only when already supplied.
+            ...(this.#root.msaClass === "MoStemMsa" ? { msaClass: "MoStemMsa" as const } : {}),
           },
           morphemes: reversed.map((a) => ({
             entryGuid: a.entryGuid,
             msaGuid: a.msaGuid,
-            msaClass: a.msaClass ?? resolveMsaClass(index, a.msaGuid, "MoInflAffMsa"),
+            ...(a.msaClass !== undefined ? { msaClass: a.msaClass } : {}),
           })),
           trace: true,
           ...(attestedWords && attestedWords.length > 0 ? { attestedWords } : {}),

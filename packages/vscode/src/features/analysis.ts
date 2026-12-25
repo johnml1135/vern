@@ -1,7 +1,11 @@
 import { basename } from "node:path";
 import {
   type CatalogProject,
+  canLexiconEntry,
+  entryFromEngine,
+  entryFromLexiconItem,
   type LexiconDocument,
+  type LexiconEntryCapable,
   type PanGlossEngine,
   type RoutedWord,
   routedWordInExtraction,
@@ -9,11 +13,14 @@ import {
   type SourceFile,
   type WordAnalysis,
   type WordRouting,
+  wsInfoFromReady,
 } from "@vern/engine";
 import type { ProjectIndex } from "@vern/fieldworks";
+import type { Entry, WsInfo } from "@vern/fieldworks/types";
 import {
   type Api,
   type Handlers,
+  type Headwords,
   headwordsOf,
   type PanelState,
   type SelectionState,
@@ -45,6 +52,10 @@ export interface AnalysisDeps {
   languages: LanguageHost;
   /** The same, for work the user did not ask for (hover, cursor follow): a failure is logged, never shown. */
   quietEngine(project?: string): Promise<PanGlossEngine | undefined>;
+  /** The project's engine only when it is already ready (never spawns `serve`). */
+  readyEngine?(project?: string): PanGlossEngine | undefined;
+  /** Writing systems from the ready engine (`ready.writingSystems`, `#1745`), when available. */
+  writingSystems?(project?: string): WsInfo[] | undefined;
   /** The projects a span may go to and the default one, as search routes them (#95). Syncs `vern.grammarProjects`. */
   routing(): Promise<{ catalog: readonly CatalogProject[]; defaultProject?: string }>;
   /** A project's name and index (the open project when none is named); undefined when it is not open. */
@@ -94,6 +105,46 @@ export interface AnalysisFeature {
 const SELECTOR_KEY = "analysis.documentSelector";
 const OPEN = "vern.showAnalysis";
 const OPEN_DOCUMENT = "vern.showDocumentAnalysis";
+
+/**
+ * Resolves headwords for every entry GUID referenced in `analysis` via a single batched
+ * `engine.lexiconEntry({ entryIds })` call (`PanGloss #1751`), falling back to `index` only when the
+ * engine is unavailable, lacks `lexiconEntry`, or returns an error.
+ */
+export async function headwordsFromEngine(
+  engine: LexiconEntryCapable | undefined,
+  analysis: WordAnalysis,
+  ws: readonly WsInfo[],
+  index?: Pick<ProjectIndex, "entry">,
+  signal?: AbortSignal,
+): Promise<Headwords> {
+  const entryIds: string[] = [];
+  const seen = new Set<string>();
+  for (const x of analysis.analyses) {
+    for (const m of x.morphs) {
+      if (!m.entryId) continue;
+      const key = m.entryId.toLowerCase();
+      if (seen.has(key)) continue;
+      seen.add(key);
+      entryIds.push(m.entryId);
+    }
+  }
+  if (entryIds.length === 0) return {};
+  if (canLexiconEntry(engine)) {
+    const res = await engine.lexiconEntry({
+      entryIds,
+      ...(signal ? { signal } : {}),
+    });
+    if (res.ok) {
+      const byId = new Map<string, Entry>();
+      for (const item of res.value.entries) {
+        byId.set(item.id.toLowerCase(), entryFromLexiconItem(item));
+      }
+      return headwordsOf(analysis, (id) => byId.get(id.toLowerCase()), ws);
+    }
+  }
+  return index ? headwordsOf(analysis, (id) => index.entry(id), ws) : {};
+}
 
 /** The analysis panel (#9), its entry card (#10) and the vernacular hover. */
 export function register(context: vscode.ExtensionContext, deps: AnalysisDeps): AnalysisFeature {
@@ -282,7 +333,18 @@ export function register(context: vscode.ExtensionContext, deps: AnalysisDeps): 
     };
   }
 
-  function state(): PanelState {
+  function wsForProject(
+    project: string | undefined,
+    ready: PanGlossEngine | undefined,
+    index: ProjectIndex | undefined,
+  ): WsInfo[] {
+    const fromHost = deps.writingSystems?.(project);
+    if (fromHost) return fromHost;
+    const fromReady = ready?.state.kind === "ready" ? wsInfoFromReady(ready.state) : undefined;
+    return fromReady ?? index?.ws() ?? [];
+  }
+
+  async function state(): Promise<PanelState> {
     dropIfStaleDefault();
     const c = controller.state;
     // What is shown came from the project its span went to, which may not be the open one.
@@ -291,9 +353,9 @@ export function register(context: vscode.ExtensionContext, deps: AnalysisDeps): 
       shown?.name ??
       (session.project ? basename(session.project.sourcePath, ".fwdata") : undefined);
     const index = shown?.index ?? session.index;
-    const ws = index?.ws() ?? [];
-    const headwords =
-      c.analysis && index ? headwordsOf(c.analysis, (id) => index.entry(id), ws) : {};
+    const ready = deps.readyEngine?.(c.analysisProject);
+    const ws = wsForProject(c.analysisProject, ready, index);
+    const headwords = c.analysis ? await headwordsFromEngine(ready, c.analysis, ws, index) : {};
     const supplied = c.analysis?.analyses.some((x) => x.morphs.some((m) => m.suppliedEntry));
     const added = supplied ? deps.addedWords(c.analysisProject) : undefined;
     return {
@@ -306,7 +368,12 @@ export function register(context: vscode.ExtensionContext, deps: AnalysisDeps): 
         ? {
             selection: withProjects(
               c.selection,
-              deps.grammar,
+              (p) => {
+                const g = deps.grammar(p);
+                if (!g) return undefined;
+                const wsFor = deps.writingSystems?.(p);
+                return wsFor ? { ...g, ws: wsFor } : g;
+              },
               deps.label,
               session.project?.cachedPath,
             ),
@@ -327,10 +394,8 @@ export function register(context: vscode.ExtensionContext, deps: AnalysisDeps): 
         return state();
       },
       "entry.get": ({ id }) => {
-        return (
-          deps.grammar(controller.state.analysisProject)?.index.entry(id) ??
-          session.index?.entry(id)
-        );
+        const p = controller.state.analysisProject;
+        return entryFromEngine(deps.readyEngine?.(p), id, deps.grammar(p)?.index ?? session.index);
       },
       "link.copy": async ({ link }) => {
         await vscode.env.clipboard.writeText(link);
@@ -548,9 +613,13 @@ export function register(context: vscode.ExtensionContext, deps: AnalysisDeps): 
             );
           const a = r.value;
           const index = deps.grammar(project)?.index;
+          const ready = deps.readyEngine?.(project);
           const open = `command:${OPEN}?${encodeURIComponent(JSON.stringify([{ word, project }]))}`;
-          const hws = index?.ws() ?? [];
-          const heads = index ? headwordsOf(a, (id) => index.entry(id), hws) : {};
+          const hws = wsForProject(project, ready, index);
+          const heads = await headwordsFromEngine(ready, a, hws, index, scoped.signal);
+          if (token.isCancellationRequested || scoped.signal.aborted || !hasProject())
+            return undefined;
+          if (!rec.isCurrent(startVersion)) return undefined;
           const text = new vscode.MarkdownString(hoverHtml(a, hws, open, heads));
           text.supportHtml = true;
           text.isTrusted = { enabledCommands: [OPEN] };

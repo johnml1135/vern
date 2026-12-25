@@ -1,9 +1,12 @@
-import type {
-  LexiconDocument,
-  LexiconSearchRow,
-  PanGlossEngine,
-  Result,
-  WorkspaceOutcome,
+import {
+  canLexiconEntry,
+  type LexiconDocument,
+  type LexiconEntryItem,
+  type LexiconSearchRow,
+  type PanGlossEngine,
+  type Result,
+  type WorkspaceOutcome,
+  wsInfoFromReady,
 } from "@vern/engine";
 import type { Entry, MultiStr, WsInfo } from "@vern/fieldworks/types";
 import {
@@ -245,10 +248,7 @@ function choiceOfRow(row: LexiconSearchRow): EntryChoice {
 
 /**
  * Hydrates a specific entry/MSA id (`<entryId>`, `entry:<entryId>`, `entry:<entryId>:<msaId>`, or `msa:<msaId>`)
- * or samples entries from `index` for synchronous callers (`api.searchExamples`).
- *
- * Text queries were moved to `searchEntryChoices` (PanGloss `lexiconSearch`). `lexiconSearch` has no GUID-lookup
- * parameter, so `<entryId>`/`entry:`/`msa:` lookups stay on `ProjectIndex` / `suppliedLexicon`.
+ * or samples entries from `index` for synchronous callers (`api.searchExamples`) or fallback when no engine is ready.
  */
 export function entryChoices(
   index: EntryIndex | undefined,
@@ -271,7 +271,6 @@ export function entryChoices(
   }
   const msaMatch = /^msa:([^:\s]+)$/.exec(q.id);
   if (msaMatch?.[1]) {
-    // ProjectIndex has no msa->entry map and PanGloss lexiconSearch does not filter by msaGuid yet.
     const target = msaMatch[1].toLowerCase();
     for (const id of index.entryIds()) {
       const e = index.entry(id);
@@ -284,35 +283,97 @@ export function entryChoices(
   const entryId = entryMatch?.[1] ?? q.id;
   const msaId = entryMatch?.[2]?.toLowerCase();
   const e = index.entry(entryId);
-  if (!e) {
-    const sup = supplied?.entries.find(
-      (item) =>
-        item.id === entryId ||
-        (entryId.startsWith("sup_") && item.id === `pgl_${entryId.slice(4)}`),
-    );
-    if (!sup) return [];
-    const sigId = sup.signatures[0];
-    const sig = sigId ? supplied?.signatures.find((s) => s.id === sigId) : undefined;
-    return [{ id: q.id, form: sup.stem, category: sig?.pos?.label ?? "", gloss: sup.gloss }];
-  }
+  if (!e) return suppliedChoice(supplied, entryId, q.id);
   const sense = msaId
     ? (e.senses.find((s) => s.msaId?.toLowerCase() === msaId) ?? e.senses[0])
     : e.senses[0];
   return [choiceOf(e, list, sense, q.id)];
 }
 
+function suppliedChoice(
+  supplied: LexiconDocument | undefined,
+  entryId: string,
+  id: string,
+): EntryChoice[] {
+  const sup = supplied?.entries.find(
+    (item) =>
+      item.id === entryId || (entryId.startsWith("sup_") && item.id === `pgl_${entryId.slice(4)}`),
+  );
+  if (!sup) return [];
+  const sigId = sup.signatures[0];
+  const sig = sigId ? supplied?.signatures.find((s) => s.id === sigId) : undefined;
+  return [{ id, form: sup.stem, category: sig?.pos?.label ?? "", gloss: sup.gloss }];
+}
+
+function choiceOfLexiconItem(
+  item: LexiconEntryItem,
+  list: readonly WsInfo[],
+  id: string,
+  msaId?: string,
+): EntryChoice {
+  const target = msaId?.toLowerCase();
+  const sense = target
+    ? (item.senses.find((s) => s.msaId?.toLowerCase() === target) ?? item.senses[0])
+    : item.senses[0];
+  return {
+    id,
+    form: firstOf(item.headword, list, "vern") || firstOf(item.lexemeForm, list, "vern"),
+    category: firstOf(sense?.posAbbr, list, "analysis"),
+    gloss: firstOf(sense?.gloss, list, "analysis"),
+  };
+}
+
+export type EntrySearchEngine = Partial<
+  Pick<PanGlossEngine, "lexiconSearch" | "lexiconEntry" | "state">
+>;
+
 /**
- * The picker's entries backed by PanGloss `lexiconSearch`: text searches and `{ sample: true }` browse go through
- * `engine.lexiconSearch` (no linear scan of `ProjectIndex.entryIds()`), while `{ id }` delegates to `entryChoices`
- * because `lexiconSearch` does not yet filter by `entryGuid` / `msaGuid`.
+ * The picker's entries backed by PanGloss `lexiconSearch` and `lexiconEntry` (`#1751`):
+ * text searches and `{ sample: true }` browse go through `engine.lexiconSearch`, and `{ id }`
+ * (`<entryId>`, `entry:<entryId>`, `entry:<entryId>:<msaId>`, `msa:<msaId>`) hydrates via
+ * `engine.lexiconEntry` without scanning `ProjectIndex.entryIds()`, falling back to `entryChoices`
+ * only when the engine is absent, not ready, lacks the op, or fails.
  */
 export async function searchEntryChoices(
-  engine: Pick<PanGlossEngine, "lexiconSearch"> | undefined,
+  engine: EntrySearchEngine | undefined,
   index: EntryIndex | undefined,
   q: { text: string } | { id: string } | { sample: true },
   supplied?: LexiconDocument,
 ): Promise<EntryChoice[] | null> {
-  if ("id" in q) return entryChoices(index, q, supplied);
+  if ("id" in q) {
+    if (canLexiconEntry(engine)) {
+      const list =
+        (engine.state?.kind === "ready" ? wsInfoFromReady(engine.state) : undefined) ??
+        index?.ws() ??
+        [];
+      const msaMatch = /^msa:([^:\s]+)$/.exec(q.id);
+      if (msaMatch?.[1]) {
+        const msaId = msaMatch[1];
+        const res = await engine.lexiconEntry({ msaIds: [msaId] });
+        if (res.ok) {
+          const target = msaId.toLowerCase();
+          const item =
+            res.value.entries.find((e) =>
+              e.senses.some((s) => s.msaId?.toLowerCase() === target),
+            ) ?? res.value.entries[0];
+          return item ? [choiceOfLexiconItem(item, list, q.id, msaId)] : [];
+        }
+      } else {
+        const entryMatch = /^entry:([^:\s]+)(?::([^:\s]+))?$/.exec(q.id);
+        const entryId = entryMatch?.[1] ?? q.id;
+        const msaId = entryMatch?.[2];
+        const res = await engine.lexiconEntry({ entryIds: [entryId] });
+        if (res.ok) {
+          const target = entryId.toLowerCase();
+          const item =
+            res.value.entries.find((e) => e.id.toLowerCase() === target) ?? res.value.entries[0];
+          if (!item) return suppliedChoice(supplied, entryId, q.id);
+          return [choiceOfLexiconItem(item, list, q.id, msaId)];
+        }
+      }
+    }
+    return entryChoices(index, q, supplied);
+  }
   if ("text" in q) {
     const text = q.text.trim();
     if (text === "") return [];

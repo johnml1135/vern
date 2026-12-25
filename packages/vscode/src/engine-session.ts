@@ -27,7 +27,9 @@ import {
   type TextPolicyRequest,
   type WordListsRequest,
   type WorkspaceDeps,
+  wsInfoFromReady,
 } from "@vern/engine";
+import type { WsInfo } from "@vern/fieldworks/types";
 import { PoolHolder } from "./pool-holder.ts";
 import { poolOptions } from "./pool-settings.ts";
 
@@ -373,6 +375,12 @@ export class EngineSession {
   readyEngine(project: string | undefined): PanGlossEngine | undefined {
     const p = this.pool();
     return project && p?.stateOf(project).kind === "ready" ? p.engine(project) : undefined;
+  }
+
+  /** Writing-system metadata from a project's ready `serve` (`ready.writingSystems`, v0.52.0 `#1745`), without reading `.fwdata`. */
+  writingSystemsOf(project: string | undefined): WsInfo[] | undefined {
+    const st = project ? this.stateOf(project) : undefined;
+    return st?.kind === "ready" ? wsInfoFromReady(st) : undefined;
   }
 
   /** Like `readyEngine`, but also a serve that is still starting (nothing is started): a call waits for its load. */

@@ -537,4 +537,125 @@ describe("entryChoices", () => {
     expect(await searchEntryChoices(undefined, undefined, { text: "ga" })).toBeNull();
     expect(entryChoices(undefined, { id: "g1" })).toBeNull();
   });
+
+  it("hydrates entry:, entry:<id>:<msa>, and msa: via engine.lexiconEntry without scanning ProjectIndex", async () => {
+    const entryIds = vi.fn(() => {
+      throw new Error("should not scan index for id hydration");
+    });
+    const entryLookup = vi.fn(() => {
+      throw new Error("should not read ProjectIndex.entry for id hydration");
+    });
+    const noScan = { entryIds, entry: entryLookup, ws: () => [] };
+    const lexiconEntry = vi.fn(async (opts?: { entryIds?: string[]; msaIds?: string[] }) => {
+      if (opts?.entryIds?.includes("E-MULTI")) {
+        return {
+          ok: true as const,
+          value: {
+            entries: [
+              {
+                id: "e-multi",
+                headword: { id: "ta-" },
+                lexemeForm: { id: "ta-" },
+                morphType: {},
+                allomorphs: [],
+                msas: [
+                  { id: "m1", kind: "inflectional" as const },
+                  { id: "m2", kind: "inflectional" as const },
+                ],
+                senses: [
+                  { id: "s1", msaId: "m1", gloss: { en: "TA1" }, posAbbr: { en: "v" } },
+                  { id: "s2", msaId: "m2", gloss: { en: "TA2" }, posAbbr: { en: "v" } },
+                ],
+              },
+            ],
+          },
+        };
+      }
+      if (opts?.msaIds?.includes("m2")) {
+        return {
+          ok: true as const,
+          value: {
+            entries: [
+              {
+                id: "e-multi",
+                headword: { id: "ta-" },
+                lexemeForm: { id: "ta-" },
+                morphType: {},
+                allomorphs: [],
+                msas: [{ id: "m2", kind: "inflectional" as const }],
+                senses: [{ id: "s2", msaId: "m2", gloss: { en: "TA2" }, posAbbr: { en: "v" } }],
+              },
+            ],
+          },
+        };
+      }
+      return { ok: true as const, value: { entries: [] } };
+    });
+    const readyEngine = {
+      state: {
+        kind: "ready" as const,
+        project: "/p",
+        loadMs: 0,
+        capabilities: ["lexiconEntry"],
+        writingSystems: {
+          vernacular: [{ tag: "id", default: true }],
+          analysis: [{ tag: "en", default: true }],
+        },
+      },
+      lexiconEntry,
+    };
+
+    expect(await searchEntryChoices(readyEngine, noScan, { id: "entry:E-MULTI:m2" })).toEqual([
+      { id: "entry:E-MULTI:m2", form: "ta-", category: "v", gloss: "TA2" },
+    ]);
+    expect(lexiconEntry).toHaveBeenLastCalledWith({ entryIds: ["E-MULTI"] });
+
+    expect(await searchEntryChoices(readyEngine, noScan, { id: "msa:m2" })).toEqual([
+      { id: "msa:m2", form: "ta-", category: "v", gloss: "TA2" },
+    ]);
+    expect(lexiconEntry).toHaveBeenLastCalledWith({ msaIds: ["m2"] });
+
+    const supplied = {
+      schemaVersion: 2,
+      grammarName: "tam",
+      sourceGrammarFingerprint: "sha256_fake",
+      glossLanguage: "en",
+      signatures: [
+        {
+          id: "sig_v",
+          pos: { id: "pos_v", label: "Verb" },
+          features: [],
+          mpr: [],
+          canonicalEncoding: "Verb",
+          entryCount: 1,
+        },
+      ],
+      entries: [
+        {
+          id: "pgl_added_501",
+          stem: "புது",
+          gloss: "new",
+          signatures: ["sig_v"],
+          dateCreated: "2026-12-15 00:00:00.000",
+          dateModified: "2026-12-15 00:00:00.000",
+          authority: "supplied" as const,
+          state: "active" as const,
+        },
+      ],
+    };
+    expect(
+      await searchEntryChoices(readyEngine, noScan, { id: "entry:sup_added_501" }, supplied),
+    ).toEqual([{ id: "entry:sup_added_501", form: "புது", category: "Verb", gloss: "new" }]);
+    expect(entryIds).not.toHaveBeenCalled();
+    expect(entryLookup).not.toHaveBeenCalled();
+  });
+
+  it("does not call lexiconEntry on an idle engine (no cold start) and falls back to index", async () => {
+    const lexiconEntry = vi.fn();
+    const idleEngine = { state: { kind: "idle" as const }, lexiconEntry };
+    expect(await searchEntryChoices(idleEngine, index, { id: "g2" })).toEqual([
+      { id: "g2", form: "gambar", category: "n", gloss: "picture" },
+    ]);
+    expect(lexiconEntry).not.toHaveBeenCalled();
+  });
 });

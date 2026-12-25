@@ -7,7 +7,7 @@ import type { NameOf } from "./project-names.ts";
  */
 export type GrammarLookup = (
   project?: string,
-) => { source: string; index: { ws(): SelectionProjectWs } } | undefined;
+) => { source: string; ws?: SelectionProjectWs; index: { ws(): SelectionProjectWs } } | undefined;
 type SelectionProjectWs = NonNullable<SelectionState["projects"]>[string]["ws"];
 
 /**
@@ -32,7 +32,7 @@ export function withProjects(
     const key = it.project ?? "";
     if (projects[key]) continue;
     const g = grammar(it.project);
-    if (g) projects[key] = { name: label(g.source), ws: g.index.ws() };
+    if (g) projects[key] = { name: label(g.source), ws: g.ws ?? g.index.ws() };
     else if (it.project) projects[key] = { name: label(it.project), ws: [], closed: true };
   }
   return { ...sel, items, projects };

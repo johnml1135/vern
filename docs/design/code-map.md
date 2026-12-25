@@ -42,7 +42,7 @@ Two facts hold for all of it (ADR 0004 and the start-up work). The Grammar Guide
 
 ## Packages and reload
 
-- `packages/fieldworks` `openProject` (cache copy, L17) and `ProjectIndex` (streaming saxes reader of the .fwdata and LDML). Node only; see its README.
+- `packages/fieldworks` `openProject` (cache copy, L17) and `ProjectIndex` (streaming saxes reader of the .fwdata and LDML). Node only; see its README. Under ADR 0006 (PanGloss v0.52.0), live sessions now read headwords and entry cards via `lexiconEntry` (`#1751`: `entryFromLexiconItem`/`entryFromEngine` in `engine/src/lexicon-entry.ts`, batched `headwordsFromEngine` in `features/analysis.ts`, `{ id }` hydration in `search-controller.ts` without cold-starting `serve`), writing systems including LDML `exemplar`/`auxiliary`/`punctuation` via `ready.writingSystems` (`#1745`: `wsInfoFromReady` in `engine/src/writing-systems.ts`, `EngineSession.writingSystemsOf`), and call `generate` without reading `index.msa` (`#1748`: `build-word-controller.ts`). `ProjectIndex` remains only for cold pre-ready fallbacks, pre-start routing, `added-stems.ts`, `language-host.ts`, and the legacy `vern.addRoot`/`vern.checkRoots` commands (`roots/picker.ts` `classPickerFromIndex`).
 
 - `packages/ui`      React components (`AnalysisPanel`, `EntryCard`; `interlinear.ts` is the one pure FLEx-row model the panel's tabs and `vscode/src/hover-text.ts` `hoverHtml` both draw, owner 2026-12-11), `primitives/` (lean React primitives styled with VS Code CSS tokens in `theme.css`), typed RPC. `ui/host` is the React-free entry.
 

@@ -116,23 +116,30 @@ export class GrammarProjects {
   }
 }
 
-/** The vernacular writing-system tags of a project's index. */
-export const vernacularOf = (index: Pick<ProjectIndex, "ws">): string[] =>
-  index
-    .ws()
-    .filter((w) => w.kind === "vern")
-    .map((w) => w.id);
+/** The vernacular writing-system tags of a project, preferring live `ready.writingSystems` when supplied. */
+export const vernacularOf = (
+  index: Pick<ProjectIndex, "ws">,
+  liveWs?: readonly { id: string; kind: "vern" | "analysis" }[],
+): string[] => (liveWs ?? index.ws()).filter((w) => w.kind === "vern").map((w) => w.id);
 
 /** The catalog the router reads: the open project first (it is the default), then the extras, skipping a second copy of the same project. */
 export function catalogOf(
   open: { cachedPath: string; index: Pick<ProjectIndex, "ws"> } | undefined,
   extras: readonly GrammarProject[],
+  wsOf?: (project: string) => readonly { id: string; kind: "vern" | "analysis" }[] | undefined,
 ): CatalogProject[] {
   const out: CatalogProject[] = [];
-  if (open) out.push({ project: open.cachedPath, vernacular: vernacularOf(open.index) });
+  if (open)
+    out.push({
+      project: open.cachedPath,
+      vernacular: vernacularOf(open.index, wsOf?.(open.cachedPath)),
+    });
   for (const p of extras)
     if (!out.some((c) => c.project === p.handle.cachedPath))
-      out.push({ project: p.handle.cachedPath, vernacular: vernacularOf(p.index) });
+      out.push({
+        project: p.handle.cachedPath,
+        vernacular: vernacularOf(p.index, wsOf?.(p.handle.cachedPath)),
+      });
   return out;
 }
 

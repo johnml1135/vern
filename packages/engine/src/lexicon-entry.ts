@@ -1,3 +1,5 @@
+import type { Entry } from "@vern/fieldworks/types";
+import type { PanGlossEngine } from "./engine.ts";
 import { isObj } from "./internal/util.ts";
 import type { ServeResult } from "./serve-client.ts";
 import type {
@@ -172,4 +174,53 @@ export function mapLexiconEntry(reply: ServeResult): Result<LexiconEntryOutcome>
       ...(missingIds !== undefined ? { missingIds } : {}),
     },
   };
+}
+
+/** Projects a `lexiconEntry` item (`PanGloss #1751`) into the `Entry` shape consumed by `EntryCard` and `headwordsOf`. */
+export function entryFromLexiconItem(item: LexiconEntryItem): Entry {
+  return {
+    id: item.id,
+    headword: item.headword,
+    ...(item.citationForm !== undefined ? { citationForm: item.citationForm } : {}),
+    lexemeForm: item.lexemeForm,
+    morphType: item.morphType,
+    ...(item.homograph !== undefined ? { homograph: item.homograph } : {}),
+    allomorphs: item.allomorphs,
+    senses: item.senses,
+    entryRefs: [],
+  };
+}
+
+export type LexiconEntryCapable = Partial<Pick<PanGlossEngine, "lexiconEntry" | "state">>;
+
+/** True when `engine` exposes `lexiconEntry` and (when `state` is present) is ready with the capability advertised. */
+export function canLexiconEntry(engine: LexiconEntryCapable | undefined): engine is {
+  lexiconEntry: NonNullable<PanGlossEngine["lexiconEntry"]>;
+  state?: PanGlossEngine["state"];
+} {
+  if (typeof engine?.lexiconEntry !== "function") return false;
+  if (!engine.state) return true;
+  return (
+    engine.state.kind === "ready" && (engine.state.capabilities?.includes("lexiconEntry") ?? false)
+  );
+}
+
+/**
+ * Looks up a single entry by GUID via `engine.lexiconEntry` when available (`PanGloss #1751`),
+ * falling back to `fallback` (e.g. a cached `ProjectIndex`) only when the engine is absent, lacks the op, or fails.
+ */
+export async function entryFromEngine(
+  engine: LexiconEntryCapable | undefined,
+  id: string,
+  fallback?: { entry(id: string): Entry | undefined },
+): Promise<Entry | undefined> {
+  if (canLexiconEntry(engine)) {
+    const res = await engine.lexiconEntry({ entryIds: [id] });
+    if (res.ok) {
+      const needle = id.toLowerCase();
+      const item = res.value.entries.find((e) => e.id.toLowerCase() === needle);
+      return item ? entryFromLexiconItem(item) : undefined;
+    }
+  }
+  return fallback?.entry(id);
 }

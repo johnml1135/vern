@@ -14,6 +14,12 @@ export { describeHasStemClasses } from "./inventory.ts";
 export * from "./keyboard/index.ts";
 export * from "./language/index.ts";
 export {
+  canLexiconEntry,
+  entryFromEngine,
+  entryFromLexiconItem,
+  type LexiconEntryCapable,
+} from "./lexicon-entry.ts";
+export {
   createRouter,
   DEFAULT_IDLE_MS,
   DEFAULT_MAX_LOADED,
@@ -51,6 +57,7 @@ export { mapFull, mapLight, mapReadings } from "./trace-details.ts";
 export * from "./types.ts";
 export { utf8ByteLength, utf8OffsetsToUtf16, utf8SpansToUtf16 } from "./utf8-spans.ts";
 export * from "./words/index.ts";
+export { wsInfoFromReady } from "./writing-systems.ts";
 export {
   KEYBOARD_ZIP_LIMITS,
   KeyboardImportError,

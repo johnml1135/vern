@@ -1,11 +1,8 @@
 import type { PanGlossEngine, Result } from "@vern/engine";
+import type { WsInfo } from "@vern/fieldworks/types";
 import type { Api, BuildWordMorpheme, BuildWordState, Handlers, HostPush } from "@vern/ui/host";
 import * as vscode from "vscode";
-import {
-  BuildWordController,
-  collectWarmAttestedWords,
-  resolveMsaClass,
-} from "../build-word-controller.ts";
+import { BuildWordController, collectWarmAttestedWords } from "../build-word-controller.ts";
 import type { ProjectSession } from "../project-session.ts";
 import { pageRoot, wirePage } from "../webview-panel.ts";
 import type { SearchFeature } from "./search.ts";
@@ -18,6 +15,8 @@ const COMMAND = "vern.buildWord";
 export interface BuildWordDeps {
   session: ProjectSession;
   ensureEngine(): Promise<Result<PanGlossEngine>>;
+  /** Live writing systems from `ready.writingSystems` when the engine is ready (`#1745`). */
+  writingSystems?: () => WsInfo[] | undefined;
   search: Pick<SearchFeature, "searchMorphemes">;
   words: Pick<WordsFeature, "controller">;
   onProjectChanged: vscode.Event<void>;
@@ -41,9 +40,8 @@ export function register(context: vscode.ExtensionContext, deps: BuildWordDeps):
   const controller = new BuildWordController({
     hasProject: () => deps.session.project !== undefined,
     projectKey: () => deps.session.project?.cachedPath,
-    ws: () => deps.session.index?.ws(),
+    ws: () => deps.writingSystems?.() ?? deps.session.index?.ws(),
     engine: () => deps.ensureEngine(),
-    index: () => deps.session.index,
     warmAttestedWords: () =>
       collectWarmAttestedWords(deps.words.controller.scanned, deps.session.project?.cachedPath),
     showFullFeatureNames: () =>
@@ -63,15 +61,7 @@ export function register(context: vscode.ExtensionContext, deps: BuildWordDeps):
       return null;
     },
     "buildWord.setAffixes": ({ affixes }) => {
-      const index = deps.session.index;
-      void controller
-        .setAffixes(
-          affixes.map((a) => ({
-            ...a,
-            msaClass: a.msaClass ?? resolveMsaClass(index, a.msaGuid, "MoInflAffMsa"),
-          })),
-        )
-        .catch(() => undefined);
+      void controller.setAffixes(affixes).catch(() => undefined);
       return null;
     },
     "buildWord.copy": async ({ text }) => {

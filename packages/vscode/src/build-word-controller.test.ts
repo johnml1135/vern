@@ -5,13 +5,8 @@ import {
   type TemplatesOutcome,
   type WorkspaceWords,
 } from "@vern/engine";
-import type { ProjectIndex } from "@vern/fieldworks";
 import { describe, expect, it, vi } from "vitest";
-import {
-  BuildWordController,
-  collectWarmAttestedWords,
-  resolveMsaClass,
-} from "./build-word-controller.ts";
+import { BuildWordController, collectWarmAttestedWords } from "./build-word-controller.ts";
 
 const templates: TemplatesOutcome = {
   pos: { abbreviation: "v", name: "Verb" },
@@ -40,26 +35,6 @@ const outcome: GenerateOutcome = {
     },
   ],
 };
-
-describe("resolveMsaClass", () => {
-  it("maps ProjectIndex MSA kinds and falls back cleanly when ProjectIndex is absent", () => {
-    const fakeIndex = {
-      msa: (id: string) => {
-        if (id === "m-stem") return { id, kind: "stem" as const };
-        if (id === "m-infl") return { id, kind: "inflectional" as const };
-        if (id === "m-deriv") return { id, kind: "derivational" as const };
-        if (id === "m-unclass") return { id, kind: "affix" as const };
-        return undefined;
-      },
-    } as unknown as ProjectIndex;
-
-    expect(resolveMsaClass(fakeIndex, "m-stem", "MoStemMsa")).toBe("MoStemMsa");
-    expect(resolveMsaClass(fakeIndex, "m-infl", "MoInflAffMsa")).toBe("MoInflAffMsa");
-    expect(resolveMsaClass(fakeIndex, "m-deriv", "MoInflAffMsa")).toBe("MoDerivAffMsa");
-    expect(resolveMsaClass(fakeIndex, "m-unclass", "MoInflAffMsa")).toBe("MoUnclassifiedAffixMsa");
-    expect(resolveMsaClass(undefined, "missing", "MoInflAffMsa")).toBe("MoInflAffMsa");
-  });
-});
 
 describe("collectWarmAttestedWords", () => {
   it("returns undefined on cold scan and collects frequency-ordered words when warm", () => {
@@ -109,7 +84,6 @@ describe("BuildWordController", () => {
       projectKey: () => "/cache/p",
       ws: () => [],
       engine: async () => ({ ok: true, value: engine }),
-      index: () => undefined,
       warmAttestedWords: () => ["சென்றான்"],
       showFullFeatureNames: () => showFull,
       changed,
@@ -125,15 +99,28 @@ describe("BuildWordController", () => {
 
     expect(ctrl.state().templates).toEqual(templates);
     expect(ctrl.state().featureAbbreviations?.standard).toHaveLength(1);
+    expect(requests.at(-1)?.root).toEqual({ entryGuid: "e-go", msaGuid: "m-go" });
+    expect("msaClass" in (requests.at(-1)?.root ?? {})).toBe(false);
     expect(requests.at(-1)?.morphemes).toEqual([]);
 
     await ctrl.setAffixes([
       { key: "a1", entryGuid: "e-pst", msaGuid: "m-pst", form: "-ற", gloss: "PST" },
-      { key: "a2", entryGuid: "e-3sg", msaGuid: "m-3sg", form: "-ான்", gloss: "3SG.M" },
+      {
+        key: "a2",
+        entryGuid: "e-3sg",
+        msaGuid: "m-3sg",
+        msaClass: "MoDerivAffMsa",
+        form: "-ான்",
+        gloss: "3SG.M",
+      },
     ]);
 
     // Affixes sent reversed to PanGloss LIFO trail; itemToChip maps them back to [root, a2, a1] -> [-1, 1, 0]
-    expect(requests.at(-1)?.morphemes.map((m) => m.msaGuid)).toEqual(["m-3sg", "m-pst"]);
+    expect(requests.at(-1)?.morphemes).toEqual([
+      { entryGuid: "e-3sg", msaGuid: "m-3sg", msaClass: "MoDerivAffMsa" },
+      { entryGuid: "e-pst", msaGuid: "m-pst" },
+    ]);
+    expect("msaClass" in (requests.at(-1)?.morphemes[1] ?? {})).toBe(false);
     expect(requests.at(-1)?.attestedWords).toEqual(["சென்றான்"]);
     expect(ctrl.state().itemToChip).toEqual([-1, 1, 0]);
     expect(ctrl.state().outcome?.seeds[0]?.surfaces[0]?.surface).toBe("சென்றான்");
@@ -178,7 +165,6 @@ describe("BuildWordController", () => {
       projectKey: () => "/cache/p",
       ws: () => [],
       engine: async () => ({ ok: true, value: engine }),
-      index: () => undefined,
       warmAttestedWords: () => undefined,
       showFullFeatureNames: () => false,
       changed: () => {},
@@ -226,7 +212,6 @@ describe("BuildWordController", () => {
       engine: async () => {
         throw new Error("boom");
       },
-      index: () => undefined,
       warmAttestedWords: () => undefined,
       showFullFeatureNames: () => false,
       changed: () => {},

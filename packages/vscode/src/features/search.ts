@@ -2,6 +2,7 @@ import {
   collectFiles,
   DEFAULT_FILE_LIMITS,
   DEFAULT_SEARCH_LIMITS,
+  entryFromEngine,
   exportSearch,
   type FeatureAbbreviations,
   type FileCandidate,
@@ -29,6 +30,7 @@ import {
   type WorkspaceDeps,
   type WorkspaceOutcome,
   withoutProjects,
+  wsInfoFromReady,
 } from "@vern/engine";
 import type { CodeExtractors, Diagnostic } from "@vern/extract";
 import {
@@ -47,7 +49,7 @@ import { openPlace } from "../open-place.ts";
 import type { ProjectEvent } from "../project-registry.ts";
 import type { ProjectSession } from "../project-session.ts";
 import { EXCLUDED_DIRS, isExcluded, isScannedPath, isVernData } from "../scan-paths.ts";
-import { entryChoices, SearchController, searchEntryChoices } from "../search-controller.ts";
+import { SearchController, searchEntryChoices } from "../search-controller.ts";
 import { type WalkFs, walkFiles } from "../search-walk.ts";
 import { TraceQueue } from "../trace-queue.ts";
 import { pageRoot, wirePage } from "../webview-panel.ts";
@@ -643,8 +645,16 @@ export function register(context: vscode.ExtensionContext, deps: SearchDeps): Se
       .get<boolean>("morphemes.showFullFeatureNames", false);
   }
 
+  function currentWs() {
+    const ready = deps.readyEngine?.();
+    return (
+      (ready?.state.kind === "ready" ? wsInfoFromReady(ready.state) : undefined) ??
+      deps.session.index?.ws()
+    );
+  }
+
   function enrichedState(): SearchState {
-    const ws = deps.session.index?.ws();
+    const ws = currentWs();
     const abbrs =
       deps.session.project?.cachedPath &&
       cachedFeatureAbbrs?.cachedPath === deps.session.project.cachedPath
@@ -692,9 +702,10 @@ export function register(context: vscode.ExtensionContext, deps: SearchDeps): Se
       return { kind: "error", message: "this PanGloss does not support lexiconSearch" };
     }
     const featureAbbreviations = await featureAbbreviationsOf(engine);
+    const ws = currentWs();
     const vernLang =
-      deps.session.index?.ws().find((w) => w.kind === "vern" && w.isDefault)?.id ??
-      deps.session.index?.ws().find((w) => w.kind === "vern")?.id;
+      ws?.find((w) => w.kind === "vern" && w.isDefault)?.id ??
+      ws?.find((w) => w.kind === "vern")?.id;
     const costTable =
       vernLang && deps.keyboard ? await deps.keyboard.costTable(engine, vernLang) : undefined;
     const res = await engine.lexiconSearch(params.query, {
@@ -720,9 +731,8 @@ export function register(context: vscode.ExtensionContext, deps: SearchDeps): Se
     const epoch = projectEpoch;
     const index = deps.session.index;
     const supplied = deps.suppliedLexicon?.();
-    if ("id" in q) return entryChoices(index, q, supplied);
-    // Placeholder sample chips must not cold-start `serve` when Search opens; reuse only an already-ready engine.
-    if ("sample" in q) {
+    // Placeholder sample chips and id hydration must not cold-start `serve`; reuse only an already-ready engine.
+    if ("id" in q || "sample" in q) {
       const res = await searchEntryChoices(deps.readyEngine?.(), index, q, supplied);
       return epoch === projectEpoch ? res : null;
     }
@@ -759,7 +769,7 @@ export function register(context: vscode.ExtensionContext, deps: SearchDeps): Se
     },
     "search.entries": (q) => hydrateEntries(q),
     "search.morphemes": (params) => searchMorphemes(params),
-    "entry.get": ({ id }) => deps.session.index?.entry(id),
+    "entry.get": ({ id }) => entryFromEngine(deps.readyEngine?.(), id, deps.session.index),
     "occurrence.open": async ({ occurrence }) => {
       await open(occurrence);
       return null;
