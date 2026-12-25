@@ -468,6 +468,23 @@ describe("soundness on boundary and dangerous edits (#662)", () => {
     );
     expect(findCutsCalls.count).toBeGreaterThan(0);
     expect(got).toEqual(realFindCuts(newText, { context, offset: 0, line: 1, divs: [] }) ?? []);
+
+    // canSkipFindCuts requires the run's offset to be unchanged from the previous call.
+    const shiftedCtx = { fwmd: true, bodyStart: 0 };
+    const shiftedOld = { start: 5, text: "alpha\nbeta\n", basis, cuts: [] as const };
+    findCutsCalls.count = 0;
+    const shiftedGot = runSync(
+      runCuts(
+        { start: 10, text: "alpha x\nbeta\n", context: shiftedCtx, divs: [] },
+        basis,
+        shiftedOld,
+        undefined,
+      ),
+    );
+    expect(findCutsCalls.count).toBeGreaterThan(0);
+    expect(shiftedGot).toEqual(
+      realFindCuts("alpha x\nbeta\n", { context: shiftedCtx, offset: 10, line: 1, divs: [] }) ?? [],
+    );
   });
 });
 
