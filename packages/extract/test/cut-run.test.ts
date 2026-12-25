@@ -449,15 +449,6 @@ describe("soundness on boundary and dangerous edits (#662)", () => {
   });
 
   it("never skips when start crosses bodyStart or offset 0 changes", () => {
-    expectIncrementalMatchesFresh(
-      "alpha\nbeta\n",
-      "alpha x\nbeta\n",
-      true,
-      "start 0 -> 1",
-      [],
-      1,
-      0,
-    );
     const context = { fwmd: true, bodyStart: 10 };
     const basis = `true\u0000[]`;
     const oldRun = { start: 0, text: "---\nfwmd: 1\n---\nalpha\nbeta\n", basis, cuts: [] as const };
@@ -469,13 +460,43 @@ describe("soundness on boundary and dangerous edits (#662)", () => {
     expect(findCutsCalls.count).toBeGreaterThan(0);
     expect(got).toEqual(realFindCuts(newText, { context, offset: 0, line: 1, divs: [] }) ?? []);
 
+    // start 0 -> 1 with different text must not skip.
+    const plainCtx = { fwmd: true, bodyStart: 0 };
+    const fromZero = { start: 0, text: "alpha\nbeta\n", basis, cuts: [] as const };
+    findCutsCalls.count = 0;
+    const toOne = runSync(
+      runCuts(
+        { start: 1, text: "alpha x\nbeta\n", context: plainCtx, divs: [] },
+        basis,
+        fromZero,
+        undefined,
+      ),
+    );
+    expect(findCutsCalls.count).toBeGreaterThan(0);
+    expect(toOne).toEqual(
+      realFindCuts("alpha x\nbeta\n", { context: plainCtx, offset: 1, line: 1, divs: [] }) ?? [],
+    );
+
+    // Shifting identical BOM-prefixed text from offset 0 to >0 must not return stale cuts.
+    const bomText = "\uFEFF- a\n- b\n- c\n";
+    const bomZeroCuts = realFindCuts(bomText, { context: plainCtx, offset: 0, line: 1, divs: [] });
+    const bomOneCuts = realFindCuts(bomText, { context: plainCtx, offset: 1, line: 1, divs: [] });
+    expect(bomZeroCuts?.length).toBeGreaterThan(0);
+    expect(bomZeroCuts).not.toEqual(bomOneCuts);
+    const bomOld = { start: 0, text: bomText, basis, cuts: bomZeroCuts ?? [] };
+    findCutsCalls.count = 0;
+    const bomGot = runSync(
+      runCuts({ start: 1, text: bomText, context: plainCtx, divs: [] }, basis, bomOld, undefined),
+    );
+    expect(findCutsCalls.count).toBeGreaterThan(0);
+    expect(bomGot).toEqual(bomOneCuts?.map((c) => ({ ...c, offset: c.offset - 1 })) ?? []);
+
     // canSkipFindCuts requires the run's offset to be unchanged from the previous call.
-    const shiftedCtx = { fwmd: true, bodyStart: 0 };
     const shiftedOld = { start: 5, text: "alpha\nbeta\n", basis, cuts: [] as const };
     findCutsCalls.count = 0;
     const shiftedGot = runSync(
       runCuts(
-        { start: 10, text: "alpha x\nbeta\n", context: shiftedCtx, divs: [] },
+        { start: 10, text: "alpha x\nbeta\n", context: plainCtx, divs: [] },
         basis,
         shiftedOld,
         undefined,
@@ -483,7 +504,7 @@ describe("soundness on boundary and dangerous edits (#662)", () => {
     );
     expect(findCutsCalls.count).toBeGreaterThan(0);
     expect(shiftedGot).toEqual(
-      realFindCuts("alpha x\nbeta\n", { context: shiftedCtx, offset: 10, line: 1, divs: [] }) ?? [],
+      realFindCuts("alpha x\nbeta\n", { context: plainCtx, offset: 10, line: 1, divs: [] }) ?? [],
     );
   });
 });

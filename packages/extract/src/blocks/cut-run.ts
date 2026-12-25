@@ -76,7 +76,13 @@ export function* runCuts(
   signal: AbortSignal | undefined,
 ): Generator<void, readonly Cut[] | undefined> {
   const first: Cut = { offset: 0, line: 1, divs: run.divs };
-  if (old === undefined || old.basis !== basis) {
+  if (
+    old === undefined ||
+    old.basis !== basis ||
+    (old.start === 0) !== (run.start === 0) ||
+    old.start < run.context.bodyStart ||
+    run.start < run.context.bodyStart
+  ) {
     yield;
     if (signal?.aborted) return undefined;
     return search(run, first, run.text.length) ?? [];
