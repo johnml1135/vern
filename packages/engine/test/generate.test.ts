@@ -155,7 +155,7 @@ describe("utf8OffsetsToUtf16 (NFD byte offsets)", () => {
 });
 
 describe("ServeEngine.generate (live transcript)", () => {
-  it("replays recorded v0.51.0 generate responses (success, prohibited empty, untraced)", async () => {
+  it("replays recorded v0.52.0 generate responses (success, prohibited empty, untraced)", async () => {
     const e = new ServeEngine({ command: process.execPath, prefixArgs: [fake] });
     try {
       expect(await e.loadProject(fixture("generate"))).toEqual({ ok: true, value: undefined });
