@@ -105,22 +105,38 @@ const stringList = (doc: Record<string, unknown>, key: string): string[] => {
 };
 
 /**
+ * Converts a `smol-toml` parse error location (1-based line, 1-based UTF-16 column) to a 1-based Unicode scalar
+ * column matching PanGloss `#1586`.
+ */
+export function tomlErrorLoc(source: string, e: unknown): { line?: number; column?: number } {
+  const err = e as { line?: number; column?: number; col?: number };
+  const line = typeof err.line === "number" && err.line >= 1 ? err.line : undefined;
+  const rawCol = typeof err.column === "number" ? err.column : err.col;
+  if (typeof rawCol !== "number" || rawCol < 1) {
+    return line !== undefined ? { line } : {};
+  }
+  const lineText = line !== undefined ? source.split(/\r?\n/)[line - 1] : undefined;
+  const column =
+    lineText !== undefined
+      ? [...lineText.slice(0, Math.min(rawCol - 1, lineText.length))].length + 1
+      : rawCol;
+  return { ...(line !== undefined ? { line } : {}), column };
+}
+
+/**
  * A `pangloss-word-lists/v2` document, read as PanGloss's `WordListsDocument::from_text` does: TOML with comments and
  * any array layout, an optional UTF-8 byte order mark, exactly the keys `format`, `language`, `accepted` and
  * `ignored`. Throws `WordListsError` for anything it would refuse.
  */
 export function parseWordListsToml(text: string): WordLists {
+  const source = text.replace(/^\uFEFF/, "");
   let doc: Record<string, unknown>;
   try {
-    doc = parseToml(text.replace(/^\uFEFF/, "")) as Record<string, unknown>;
+    doc = parseToml(source) as Record<string, unknown>;
   } catch (e) {
-    const err = e as { message?: string; line?: number; column?: number; col?: number };
-    const line = typeof err.line === "number" && err.line >= 1 ? err.line : undefined;
-    const rawCol = typeof err.column === "number" ? err.column : err.col;
-    const column = typeof rawCol === "number" && rawCol >= 1 ? rawCol : undefined;
     throw new WordListsError(
       `word lists: not valid TOML (${e instanceof Error ? (e.message.split("\n")[0] ?? "") : String(e)})`,
-      { ...(line !== undefined ? { line } : {}), ...(column !== undefined ? { column } : {}) },
+      tomlErrorLoc(source, e),
     );
   }
   if (doc.format === undefined)

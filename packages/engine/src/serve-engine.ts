@@ -766,7 +766,11 @@ export class ServeEngine implements PanGlossEngine {
   }
 
   async stems(words: string[], opts: StemsOptions = {}): Promise<Result<StemsOutcome>> {
-    if (words.length === 0) return { ok: true, value: { results: [], complete: true } };
+    if (words.length === 0)
+      return {
+        ok: true,
+        value: { results: [], ...(opts.groupByStem ? { candidates: [] } : {}), complete: true },
+      };
     if (words.length > STEMS_MAX_WORDS)
       return fail("bad_request", `stems takes at most ${STEMS_MAX_WORDS} words a request`);
     for (const w of words) {

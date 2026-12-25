@@ -8,7 +8,7 @@ import { parseTranscript } from "../src/fake-pangloss.ts";
 import { mapLexiconSuppliedRoots } from "../src/lexicon-supplied-roots.ts";
 import { EnginePool } from "../src/pool.ts";
 import type { LexiconDocument } from "../src/roots/types.ts";
-import type { ServeResult } from "../src/serve-client.ts";
+import { ServeClient, ServeError, type ServeResult } from "../src/serve-client.ts";
 import { ServeEngine } from "../src/serve-engine.ts";
 import { mapStems } from "../src/stems.ts";
 import type { WordAnalysis } from "../src/types.ts";
@@ -140,15 +140,23 @@ describe("PanGloss v0.53.0 #1584 parse casePolicy + form", () => {
       dispose: () => inner.dispose(),
     };
     const c2 = new CachingEngine(stub);
+    const undef = await c2.analyze("Ga");
     const a1 = await c2.analyze("Ga", { casePolicy: "exact" });
     const a2 = await c2.analyze("Ga", { casePolicy: "written-then-lower" });
     const a3 = await c2.analyze("Ga", { casePolicy: "written-then-lower" });
+    const a4 = await c2.analyze("Ga");
+    expect(undef.ok && undef.value.form).toBeUndefined();
+    expect(undef.ok && undef.value.status).toBe("no-parse");
     expect(a1.ok && a1.value.form).toBe("written");
     expect(a1.ok && a1.value.status).toBe("no-parse");
     expect(a2.ok && a2.value.form).toBe("lowercase");
     expect(a2.ok && a2.value.status).toBe("ok");
     expect(a3.ok && a3.value.form).toBe("lowercase");
-    expect(calls).toEqual(["exact", "written-then-lower"]);
+    expect(a4.ok && a4.value.form).toBeUndefined();
+    expect(c2.peek("Ga")?.form).toBeUndefined();
+    expect(c2.peek("Ga", "full", "exact")?.form).toBe("written");
+    expect(c2.peek("Ga", "full", "written-then-lower")?.form).toBe("lowercase");
+    expect(calls).toEqual([undefined, "exact", "written-then-lower"]);
   });
 });
 
@@ -182,6 +190,35 @@ describe("PanGloss v0.53.0 #1586 structured line and column on refused docs", ()
     } finally {
       await e.dispose();
     }
+
+    const client = new ServeClient({
+      command: process.execPath,
+      args: [fake, fixture("error-locations")],
+    });
+    try {
+      await client.start();
+      const wlErr = await client
+        .request("wordLists", { document: 'format = "pangloss-word-lists/v2"\nbad = [\n' })
+        .then(
+          () => undefined,
+          (ex: unknown) => ex,
+        );
+      expect(wlErr).toBeInstanceOf(ServeError);
+      expect(wlErr).toMatchObject({ code: "bad_request", line: 2, column: 8 });
+      const tpErr = await client
+        .request("textPolicy", {
+          mode: "set",
+          document: 'format = "pangloss-text-policy/v1"\n\n[non_word_rules]\nurl = true\n',
+        })
+        .then(
+          () => undefined,
+          (ex: unknown) => ex,
+        );
+      expect(tpErr).toBeInstanceOf(ServeError);
+      expect(tpErr).toMatchObject({ code: "bad_request", line: 4, column: 1 });
+    } finally {
+      await client.dispose();
+    }
     const { entries } = parseTranscript(readFileSync(fixture("error-locations"), "utf8"));
     const suggest = entries.find((x) => (x.request as { op: string }).op === "suggest");
     expect(suggest?.response).toMatchObject({
@@ -192,7 +229,7 @@ describe("PanGloss v0.53.0 #1586 structured line and column on refused docs", ()
     });
   });
 
-  it("surfaces line and column from FakeEngine on invalid TOML wordLists and textPolicy", async () => {
+  it("surfaces 1-based Unicode scalar line and column from FakeEngine on invalid TOML including astral chars", async () => {
     const f = new FakeEngine({ analyses: {}, known: [] });
     await f.loadProject("/fake");
     const wl = await f.wordLists({ document: 'format = "pangloss-word-lists/v2"\nbad = [\n' });
@@ -201,14 +238,21 @@ describe("PanGloss v0.53.0 #1586 structured line and column on refused docs", ()
       expect(wl.error.line).toBeGreaterThanOrEqual(1);
       expect(wl.error.column).toBeGreaterThanOrEqual(1);
     }
+    // `a = "😀" bad = 1` puts `b` at UTF-16 column 10, which is Unicode scalar column 9.
+    const wlAstral = await f.wordLists({ document: 'a = "😀" bad = 1\n' });
+    expect(wlAstral.ok).toBe(false);
+    if (!wlAstral.ok) {
+      expect(wlAstral.error.line).toBe(1);
+      expect(wlAstral.error.column).toBe(9);
+    }
     const tp = await f.textPolicy({
       mode: "set",
-      document: 'format = "pangloss-text-policy/v1"\nbad = [\n',
+      document: 'a = "😀" bad = 1\n',
     });
     expect(tp.ok).toBe(false);
     if (!tp.ok) {
-      expect(tp.error.line).toBeGreaterThanOrEqual(1);
-      expect(tp.error.column).toBeGreaterThanOrEqual(1);
+      expect(tp.error.line).toBe(1);
+      expect(tp.error.column).toBe(9);
     }
   });
 });
@@ -295,6 +339,15 @@ describe("PanGloss v0.53.0 #1749 stems groupByStem + wordCounts + candidates", (
       const empty = await e.stems(["zzzq"], { groupByStem: true });
       expect(empty.ok).toBe(true);
       if (empty.ok) expect(empty.value.candidates).toEqual([]);
+
+      expect(await e.stems([], { groupByStem: true })).toEqual({
+        ok: true,
+        value: { results: [], candidates: [], complete: true },
+      });
+      expect(await e.stems([])).toEqual({
+        ok: true,
+        value: { results: [], complete: true },
+      });
     } finally {
       await e.dispose();
     }

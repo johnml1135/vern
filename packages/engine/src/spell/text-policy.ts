@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { parse as parseToml } from "smol-toml";
 import { NON_WORD_RULE_KEYS, type NonWordRuleKey, type TextPolicyRequest } from "../types.ts";
-import { fileTag, PANGLOSS_DIR } from "./wordlists.ts";
+import { fileTag, PANGLOSS_DIR, tomlErrorLoc } from "./wordlists.ts";
 
 /** The `format` of a text-policy document: the only one PanGloss (and so Vern) reads. */
 export const TEXT_POLICY_FORMAT = "pangloss-text-policy/v1";
@@ -43,18 +43,15 @@ const isTable = (v: unknown): v is Record<string, unknown> =>
  * unknown or mistyped key). The rest of the document is PanGloss's to check.
  */
 export function parseTextPolicyDelta(text: string): TextPolicyDelta {
+  const source = text.replace(/^\uFEFF/, "");
   let doc: Record<string, unknown>;
   try {
-    doc = parseToml(text.replace(/^\uFEFF/, ""));
+    doc = parseToml(source);
   } catch (e) {
-    const err = e as { message?: string; line?: number; column?: number; col?: number };
-    const line = typeof err.line === "number" && err.line >= 1 ? err.line : undefined;
-    const rawCol = typeof err.column === "number" ? err.column : err.col;
-    const column = typeof rawCol === "number" && rawCol >= 1 ? rawCol : undefined;
-    throw new TextPolicyError(`the text policy is not valid TOML (${(e as Error).message})`, {
-      ...(line !== undefined ? { line } : {}),
-      ...(column !== undefined ? { column } : {}),
-    });
+    throw new TextPolicyError(
+      `the text policy is not valid TOML (${(e as Error).message})`,
+      tomlErrorLoc(source, e),
+    );
   }
   if (doc.format !== TEXT_POLICY_FORMAT)
     throw new TextPolicyError(`the text policy must say format = "${TEXT_POLICY_FORMAT}"`);
