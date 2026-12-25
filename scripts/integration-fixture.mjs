@@ -17,6 +17,12 @@ export const SUGGEST_WORD = "செல்வா";
 export const MISSPELLING = "தட்டச";
 /** Three words the grammar does not know, planted in several corpus files for the folder's Unknown list (#280). */
 export const UNKNOWN_FORMS = [MISSPELLING, `${MISSPELLING}ை`, `${MISSPELLING}ில்`];
+/**
+ * A word with Grantha letter VA (U+11335) in place of Tamil வ (U+0BB5), which PanGloss classifies as `wrong-script`
+ * with `evidence.fix.word === "செல்வான்"` (#560; verified live against PanGloss v0.50.0, identical `script.rs` to v0.51.0).
+ */
+export const WRONG_SCRIPT_WORD = "செல்\u{11335}ான்";
+export const WRONG_SCRIPT_FIX = "செல்வான்";
 /** The entries the Search asks for: the root செல் and the suffix ான் in tam.fwdata. */
 export const ENTRY_ROOT_SEL = "01a13b0d-e5dc-9486-ae4f-d0b444394d3e";
 export const ENTRY_SUFFIX_AN = "01a139db-85da-0b67-2989-eb114a86310e";
@@ -121,6 +127,11 @@ export function generateWorkspace(dir, lemmas, seed = 218, sizes = SIZES) {
     return { word, where: [...where].map(([index, count]) => ({ index, count })) };
   });
 
+  // Wrong-script word with a real PanGloss `evidence.fix` (#560), planted in two corpus files so the preview groups by file.
+  const wrongScriptAt = new Map();
+  for (const index of [5, 6].filter((i) => i < sizes.files)) {
+    wrongScriptAt.set(index, 1);
+  }
   const fileOf = (i) =>
     `corpus/${String(Math.floor(i / sizes.filesPerFolder)).padStart(3, "0")}/text-${String(i).padStart(4, "0")}.${i % 50 === 0 ? "md" : "txt"}`;
   const files = [];
@@ -150,6 +161,11 @@ export function generateWorkspace(dir, lemmas, seed = 218, sizes = SIZES) {
         lines[0].push(u.word);
         tokens++;
       }
+    const wrongCount = wrongScriptAt.get(i) ?? 0;
+    for (let c = 0; c < wrongCount; c++) {
+      lines[0].push(WRONG_SCRIPT_WORD);
+      tokens++;
+    }
     const text = `${lines.map((w) => w.join(" ")).join("\n")}\n`;
     mkdirSync(join(dir, folder), { recursive: true });
     writeFileSync(join(dir, rel), text);
@@ -243,6 +259,11 @@ export function generateWorkspace(dir, lemmas, seed = 218, sizes = SIZES) {
       tokens: u.where.reduce((a, w) => a + w.count, 0),
       files: u.where.map((w) => ({ file: fileOf(w.index), count: w.count })),
     })),
+    wrongScript: {
+      word: WRONG_SCRIPT_WORD,
+      fix: WRONG_SCRIPT_FIX,
+      files: [...wrongScriptAt].map(([index, count]) => ({ file: fileOf(index), count })),
+    },
   };
 }
 

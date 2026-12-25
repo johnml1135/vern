@@ -66,6 +66,7 @@ interface Manifest {
   notTextFiles: string[];
   planted: Planted[];
   unknown: { word: string; tokens: number; files: { file: string; count: number }[] }[];
+  wrongScript: { word: string; fix: string; files: { file: string; count: number }[] };
   entries: { root: string; suffix: string };
 }
 const manifest: Manifest | undefined = manifestPath
@@ -1472,9 +1473,7 @@ suite("vern integration on the tam sample", () => {
       /:\d+/.test(firstPlaces),
       `at least one place should include a 1-based line number: ${firstPlaces}`,
     );
-    // One action to fix a wrong-script word (vern#538), only from PanGloss's `evidence.fix`. The public tam sample may have no
-    // such word; then the assertion is that nothing is offered for any row and the command changes nothing. The recorded-reply
-    // test below covers the edit itself with a picture of the preview.
+    // One action to fix a wrong-script word (vern#538, #560), only from PanGloss's real `evidence.fix`.
     const fixable = allRows.find((r) => scriptFixOf(r.verdict) !== undefined);
     const noFix = allRows.filter((r) => scriptFixOf(r.verdict) === undefined);
     for (const r of noFix.slice(0, 50))
@@ -1482,61 +1481,82 @@ suite("vern integration on the tam sample", () => {
         !api.wordFlags(project, r.word)?.includes("vern.scriptFix"),
         `${r.word}: no fix, no action`,
       );
-    if (fixable) {
-      assert.ok(
-        api.wordFlags(project, fixable.word)?.includes("vern.scriptFix"),
-        "a row with a fix carries the action",
+    assert.ok(
+      fixable,
+      "the generated workspace has a word with a real PanGloss evidence.fix (#560)",
+    );
+    assert.strictEqual(
+      fixable.word,
+      m.wrongScript.word,
+      "the planted wrong-script word is offered",
+    );
+    assert.strictEqual(
+      scriptFixOf(fixable.verdict),
+      m.wrongScript.fix,
+      "PanGloss gives the expected fixed word",
+    );
+    assert.ok(
+      api.wordFlags(project, fixable.word)?.includes("vern.scriptFix"),
+      "a row with a fix carries the action",
+    );
+    const fixPlaces = api.wordPlaces(project, fixable.word);
+    assert.strictEqual(
+      fixPlaces.length,
+      m.wrongScript.files.reduce((a, f) => a + f.count, 0),
+      "the fixable word has all planted places",
+    );
+    const before = new Map(
+      fixPlaces.map(
+        (p) =>
+          [
+            resolve(m.workspace, p.path),
+            readFileSync(resolve(m.workspace, p.path), "utf8"),
+          ] as const,
+      ),
+    );
+    const applying = vscode.commands.executeCommand<{ changed: number; files: number } | undefined>(
+      "vern.words.fixScript",
+      { kind: "word", project, group: "undecided", row: fixable },
+    );
+    await takeScreenshot("words-fix-script-preview-sample", { theme: "both", settleMs: 1500 });
+    await vscode.commands.executeCommand("workbench.action.acceptSelectedQuickOpenItem");
+    const outcome = await applying;
+    assert.ok(
+      outcome && outcome.changed === fixPlaces.length,
+      "the fix changed all planted places",
+    );
+    assert.strictEqual(outcome.files, m.wrongScript.files.length, "across both planted files");
+    const replacement = scriptFixOf(fixable.verdict) as string;
+    // The edit is left unsaved: the open documents hold the new text, the disk the old.
+    for (const [p, text] of before) {
+      const doc = await vscode.workspace.openTextDocument(vscode.Uri.file(p));
+      assert.strictEqual(
+        doc.getText(),
+        text.split(fixable.word).join(replacement),
+        `${basename(p)}: exactly the word's occurrences changed`,
       );
-      const places = api.wordPlaces(project, fixable.word);
-      assert.ok(places.length > 0, "the fixable word has places");
-      const before = new Map(
-        places.map(
-          (p) =>
-            [
-              resolve(m.workspace, p.path),
-              readFileSync(resolve(m.workspace, p.path), "utf8"),
-            ] as const,
-        ),
-      );
-      const applying = vscode.commands.executeCommand<{ changed: number } | undefined>(
-        "vern.words.fixScript",
-        { kind: "word", project, group: "undecided", row: fixable },
-      );
-      await takeScreenshot("words-fix-script-preview-sample", { theme: "both", settleMs: 1500 });
-      await vscode.commands.executeCommand("workbench.action.acceptSelectedQuickOpenItem");
-      const outcome = await applying;
-      assert.ok(outcome && outcome.changed > 0, "the fix changed places");
-      const replacement = scriptFixOf(fixable.verdict) as string;
-      // The edit is left unsaved: the open documents hold the new text, the disk the old.
-      for (const [p, text] of before) {
-        const doc = await vscode.workspace.openTextDocument(vscode.Uri.file(p));
-        assert.strictEqual(
-          doc.getText(),
-          text.split(fixable.word).join(replacement),
-          `${basename(p)}: exactly the word's occurrences changed`,
-        );
-        assert.strictEqual(readFileSync(p, "utf8"), text, `${basename(p)}: not saved by the fix`);
-      }
-      await vscode.commands.executeCommand("workbench.action.files.saveAll");
-      await vscode.commands.executeCommand("vern.words.refresh");
-      await until(
-        () => api.wordsView().status === "done" && !rowsOf().some((r) => r.word === fixable.word),
-        "the fixed word to leave the Words view",
-        120_000,
-      );
-    } else {
-      console.log(
-        "vern#538: the tam sample has no word with evidence.fix; covered by the recorded-reply test",
-      );
+      assert.strictEqual(readFileSync(p, "utf8"), text, `${basename(p)}: not saved by the fix`);
     }
-    // Clear Words Filter clears the reason filter too (a reason alone has its clear button).
+    await vscode.commands.executeCommand("workbench.action.files.saveAll");
+    // Clear Words Filter clears the reason filter too so we observe the fixed word leave the full list.
     await vscode.commands.executeCommand("vern.words.clearFilter");
     assert.strictEqual(api.wordsView().bucket, undefined, "clear removes the reason filter");
-    await until(() => rowsOf().length === allRows.length, "every bucket to show again", 10_000);
+    await vscode.commands.executeCommand("vern.words.refresh");
+    const expectedRows = allRows.filter((r) => r.word !== fixable.word);
+    await until(
+      () => api.wordsView().status === "done" && !rowsOf().some((r) => r.word === fixable.word),
+      "the fixed word to leave the Words view",
+      120_000,
+    );
+    await until(
+      () => rowsOf().length === expectedRows.length,
+      "every bucket to show again",
+      10_000,
+    );
 
     // The word report carries the reason of each word and per-reason totals that match the view (#544).
     const viewTotals = new Map<string, { words: number; tokens: number }>();
-    for (const r of allRows) {
+    for (const r of expectedRows) {
       const label = bucketName(bucketText(r.verdict));
       const t = viewTotals.get(label) ?? { words: 0, tokens: 0 };
       t.words += 1;
@@ -1580,11 +1600,11 @@ suite("vern integration on the tam sample", () => {
       "bucket",
       "rule id",
     ]);
-    const bucketOfWord = new Map(allRows.map((r) => [r.word, r.verdict.bucket]));
+    const bucketOfWord = new Map(expectedRows.map((r) => [r.word, r.verdict.bucket]));
     const tsvWords = tsvRows.slice(1).filter((r) => bucketOfWord.has(r[1] ?? ""));
     assert.strictEqual(
       tsvWords.length,
-      allRows.length,
+      expectedRows.length,
       "the TSV has a row for every word of the view",
     );
     for (const r of tsvWords) {

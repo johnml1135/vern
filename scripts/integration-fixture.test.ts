@@ -11,6 +11,8 @@ import {
   SUFFIX_FORMS,
   startsWithSign,
   UNKNOWN_FORMS,
+  WRONG_SCRIPT_FIX,
+  WRONG_SCRIPT_WORD,
 } from "./integration-fixture.mjs";
 
 // The integration suite's fixture must be the same on every machine and put the planted forms where the
@@ -98,6 +100,23 @@ describe("integration fixture", () => {
         }
         expect(total).toBe(u.tokens);
         expect(new Set(u.files.map((f) => f.file)).size).toBe(u.files.length);
+      }
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("plants the wrong-script word with a real PanGloss fix in two corpus files (#560)", () => {
+    const { dir, manifest } = make(5);
+    try {
+      expect(manifest.wrongScript.word).toBe(WRONG_SCRIPT_WORD);
+      expect(manifest.wrongScript.fix).toBe(WRONG_SCRIPT_FIX);
+      expect(manifest.wrongScript.files).toHaveLength(2);
+      for (const f of manifest.wrongScript.files as { file: string; count: number }[]) {
+        const n = readFileSync(join(dir, f.file), "utf8")
+          .split(/\s+/)
+          .filter((w) => w === WRONG_SCRIPT_WORD).length;
+        expect(n).toBe(f.count);
       }
     } finally {
       rmSync(dir, { recursive: true, force: true });
