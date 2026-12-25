@@ -24,7 +24,7 @@ export function register(
     editors: Editors;
     pickers: Omit<
       PickerHost,
-      "createQuickPick" | "projectChosen" | "pickProject" | "addProject" | "addIcon"
+      "createQuickPick" | "projectChosen" | "pickProject" | "addProject" | "addIcon" | "info"
     >;
     onProjectChanged: vscode.Event<void>;
     /** The last project being opened again at start-up, which fires no project change. */
@@ -44,6 +44,7 @@ export function register(
     pickProject: () => void vscode.commands.executeCommand("vern.pickProject"),
     addProject: () => void vscode.commands.executeCommand("vern.addProject"),
     addIcon: new vscode.ThemeIcon("add"),
+    info: (text) => void vscode.window.showInformationMessage(text),
   };
   const link = new FwmdWritingSystems({
     extension: () => vscode.extensions.getExtension(FWMD_EXTENSION),

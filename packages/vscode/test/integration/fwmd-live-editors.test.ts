@@ -419,7 +419,7 @@ suite("vern follows FieldWorks Markdown's Rich Text Editor", () => {
       await openPicker(".fwmd-flex-ge");
       const rows = () => window.labels("window", ".quick-input-widget .monaco-list-row");
       await until(
-        async () => (await rows()).some((r) => r.startsWith("சென்go")),
+        async () => (await rows()).some((r) => r.startsWith("செல்") && r.includes("go")),
         "the root's row",
         30_000,
       ).catch(async (e) => {
@@ -452,28 +452,44 @@ suite("vern follows FieldWorks Markdown's Rich Text Editor", () => {
       assert.deepStrictEqual(tier("sn"), [sense, "*", "*"]);
       assert.deepStrictEqual(await window.warnings(), []);
       await takeScreenshot("fwmd-pickers-picked", { theme: "both", settleMs: 1000 });
-      // A morpheme pick writes the form too. Enter does nothing while the list is still being filled.
+      // A morpheme pick writes the lexeme form (#642), not the allomorph. Replace செல்- with சென்- first so the
+      // assertion proves the pick actually writes the morpheme back to செல்-.
+      const toAllomorph = new vscode.WorkspaceEdit();
+      const mbAt = glossed.getText().indexOf("செல்-");
+      assert.ok(mbAt >= 0, "the \\mb line has செல்-");
+      toAllomorph.replace(
+        note,
+        new vscode.Range(glossed.positionAt(mbAt), glossed.positionAt(mbAt + "செல்-".length)),
+        "சென்-",
+      );
+      assert.ok(await vscode.workspace.applyEdit(toAllomorph));
+      await until(() => tier("mb")?.[0] === "சென்-", "the allomorph on \\mb");
+      await sleep(1000);
       await openPicker(".fwmd-flex-mb");
       await until(async () => {
         await vscode.commands.executeCommand("workbench.action.acceptSelectedQuickOpenItem");
         await sleep(500);
-        return tier("mb")?.[0] === "சென்-";
+        return tier("mb")?.[0] === "செல்-";
       }, "the morpheme of the pick");
-      assert.strictEqual(tier("mb")?.join(""), "சென்-ற்-ஆன்");
+      assert.strictEqual(tier("mb")?.join(""), "செல்-ற்-ஆன்");
       assert.strictEqual(tier("ge")?.join(""), `${gloss}-PST-3SM`);
       assert.deepStrictEqual(tier("sn"), [sense, "*", "*"]);
       // #617: the sense `\sn` records is the row the list opens on, also when it is not the first.
       const focused = () => window.labels("window", ".quick-input-widget .monaco-list-row.focused");
       await openPicker(".fwmd-flex-ge");
-      await until(
-        async () => (await rows()).length > 1 && (await focused())[0]?.startsWith("சென்go"),
+      const first = await until(
+        async () => {
+          if ((await rows()).length <= 1) return undefined;
+          const row = (await focused())[0];
+          return row?.startsWith("செல்") && row.includes("go") ? row : undefined;
+        },
         "the rows, on the recorded sense",
         30_000,
       );
       await vscode.commands.executeCommand("workbench.action.quickOpenSelectNext");
       const second = await until(async () => {
         const row = (await focused())[0];
-        return row?.startsWith("சென்go") ? undefined : row;
+        return row && row !== first ? row : undefined;
       }, "the second row");
       await vscode.commands.executeCommand("workbench.action.acceptSelectedQuickOpenItem");
       await until(() => {
