@@ -321,4 +321,30 @@ describe("writing-system near-miss diagnostics (#568)", () => {
       expect(h.diagnostics.get(doc.uri.toString())).toHaveLength(1);
     });
   });
+
+  it("does not create a frozen OpenDocuments record for an untracked or untitled document", async () => {
+    const t = setup(() => true, Promise.resolve(), {
+      writingSystems: () => [makeWs("ta", "vern", "Noto Sans Tamil")],
+    });
+    const untracked = makeDoc("/excluded.fw.md", "---\nfwmd: 1\n---\n\n[foo]{lang=ta-Arab}\n");
+    h.documents.push(untracked);
+    for (const f of h.opened) f(untracked);
+
+    const untitled = {
+      uri: { scheme: "untitled", fsPath: "Untitled-1", toString: () => "untitled:Untitled-1" },
+      languageId: "markdown",
+      version: 1,
+      lineCount: 5,
+      isClosed: false,
+      text: "---\nfwmd: 1\n---\n\n[foo]{lang=ta-Arab}\n",
+    };
+    h.documents.push(untitled);
+    t.openDocs.open(untitled);
+    for (const f of h.opened) f(untitled);
+
+    await settle(60);
+    expect(t.openDocs.of(untracked)).toBeUndefined();
+    expect(h.diagnostics.has(untracked.uri.toString())).toBe(false);
+    expect(h.diagnostics.has(untitled.uri.toString())).toBe(false);
+  });
 });

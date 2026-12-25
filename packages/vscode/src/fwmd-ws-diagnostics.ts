@@ -34,8 +34,7 @@ export interface FwmdWsNearMiss {
 const UNDECLARED_RE = /^writing system (\S+) is not in writing-systems(?: |$)/;
 const FM_OPEN_RE = /^---[ \t]*$/;
 const FM_CLOSE_RE = /^(?:---|\.\.\.)[ \t]*$/;
-const FM_TAG_LINE_RE =
-  /^[ \t]*(vernacular|analysis)[ \t]*:[ \t]*(['"]?)([^'"#\s]+)\2[ \t]*(?:#.*)?$/;
+const FM_TAG_LINE_RE = /^(vernacular|analysis)[ \t]*:[ \t]*(['"]?)([^'"#\s]+)\2[ \t]*(?:#.*)?$/;
 
 function runSync<T>(steps: Generator<void, T>): T {
   let step = steps.next();

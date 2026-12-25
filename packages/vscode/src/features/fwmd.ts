@@ -14,7 +14,7 @@ const DIAGNOSTIC_SOURCE = "Vern";
 const NEAR_MISS_DEBOUNCE_MS = 250;
 
 function isFwmdCandidate(doc: Pick<vscode.TextDocument, "uri" | "languageId">): boolean {
-  if (doc.uri.scheme !== "file" && doc.uri.scheme !== "untitled") return false;
+  if (doc.uri.scheme !== "file") return false;
   if (doc.languageId === "markdown" || doc.languageId === "fwmd") return true;
   const lower = doc.uri.fsPath.toLowerCase();
   return (
@@ -126,8 +126,15 @@ export function register(
       runners.set(key, runner);
     }
     runner.run(async (signal) => {
-      const rec = deps.openDocs.ensure(doc);
-      if (!rec || signal.aborted) return;
+      // Only check documents tracked by connectOpenDocuments; calling ensure() on an untracked
+      // document (e.g. excluded by vern.analysis.documentSelector or isVernData) would pin rec.version
+      // and freeze diagnostics on subsequent edits.
+      const rec = deps.openDocs.of(doc);
+      if (!rec) {
+        collection.delete(doc.uri);
+        return;
+      }
+      if (signal.aborted) return;
       const startVersion = doc.version;
       const scope = rec.scope(signal);
       try {

@@ -291,6 +291,32 @@ describe("fwmdNearMisses", () => {
     ]);
   });
 
+  it("matches only top-level vernacular:/analysis: keys, not indented nested keys", () => {
+    const doc = [
+      "---",
+      "fwmd: 1",
+      "writing-systems:",
+      "  en:",
+      "    vernacular: ta-Arab",
+      "vernacular: ta-Arab",
+      "---",
+      "",
+      "[one]{.v}",
+      "",
+    ].join("\n");
+    expect(fwmdNearMisses(doc, ["ta"])).toEqual([
+      {
+        code: FWMD_WS_NEAR_MISS_CODE,
+        severity: "warning",
+        message:
+          "writing system ta-Arab in vernacular: is not in the project's writing systems (not used for it: ta)",
+        line: 5,
+        startColumn: 12,
+        endColumn: 19,
+      },
+    ]);
+  });
+
   it("handles a leading UTF-8 BOM on front matter", () => {
     const doc = "\uFEFF---\nfwmd: 1\nvernacular: ta-Arab\n---\n\n[foo]{.v}\n";
     expect(fwmdNearMisses(doc, ["ta"])).toEqual([
