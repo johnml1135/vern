@@ -86,7 +86,7 @@ export function runFakePangloss(
     // serve builds the screen when the grammar opens (PanGloss #1179), so a cancelled screen finds it `built`: no rows, nothing kept.
     if (req.op === "screen") {
       return {
-        build: { reason: "cancelled", status: "stopped" },
+        build: { status: "built", templateStage: "none (fewer than 800 words)" },
         counts: { yes: 0, no: 0, undecided: 0 },
         rows: [],
       };

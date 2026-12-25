@@ -97,7 +97,7 @@ describe("the recorded fixture documents are schemaVersion 2", () => {
 describe("ServeEngine lexicon: the typed answer", () => {
   it("returns the report with inactive stems, counts and the migration flags", async () => {
     const e = await loaded();
-    const stamp = "1687256fbab8d0ae1233ccf9d18493c7ff44c2635e80d825bd13ce7a360a94fb";
+    const stamp = "beab0c370bceb8806a0602f6f86e71556434338abd7bbd98bdfdb176457c0eb2";
     const ok = await e.lexicon(docs.Active);
     expect(ok).toEqual({
       ok: true,
