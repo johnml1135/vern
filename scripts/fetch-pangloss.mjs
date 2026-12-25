@@ -4,7 +4,7 @@
 // binary is redistributed). Used by the release workflow before `vsce package`.
 // Usage: node scripts/fetch-pangloss.mjs <a key of pangloss.pin.json assets: win32-x64, win32-arm64, linux-x64, linux-arm64, darwin-x64, darwin-arm64>
 import { createHash } from "node:crypto";
-import { chmodSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -32,13 +32,14 @@ export async function fetchWithRetry(url, opts = {}) {
     } catch (e) {
       if (n >= attempts) throw e;
       const delay = baseDelayMs * 2 ** (n - 1);
-      warn(
-        `${url} failed (${e.message}); retrying in ${delay}ms (attempt ${n + 1} of ${attempts})`,
-      );
+      const message = e instanceof Error ? e.message : String(e);
+      warn(`${url} failed (${message}); retrying in ${delay}ms (attempt ${n + 1} of ${attempts})`);
       await sleep(delay);
       continue;
     }
     if (res.ok || !isRetryableStatus(res.status) || n >= attempts) return res;
+    // Drain/cancel the unread error body before retrying so undici does not hold sockets open.
+    await res.body?.cancel().catch(() => {});
     const delay = baseDelayMs * 2 ** (n - 1);
     warn(
       `${url} answered HTTP ${res.status}; retrying in ${delay}ms (attempt ${n + 1} of ${attempts})`,
@@ -105,6 +106,16 @@ async function main() {
   }
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === resolve(fileURLToPath(import.meta.url))) {
+function isMain() {
+  if (!process.argv[1]) return false;
+  const self = fileURLToPath(import.meta.url);
+  try {
+    return realpathSync(process.argv[1]) === realpathSync(self);
+  } catch {
+    return resolve(process.argv[1]) === resolve(self);
+  }
+}
+
+if (isMain()) {
   await main();
 }

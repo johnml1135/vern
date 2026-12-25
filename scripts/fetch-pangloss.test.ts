@@ -68,4 +68,27 @@ describe("fetchWithRetry", () => {
       expect(sleep).not.toHaveBeenCalled();
     }
   });
+
+  it("cancels retryable response bodies before retrying and handles non-Error rejections", async () => {
+    const cancel = vi.fn(async () => {});
+    const retryable = {
+      ok: false,
+      status: 503,
+      body: { cancel },
+    } as unknown as Response;
+    const fetchImpl = vi
+      .fn<() => Promise<Response>>()
+      .mockResolvedValueOnce(retryable)
+      .mockRejectedValueOnce("socket closed")
+      .mockResolvedValueOnce(res(200, "ok"));
+    const warnings: string[] = [];
+    const out = await fetchWithRetry("https://example.test/LICENSE", {
+      fetchImpl,
+      sleep: async () => {},
+      warn: (msg: string) => void warnings.push(msg),
+    });
+    expect(out.status).toBe(200);
+    expect(cancel).toHaveBeenCalledTimes(1);
+    expect(warnings.some((w) => w.includes("socket closed"))).toBe(true);
+  });
 });
