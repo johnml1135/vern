@@ -3,12 +3,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
+import { formatWordListsToml } from "../src/fake-patch.ts";
 import {
   CachingEngine,
   EnginePool,
   type EngineState,
   FakeEngine,
-  formatWordListsToml,
   mapWordLists,
   ServeEngine,
   type WordListsRequest,

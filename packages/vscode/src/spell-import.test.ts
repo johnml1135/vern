@@ -1,10 +1,28 @@
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { formatWordListsToml } from "@vern/engine";
+import { FakeEngine } from "@vern/engine";
 import { afterEach, describe, expect, it } from "vitest";
 import { WordListStore, wordListsFilePath } from "./spell-ignore.ts";
 import { importFieldWorksWords, type RunPanGloss } from "./spell-import.ts";
+
+const makeStore = () => {
+  const engine = new FakeEngine({ known: [], analyses: {} });
+  const loaded = engine.loadProject("/p");
+  return new WordListStore(async (req) => {
+    await loaded;
+    return engine.patchWordLists(req);
+  });
+};
+
+const formatAccepted = (language: string, words: readonly string[]): string => {
+  const sorted = [...new Set(words.map((w) => w.normalize("NFD")))].sort();
+  const list =
+    sorted.length === 0
+      ? "accepted = []\n"
+      : `accepted = [\n${sorted.map((w) => `  ${JSON.stringify(w)},\n`).join("")}]\n`;
+  return `format = "pangloss-word-lists/v2"\nlanguage = ${JSON.stringify(language)}\n${list}ignored = []\n`;
+};
 
 const dirs: string[] = [];
 const tmp = () => {
@@ -56,7 +74,7 @@ function fakePangloss(calls: Call[] = [], skipped: unknown[] = []): RunPanGloss 
       .slice(1)
       .map((l) => l.split("/")[0]?.trim() ?? "")
       .filter((w) => w !== "" && w !== "XXPatternWordDoNotDeleteXX");
-    writeFileSync(out, formatWordListsToml(language, words, []));
+    writeFileSync(out, formatAccepted(language, words));
     return {
       code: 0,
       stdout: JSON.stringify({
@@ -88,7 +106,7 @@ describe("importing FieldWorks added words with pangloss import-fieldworks-words
       dir: fw,
       root,
       languages: ["ngq", "fil-Latn-PH", "swh"],
-      store: new WordListStore(),
+      store: makeStore(),
       run: fakePangloss(calls),
     });
     expect(r.failed).toEqual([]);
@@ -135,7 +153,7 @@ describe("importing FieldWorks added words with pangloss import-fieldworks-words
     writeFileSync(join(fw, "ngq.dic"), "2\nXXPatternWordDoNotDeleteXX/C\na\n");
     const calls: Call[] = [];
     const run = fakePangloss(calls);
-    const store = new WordListStore();
+    const store = makeStore();
     await importFieldWorksWords({ binary: "p", dir: fw, root, languages: ["ngq"], store, run });
     await importFieldWorksWords({ binary: "p", dir: fw, root, languages: ["ngq"], store, run });
     expect(calls).toHaveLength(2);
@@ -150,7 +168,7 @@ describe("importing FieldWorks added words with pangloss import-fieldworks-words
     const fw = tmp();
     const root = tmp();
     writeFileSync(join(fw, "ngq.dic"), "2\nXXPatternWordDoNotDeleteXX/C\na\n");
-    const store = new WordListStore();
+    const store = makeStore();
     const run = fakePangloss();
     await importFieldWorksWords({ binary: "p", dir: fw, root, languages: ["ngq"], store, run });
     writeFileSync(join(fw, "ngq.dic"), "3\nXXPatternWordDoNotDeleteXX/C\na\nb\n");
@@ -182,7 +200,7 @@ describe("importing FieldWorks added words with pangloss import-fieldworks-words
       dir: fw,
       root,
       languages: ["ngq"],
-      store: new WordListStore(),
+      store: makeStore(),
       run: fakePangloss(),
     });
     expect(r.done[0]).toMatchObject({
@@ -206,7 +224,7 @@ describe("importing FieldWorks added words with pangloss import-fieldworks-words
       dir: fw,
       root,
       languages: ["ngq"],
-      store: new WordListStore(),
+      store: makeStore(),
       run: fakePangloss([], skipped),
     });
     expect(r.done[0]?.skipped).toEqual(skipped);
@@ -222,7 +240,7 @@ describe("importing FieldWorks added words with pangloss import-fieldworks-words
       dir: fw,
       root,
       languages: ["ngq", "swh"],
-      store: new WordListStore(),
+      store: makeStore(),
       run: fakePangloss(),
     });
     expect(r.failed).toEqual([
@@ -242,7 +260,7 @@ describe("importing FieldWorks added words with pangloss import-fieldworks-words
       dir: tmp(),
       root: tmp(),
       languages: ["ngq"],
-      store: new WordListStore(),
+      store: makeStore(),
       run: async () => ({ code: -1, stdout: "", stderr: "spawn /nope/pangloss ENOENT" }),
     });
     expect(r.failed).toEqual([
@@ -262,7 +280,7 @@ describe("importing FieldWorks added words with pangloss import-fieldworks-words
       dir: fw,
       root,
       languages: ["ngq"],
-      store: new WordListStore(),
+      store: makeStore(),
       run: fakePangloss(),
     });
     expect(r.failed[0]).toMatchObject({ lang: "ngq", code: "word_lists" });
@@ -276,7 +294,7 @@ describe("importing FieldWorks added words with pangloss import-fieldworks-words
       dir: undefined,
       root: tmp(),
       languages: ["ngq"],
-      store: new WordListStore(),
+      store: makeStore(),
       run: async (_b, args) => {
         calls.push({ args: [...args], out: "", outExistedBefore: false });
         return { code: 1, stdout: "", stderr: "nothing" };

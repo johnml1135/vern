@@ -9,7 +9,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { WordListsError } from "@vern/engine";
+import { FakeEngine, WordListsError, type WordListsPatchRequest } from "@vern/engine";
 import { afterEach, describe, expect, it } from "vitest";
 import {
   changedWords,
@@ -18,6 +18,16 @@ import {
   WordListStore,
   wordListsFilePath,
 } from "./spell-ignore.ts";
+
+const makeStore = (seen?: WordListsPatchRequest[]) => {
+  const engine = new FakeEngine({ known: [], analyses: {} });
+  const loaded = engine.loadProject("/p");
+  return new WordListStore(async (req) => {
+    await loaded;
+    seen?.push(req);
+    return engine.patchWordLists(req);
+  });
+};
 
 const dirs: string[] = [];
 const tmp = () => {
@@ -70,7 +80,7 @@ describe("WordListStore", () => {
   it("keeps both words of two adds, or an add and an import, started together (#696)", async () => {
     const root = tmp();
     put(root, "sw", toml("sw", ["seed"], []));
-    const store = new WordListStore();
+    const store = makeStore();
     await Promise.all([
       store.add(root, "sw", "accepted", "one"),
       store.add(root, "sw", "ignored", "two"),
@@ -83,7 +93,7 @@ describe("WordListStore", () => {
 
   it("adds to the file as it is now, not as it was read before a pull changed it (#689)", async () => {
     const root = tmp();
-    const store = new WordListStore();
+    const store = makeStore();
     await store.load(root, "sw");
     put(root, "sw", toml("sw", ["pulled"], []));
     await store.add(root, "sw", "accepted", "mine");
@@ -94,7 +104,7 @@ describe("WordListStore", () => {
 
   it("reads a missing file as empty lists and a hand-edited one with comments", async () => {
     const root = tmp();
-    const store = new WordListStore();
+    const store = makeStore();
     expect(await store.load(root, "sw")).toEqual({ language: "sw", accepted: [], ignored: [] });
     expect(await store.readRaw(root, "sw")).toBeUndefined();
     put(
@@ -102,7 +112,7 @@ describe("WordListStore", () => {
       "sw",
       `\uFEFF${head("sw")}# mine\naccepted = ["b", "a"] # two\nignored = ["Yerusalemu"]\n`,
     );
-    const fresh = new WordListStore();
+    const fresh = makeStore();
     expect(await fresh.load(root, "sw")).toEqual({
       language: "sw",
       accepted: ["a", "b"],
@@ -114,17 +124,33 @@ describe("WordListStore", () => {
   it("refuses a file PanGloss would refuse, naming why", async () => {
     const root = tmp();
     put(root, "sw", `${head("sw")}accepted = ["a"]\nignored = ["a"]\n`);
-    await expect(new WordListStore().load(root, "sw")).rejects.toThrow(WordListsError);
+    await expect(makeStore().load(root, "sw")).rejects.toThrow(WordListsError);
     put(root, "ta", 'format = "pangloss-word-lists/v1"\nlanguage = "ta"\n');
-    await expect(new WordListStore().load(root, "ta")).rejects.toThrow(/v1/);
+    await expect(makeStore().load(root, "ta")).rejects.toThrow(/v1/);
   });
 
-  it("writes the canonical text on add: NFD, sorted, deduplicated, one word per line", async () => {
+  it("delegates to patchWordLists (omitting document when missing, omitting language when present) and writes atomically", async () => {
     const root = tmp();
-    const store = new WordListStore();
+    const seen: WordListsPatchRequest[] = [];
+    const store = makeStore(seen);
     const r = await store.add(root, "sw", "accepted", "kitabu");
     expect(r).toMatchObject({ path: wordListsFilePath(root, "sw"), added: 1 });
+    expect(seen[0]).toEqual({
+      language: "sw",
+      edits: [{ op: "add", list: "accepted", words: ["kitabu"], onConflict: "move" }],
+    });
     await store.addAll(root, "sw", "accepted", ["caf\u00e9", "cafe\u0301", "a", "kitabu"]);
+    expect(seen[1]).toEqual({
+      document: toml("sw", ["kitabu"], []),
+      edits: [
+        {
+          op: "add",
+          list: "accepted",
+          words: ["caf\u00e9", "cafe\u0301", "a", "kitabu"],
+          onConflict: "move",
+        },
+      ],
+    });
     expect(readFileSync(wordListsFilePath(root, "sw"), "utf8")).toBe(
       toml("sw", ["a", "cafe\u0301", "kitabu"], []),
     );
@@ -133,17 +159,19 @@ describe("WordListStore", () => {
 
   it("writes nothing when every word is already there, and says how many were new", async () => {
     const root = tmp();
-    const store = new WordListStore();
+    const seen: WordListsPatchRequest[] = [];
+    const store = makeStore(seen);
     await store.addAll(root, "sw", "ignored", ["a", "b"]);
     const again = await store.addAll(root, "sw", "ignored", ["b", "b"]);
     expect(again).toEqual({ path: wordListsFilePath(root, "sw"), added: 0, text: undefined });
+    expect(seen).toHaveLength(1);
     const more = await store.addAll(root, "sw", "ignored", ["b", "c"]);
     expect(more.added).toBe(1);
   });
 
   it("keeps the two lists apart: accepting an ignored word moves it, and the reverse", async () => {
     const root = tmp();
-    const store = new WordListStore();
+    const store = makeStore();
     await store.add(root, "sw", "ignored", "Yerusalemu");
     await store.add(root, "sw", "accepted", "Yerusalemu");
     expect(readFileSync(wordListsFilePath(root, "sw"), "utf8")).toBe(
@@ -155,26 +183,40 @@ describe("WordListStore", () => {
     );
   });
 
-  it("rewrites a hand-edited file canonically on add, dropping its comments and keeping its language", async () => {
+  it("preserves comments, BOM, CRLF, and the document's language on add via patchWordLists", async () => {
     const root = tmp();
-    put(root, "sw", `${head("SW")}# mine\naccepted = ["b"]\nignored = []\n`);
-    await new WordListStore().add(root, "sw", "accepted", "a");
-    expect(readFileSync(wordListsFilePath(root, "sw"), "utf8")).toBe(toml("SW", ["a", "b"], []));
+    put(
+      root,
+      "sw",
+      `\uFEFF# header\r\nformat = "pangloss-word-lists/v2"\r\nlanguage = "SW"\r\naccepted = [\r\n  # keep me\r\n  "b",\r\n] # trailing\r\nignored = []\r\n`,
+    );
+    await makeStore().add(root, "sw", "accepted", "a");
+    const after = readFileSync(wordListsFilePath(root, "sw"), "utf8");
+    expect(after).toBe(
+      `\uFEFF# header\r\nformat = "pangloss-word-lists/v2"\r\nlanguage = "SW"\r\naccepted = [\r\n  # keep me\r\n  "a",\r\n  "b",\r\n] # trailing\r\nignored = []\r\n`,
+    );
   });
 
-  it("leaves the file as it was when it cannot be read as word lists", async () => {
+  it("leaves the file as it was when PanGloss refuses it, and propagates non-bad_request errors", async () => {
     const root = tmp();
     const bad = `${head("sw")}accepted = [\n`;
     put(root, "sw", bad);
-    await expect(new WordListStore().add(root, "sw", "accepted", "a")).rejects.toThrow(
-      WordListsError,
-    );
+    await expect(makeStore().add(root, "sw", "accepted", "a")).rejects.toThrow(WordListsError);
     expect(readFileSync(wordListsFilePath(root, "sw"), "utf8")).toBe(bad);
+
+    const unavailable = new WordListStore(async () => ({
+      ok: false,
+      error: { code: "unavailable", message: "No PanGloss engine is available." },
+    }));
+    await expect(unavailable.add(root, "ta", "accepted", "a")).rejects.toThrow(
+      "No PanGloss engine is available.",
+    );
+    expect(existsSync(wordListsFilePath(root, "ta"))).toBe(false);
   });
 
   it("refuses a word with white space and leaves the file alone", async () => {
     const root = tmp();
-    await expect(new WordListStore().add(root, "sw", "accepted", "a b")).rejects.toThrow(
+    await expect(makeStore().add(root, "sw", "accepted", "a b")).rejects.toThrow(
       /not a single word/,
     );
     expect(existsSync(wordListsFilePath(root, "sw"))).toBe(false);
@@ -183,7 +225,7 @@ describe("WordListStore", () => {
   it("keeps a read file until invalidated, then reads the new text", async () => {
     const root = tmp();
     put(root, "sw", toml("sw", ["a"], []));
-    const store = new WordListStore();
+    const store = makeStore();
     expect((await store.load(root, "sw")).accepted).toEqual(["a"]);
     put(root, "sw", toml("sw", ["a", "b"], []));
     expect((await store.load(root, "sw")).accepted).toEqual(["a"]);
@@ -197,7 +239,7 @@ describe("WordListStore", () => {
   it("treats a file deleted on disk as empty lists after invalidation", async () => {
     const root = tmp();
     const path = put(root, "sw", toml("sw", ["a"], []));
-    const store = new WordListStore();
+    const store = makeStore();
     await store.load(root, "sw");
     rmSync(path);
     store.invalidate(path);
@@ -207,7 +249,7 @@ describe("WordListStore", () => {
   it("merges FieldWorks words into accepted; a word already ignored stays ignored", async () => {
     const root = tmp();
     put(root, "sw", toml("sw", ["kitabu"], ["Yerusalemu"]));
-    const r = await new WordListStore().mergeAccepted(root, "sw", [
+    const r = await makeStore().mergeAccepted(root, "sw", [
       "kitabu",
       "mtu",
       "Yerusalemu",
@@ -217,7 +259,7 @@ describe("WordListStore", () => {
     expect(readFileSync(wordListsFilePath(root, "sw"), "utf8")).toBe(
       toml("sw", ["kitabu", "mtu", "nyumba"], ["Yerusalemu"]),
     );
-    const again = await new WordListStore().mergeAccepted(root, "sw", ["mtu", "Yerusalemu"]);
+    const again = await makeStore().mergeAccepted(root, "sw", ["mtu", "Yerusalemu"]);
     expect(again).toMatchObject({ added: 0, kept: 1, text: undefined });
   });
 

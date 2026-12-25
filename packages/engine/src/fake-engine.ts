@@ -1,18 +1,13 @@
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import type { PanGlossEngine } from "./engine.ts";
-import { fakePatchTextPolicy, fakePatchWordLists } from "./fake-patch.ts";
+import { fakePatchTextPolicy, fakePatchWordLists, formatWordListsToml } from "./fake-patch.ts";
 import { fakeSegment } from "./fake-segment.ts";
 import { fail } from "./internal/util.ts";
 import type { ClassSignature, LexiconDocument } from "./roots/types.ts";
 import { morphMatches } from "./search/query.ts";
 import { parseTextPolicyDelta, policyKey, TextPolicyError } from "./spell/text-policy.ts";
-import {
-  formatWordListsToml,
-  parseWordListsToml,
-  type WordLists,
-  WordListsError,
-} from "./spell/wordlists.ts";
+import { parseWordListsToml, type WordLists, WordListsError } from "./spell/wordlists.ts";
 import type {
   AnalyzeOptions,
   CheckOptions,

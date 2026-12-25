@@ -14,6 +14,8 @@ import {
   UNCHECKED_NOTE,
   type WordListKind,
   WordListsError,
+  type WordListsPatchRequest,
+  type WordListsReport,
   type WordRouting,
 } from "@vern/engine";
 import { isCharacterReference, needsWriter, type WordWriter, wordWriter } from "@vern/extract";
@@ -338,7 +340,37 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
       if (e.document.uri.toString() === key) e.setDecorations(markType, ranges);
   };
 
-  const store = new WordListStore();
+  const patchWordLists = async (
+    request: WordListsPatchRequest,
+  ): Promise<Result<WordListsReport>> => {
+    const ready = deps
+      .loadedEngines?.()
+      .find((e) => e.engine.state.kind === "ready" && e.engine.patchWordLists);
+    const engine =
+      ready?.engine ??
+      deps.loadedEngines?.().find((e) => e.engine.patchWordLists)?.engine ??
+      (await deps.quietEngine());
+    if (!engine) {
+      return {
+        ok: false,
+        error: {
+          code: "unavailable",
+          message: "No PanGloss engine is available to edit the word list. Open a project first.",
+        },
+      };
+    }
+    if (!engine.patchWordLists) {
+      return {
+        ok: false,
+        error: {
+          code: "unsupported_op",
+          message: "This PanGloss cannot edit word lists; update PanGloss.",
+        },
+      };
+    }
+    return engine.patchWordLists(request);
+  };
+  const store = new WordListStore(patchWordLists);
   /**
    * The folder the word lists live in: the first workspace folder, as Added stems do, because PanGloss holds one list
    * per language for a project, not one per folder.

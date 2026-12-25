@@ -157,66 +157,9 @@ export function parseWordListsToml(text: string): WordLists {
   return normalizeWordLists(doc.language, stringList(doc, "accepted"), stringList(doc, "ignored"));
 }
 
-/** A TOML basic string: quote, backslash and control characters escaped (`\uXXXX`), everything else literal. */
-function tomlString(value: string): string {
-  let out = '"';
-  for (const c of value) {
-    if (c === '"') out += '\\"';
-    else if (c === "\\") out += "\\\\";
-    else if (/\p{Cc}/u.test(c))
-      out += `\\u${(c.codePointAt(0) ?? 0).toString(16).toUpperCase().padStart(4, "0")}`;
-    else out += c;
-  }
-  return `${out}"`;
-}
-
-/**
- * The canonical text of the lists, byte for byte what PanGloss writes (`word-lists.md`): NFD, sorted, deduplicated,
- * one word per line, no comments, `\n` endings. A word in both lists is refused, as PanGloss refuses it.
- */
-export function formatWordListsToml(
-  language: string,
-  accepted: readonly string[],
-  ignored: readonly string[],
-): string {
-  const lists = normalizeWordLists(language, accepted, ignored);
-  let text = `format = ${tomlString(WORD_LISTS_FORMAT)}\nlanguage = ${tomlString(lists.language)}\n`;
-  for (const [name, words] of [
-    ["accepted", lists.accepted],
-    ["ignored", lists.ignored],
-  ] as const) {
-    if (words.length === 0) {
-      text += `${name} = []\n`;
-      continue;
-    }
-    text += `${name} = [\n`;
-    for (const w of words) text += `  ${tomlString(w)},\n`;
-    text += "]\n";
-  }
-  return text;
-}
-
-/**
- * The lists after `words` are put on `kind`: each word leaves the other list, as a word cannot be in both
- * (PanGloss refuses a document that has it in both). The result is normalized.
- */
-export function withWords(
-  lists: WordLists,
-  kind: WordListKind,
-  words: readonly string[],
-): WordLists {
-  const moved = new Set(words.map((w) => w.normalize("NFD")));
-  const without = (l: readonly string[]) => l.filter((w) => !moved.has(w.normalize("NFD")));
-  return normalizeWordLists(
-    lists.language,
-    kind === "accepted" ? [...lists.accepted, ...words] : without(lists.accepted),
-    kind === "ignored" ? [...lists.ignored, ...words] : without(lists.ignored),
-  );
-}
-
 /** The document that clears a language's lists in a serve (both empty): sent when a list file is deleted. */
 export const emptyWordListsToml = (language: string): string =>
-  formatWordListsToml(language, [], []);
+  `format = "${WORD_LISTS_FORMAT}"\nlanguage = ${JSON.stringify(language).replace(/\u007f/g, "\\u007F")}\naccepted = []\nignored = []\n`;
 
 /**
  * Where FieldWorks keeps its added-word dictionaries: `%APPDATA%\hunspell` on Windows. Elsewhere FieldWorks has

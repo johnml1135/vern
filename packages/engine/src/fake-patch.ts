@@ -2,7 +2,6 @@ import { parse as parseToml } from "smol-toml";
 import { policyKey, TEXT_POLICY_FORMAT, TextPolicyError } from "./spell/text-policy.ts";
 import {
   compareCodePoints,
-  formatWordListsToml,
   normalizeWordLists,
   parseWordListsToml,
   tomlErrorLoc,
@@ -16,6 +15,45 @@ import {
   type TextPolicyEdit,
   type WordListEdit,
 } from "./types.ts";
+
+/** A TOML basic string: quote, backslash and control characters escaped (`\uXXXX`), everything else literal. */
+function tomlString(value: string): string {
+  let out = '"';
+  for (const c of value) {
+    if (c === '"') out += '\\"';
+    else if (c === "\\") out += "\\\\";
+    else if (/\p{Cc}/u.test(c))
+      out += `\\u${(c.codePointAt(0) ?? 0).toString(16).toUpperCase().padStart(4, "0")}`;
+    else out += c;
+  }
+  return `${out}"`;
+}
+
+/**
+ * Canonical `pangloss-word-lists/v2` formatter for `FakeEngine` and engine tests only (production writes go through
+ * PanGloss `wordLists` `mode: "patch"`, `#1746`).
+ */
+export function formatWordListsToml(
+  language: string,
+  accepted: readonly string[],
+  ignored: readonly string[],
+): string {
+  const lists = normalizeWordLists(language, accepted, ignored);
+  let text = `format = ${tomlString(WORD_LISTS_FORMAT)}\nlanguage = ${tomlString(lists.language)}\n`;
+  for (const [name, words] of [
+    ["accepted", lists.accepted],
+    ["ignored", lists.ignored],
+  ] as const) {
+    if (words.length === 0) {
+      text += `${name} = []\n`;
+      continue;
+    }
+    text += `${name} = [\n`;
+    for (const w of words) text += `  ${tomlString(w)},\n`;
+    text += "]\n";
+  }
+  return text;
+}
 
 const WHITE_SPACE = /\p{White_Space}/u;
 

@@ -1,14 +1,20 @@
 import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { basename, dirname, join, resolve } from "node:path";
 import {
-  formatWordListsToml,
   PANGLOSS_DIR,
   parseWordListsToml,
+  type Result,
   type WordListKind,
   type WordLists,
-  withWords,
+  WordListsError,
+  type WordListsPatchRequest,
+  type WordListsReport,
   wordListPath,
 } from "@vern/engine";
+import { refusalLocation } from "./refusal-location.ts";
+
+/** Delegates lossless TOML patching of `pangloss-word-lists/v2` to PanGloss (`mode: "patch"`, `#1746`). */
+export type WordListsPatcher = (request: WordListsPatchRequest) => Promise<Result<WordListsReport>>;
 
 export { PANGLOSS_DIR };
 
@@ -58,17 +64,21 @@ export const listedWords = (lists: WordLists): Set<string> =>
 
 /**
  * The `pangloss-word-lists/v2` files of the workspace, one per folder and language. Read once and kept until
- * `invalidate` (the host calls it when a file changes on disk). Every write is PanGloss's canonical text; a hand edit
- * with comments is read, and rewritten canonically (comments dropped) the next time Vern adds a word. The host sends
- * the text to PanGloss (`wordLists`); nothing here asks an engine.
+ * `invalidate` (the host calls it when a file changes on disk). Writes delegate to PanGloss `wordLists` `mode: "patch"`
+ * (`#1746`), preserving comments, layout, BOM, and line endings. The host sends the text to PanGloss (`wordLists`).
  *
  * `lang` is a concrete tag (the host maps a span with no declared language to the project's default vernacular tag
  * first). `undefined` stands for no project at all and is the file `word-lists.default.toml`.
  */
 export class WordListStore {
+  readonly #patch: WordListsPatcher;
   readonly #lists = new Map<string, WordLists>();
   /** The last write of each file: the next one starts its read when that is done. */
   readonly #turns = new Map<string, Promise<unknown>>();
+
+  constructor(patch: WordListsPatcher) {
+    this.#patch = patch;
+  }
 
   /**
    * One read-change-write of a file at a time, or two adds started together read the same text and one word is lost
@@ -109,22 +119,27 @@ export class WordListStore {
     }
   }
 
-  /**
-   * The lists as the file says them now, for a write: a pull can have changed it with its event still to come, and a
-   * write on top of what was read before would lose its words (#689).
-   */
-  #fresh(root: string, lang: string | undefined): Promise<WordLists> {
-    this.invalidate(wordListPath(root, lang));
-    return this.load(root, lang);
-  }
-
   /** Every word of both lists of `lang` (NFC); empty when there is no file. */
   async listed(root: string, lang: string | undefined): Promise<ReadonlySet<string>> {
     return listedWords(await this.load(root, lang));
   }
 
   /**
-   * Puts `words` on `kind` (a word leaves the other list) and writes the canonical file. Returns its path, how many
+   * Parses `before` when present and valid so callers can short-circuit no-op writes and count new words.
+   * Malformed documents return `undefined` so PanGloss's `mode: "patch"` rejects them with its own message and location.
+   */
+  #tryParse(before: string | undefined, lang: string | undefined): WordLists | undefined {
+    if (before === undefined || before.trim() === "")
+      return { language: lang ?? "default", accepted: [], ignored: [] };
+    try {
+      return parseWordListsToml(before);
+    } catch {
+      return undefined;
+    }
+  }
+
+  /**
+   * Puts `words` on `kind` (a word leaves the other list) via PanGloss `mode: "patch"`. Returns its path, how many
    * words were new to that list, and the text written. Nothing is written when every word is already there.
    */
   async addAll(
@@ -143,11 +158,20 @@ export class WordListStore {
     words: readonly string[],
   ): Promise<{ path: string; added: number; text: string | undefined }> {
     const path = wordListPath(root, lang);
-    const lists = await this.#fresh(root, lang);
-    const here = new Set(lists[kind]);
-    const added = new Set(words.map((w) => w.normalize("NFD")).filter((w) => !here.has(w))).size;
-    if (added === 0) return { path, added: 0, text: undefined };
-    return this.#write(path, withWords(lists, kind, words), added);
+    this.invalidate(path);
+    const before = await this.readRaw(root, lang);
+    const hasDoc = before !== undefined && before.trim() !== "";
+    const beforeLists = this.#tryParse(before, lang);
+    let added = new Set(words.map((w) => w.normalize("NFD"))).size;
+    if (beforeLists) {
+      const here = new Set(beforeLists[kind]);
+      added = new Set(words.map((w) => w.normalize("NFD")).filter((w) => !here.has(w))).size;
+      if (added === 0) {
+        this.#lists.set(samePath(path), beforeLists);
+        return { path, added: 0, text: undefined };
+      }
+    }
+    return this.#applyPatch(path, before, hasDoc, lang, kind, words, "move", added);
   }
 
   /** `addAll` for one word. */
@@ -161,8 +185,9 @@ export class WordListStore {
   }
 
   /**
-   * Merges FieldWorks' added words into `accepted`. A word already `ignored` stays ignored: the person said not to
-   * flag it, and a word in both lists is refused by PanGloss. `added` counts the words that were new to `accepted`.
+   * Merges FieldWorks' added words into `accepted` via PanGloss `mode: "patch"` (`onConflict: "skip"`). A word already
+   * `ignored` stays ignored: the person said not to flag it, and a word in both lists is refused by PanGloss. `added`
+   * counts the words that were new to `accepted`.
    */
   async mergeAccepted(
     root: string,
@@ -181,23 +206,60 @@ export class WordListStore {
 
   async #merge(root: string, lang: string | undefined, words: readonly string[]) {
     const path = wordListPath(root, lang);
-    const lists = await this.#fresh(root, lang);
-    const ignored = new Set(lists.ignored);
-    const accepted = new Set(lists.accepted);
+    this.invalidate(path);
+    const before = await this.readRaw(root, lang);
+    const hasDoc = before !== undefined && before.trim() !== "";
+    const beforeLists = this.#tryParse(before, lang);
     const nfd = [...new Set(words.map((w) => w.normalize("NFD")))];
-    const kept = nfd.filter((w) => ignored.has(w)).length;
-    const fresh = nfd.filter((w) => !ignored.has(w) && !accepted.has(w));
-    if (fresh.length === 0) return { path, added: 0, kept, words: [], text: undefined };
-    const r = await this.#write(path, withWords(lists, "accepted", fresh), fresh.length);
+    let kept = 0;
+    let fresh = nfd;
+    if (beforeLists) {
+      const ignored = new Set(beforeLists.ignored);
+      const accepted = new Set(beforeLists.accepted);
+      kept = nfd.filter((w) => ignored.has(w)).length;
+      fresh = nfd.filter((w) => !ignored.has(w) && !accepted.has(w));
+      if (fresh.length === 0) {
+        this.#lists.set(samePath(path), beforeLists);
+        return { path, added: 0, kept, words: [], text: undefined };
+      }
+    }
+    const r = await this.#applyPatch(
+      path,
+      before,
+      hasDoc,
+      lang,
+      "accepted",
+      fresh,
+      "skip",
+      fresh.length,
+    );
     return { ...r, kept, words: fresh.map((w) => w.normalize("NFC")) };
   }
 
-  async #write(
+  async #applyPatch(
     path: string,
-    lists: WordLists,
+    before: string | undefined,
+    hasDoc: boolean,
+    lang: string | undefined,
+    kind: WordListKind,
+    words: readonly string[],
+    onConflict: "move" | "skip",
     added: number,
-  ): Promise<{ path: string; added: number; text: string }> {
-    const text = formatWordListsToml(lists.language, lists.accepted, lists.ignored);
+  ): Promise<{ path: string; added: number; text: string | undefined }> {
+    const r = await this.#patch({
+      ...(hasDoc ? { document: before } : { language: lang ?? "default" }),
+      edits: [{ op: "add", list: kind, words: [...words], onConflict }],
+    });
+    if (!r.ok) {
+      const loc = refusalLocation(r.error);
+      if (r.error.code === "bad_request") throw new WordListsError(r.error.message, loc);
+      throw new Error(r.error.message);
+    }
+    const text = r.value.patchedDocument;
+    if (text === undefined || (!r.value.documentChanged && hasDoc)) {
+      return { path, added: 0, text: undefined };
+    }
+    const lists = parseWordListsToml(text);
     await mkdir(dirname(path), { recursive: true });
     // Write beside the file and rename over it, so a watcher or PanGloss never reads half of it.
     const tmp = join(dirname(path), `.${basename(path)}.${process.pid}.tmp`);

@@ -4,12 +4,10 @@ import {
   compareCodePoints,
   emptyWordListsToml,
   fieldWorksWordListDir,
-  formatWordListsToml,
   normalizeWordLists,
   parseWordListsToml,
   WORD_LISTS_FORMAT,
   WordListsError,
-  withWords,
   wordListPath,
 } from "../src/index.ts";
 
@@ -114,28 +112,9 @@ ignored = ["Yerusalemu"]
   });
 });
 
-describe("formatWordListsToml: PanGloss's canonical text", () => {
-  it("matches the text import-fieldworks-words writes (pg-cli test, v0.45.0)", () => {
-    expect(formatWordListsToml("swh", ["na/me", "embunduki", "chenchihi"], [])).toBe(
-      'format = "pangloss-word-lists/v2"\nlanguage = "swh"\naccepted = [\n  "chenchihi",\n  "embunduki",\n  "na/me",\n]\nignored = []\n',
-    );
-  });
-
+describe("emptyWordListsToml", () => {
   it("writes both lists empty as [], accepted before ignored", () => {
-    expect(formatWordListsToml("swh", [], [])).toBe(`${HEAD}accepted = []\nignored = []\n`);
-    expect(formatWordListsToml("swh", ["b"], ["a"])).toBe(
-      `${HEAD}accepted = [\n  "b",\n]\nignored = [\n  "a",\n]\n`,
-    );
     expect(emptyWordListsToml("swh")).toBe(`${HEAD}accepted = []\nignored = []\n`);
-  });
-
-  it("is NFD, sorted by code point, deduplicated and has no comments or blank lines", () => {
-    const text = formatWordListsToml("swh", ["caf\u00e9", "cafe\u0301", "z", "Z", "a"], []);
-    expect(text).toBe(
-      `${HEAD}accepted = [\n  "Z",\n  "a",\n  "cafe\u0301",\n  "z",\n]\nignored = []\n`,
-    );
-    expect(text).not.toMatch(/#|\n\n/);
-    expect(text.endsWith("\n")).toBe(true);
   });
 
   it("sorts as UTF-8 bytes do, not as UTF-16 units: an astral character after U+FF21", () => {
@@ -146,67 +125,6 @@ describe("formatWordListsToml: PanGloss's canonical text", () => {
     expect(compareCodePoints("a", "b")).toBeLessThan(0);
     expect(compareCodePoints("ab", "a")).toBeGreaterThan(0);
     expect(normalizeWordLists("x", [astral, fullwidth], []).accepted).toEqual([fullwidth, astral]);
-  });
-
-  it("escapes the quote, the backslash and control characters (\\uXXXX, upper case) and nothing else", () => {
-    const text = formatWordListsToml(
-      "swh",
-      ['a"b', "c\\d", "e\u0001f", "g\u007fh", "i\u009fj", "é/ü"],
-      [],
-    );
-    expect(text).toContain('  "a\\"b",\n');
-    expect(text).toContain('  "c\\\\d",\n');
-    expect(text).toContain('  "e\\u0001f",\n');
-    expect(text).toContain('  "g\\u007Fh",\n');
-    expect(text).toContain('  "i\\u009Fj",\n');
-    // Not control, so written as it is.
-    expect(text).toContain('  "e\u0301/u\u0308",\n');
-    // The reader returns what the writer wrote.
-    expect(parseWordListsToml(text).accepted).toEqual(
-      normalizeWordLists("swh", ['a"b', "c\\d", "e\u0001f", "g\u007fh", "i\u009fj", "é/ü"], [])
-        .accepted,
-    );
-  });
-
-  it("is a fixed point: reading canonical text and writing it again changes nothing", () => {
-    const text = formatWordListsToml("fil-Latn-PH", ["bahay", "Bahay"], ["Maria"]);
-    const lists = parseWordListsToml(text);
-    expect(formatWordListsToml(lists.language, lists.accepted, lists.ignored)).toBe(text);
-  });
-
-  it("refuses a word in both lists, as PanGloss does", () => {
-    expect(() => formatWordListsToml("swh", ["a"], ["a"])).toThrow(
-      /in both "accepted" and "ignored"/,
-    );
-    expect(() => formatWordListsToml("swh", ["a b"], [])).toThrow(WordListsError);
-    expect(() => formatWordListsToml(" ", [], [])).toThrow(/"language" is empty/);
-  });
-});
-
-describe("withWords: accepted and ignored stay disjoint", () => {
-  const base = normalizeWordLists("swh", ["kitabu", "mtu"], ["Yerusalemu"]);
-
-  it("accepting a word takes it off the ignored list", () => {
-    const r = withWords(base, "accepted", ["Yerusalemu", "nyumba"]);
-    expect(r).toEqual({
-      language: "swh",
-      accepted: ["Yerusalemu", "kitabu", "mtu", "nyumba"],
-      ignored: [],
-    });
-  });
-
-  it("ignoring a word takes it off the accepted list", () => {
-    const r = withWords(base, "ignored", ["mtu"]);
-    expect(r).toEqual({ language: "swh", accepted: ["kitabu"], ignored: ["Yerusalemu", "mtu"] });
-  });
-
-  it("finds the other spelling of a word: a composed one removes a decomposed one", () => {
-    const lists = normalizeWordLists("swh", ["cafe\u0301"], []);
-    expect(withWords(lists, "ignored", ["caf\u00e9"])).toEqual({
-      language: "swh",
-      accepted: [],
-      ignored: ["cafe\u0301"],
-    });
   });
 });
 
