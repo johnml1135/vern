@@ -82,15 +82,24 @@ vi.mock("vscode", () => {
           return {};
         },
       },
+      openTextDocument: async (u: { fsPath: string }) => ({
+        uri: u,
+        lineCount: 0,
+        lineAt: () => ({ text: "" }),
+      }),
     },
     window: {
       showQuickPick: async (items: { label: string }[], o: unknown) => {
         h.languageAsked.push({ items, o });
         return items.find((i) => i.label === h.languageAnswer);
       },
-      showWarningMessage: (m: string) => void h.warnings.push(m),
+      showWarningMessage: async (m: string) => {
+        h.warnings.push(m);
+        return undefined;
+      },
       showInformationMessage: (m: string) => void h.infos.push(m),
-      showTextDocument: async (u: { fsPath: string }) => void h.shown.push(u.fsPath),
+      showTextDocument: async (u: { fsPath?: string; uri?: { fsPath: string } }) =>
+        void h.shown.push(u.uri?.fsPath ?? u.fsPath ?? ""),
       createQuickPick: () => {
         const pick = {
           title: "",
