@@ -42,10 +42,11 @@ import {
   type VernacularMarks,
 } from "../vernacular-style.ts";
 import type { AnalysisFeature } from "./analysis.ts";
+import type { EditorView } from "./editors.ts";
 import type { ShownDocuments } from "./shown-documents.ts";
 
 export interface LanguageLensDeps {
-  /** Which documents are shown: the lens is painted on their text editors. */
+  /** Which documents are shown: the lens is painted on their text editors and (on FWMD 0.8.0+) Rich editors. */
   shown: ShownDocuments;
   analysis(): AnalysisFeature | undefined;
   languages: LanguageHost;
@@ -127,6 +128,8 @@ export function register(
   const item = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 49);
   item.command = BREAKDOWN;
   const types = new Map<string, vscode.TextEditorDecorationType>();
+  const colors = new Map<string, string>();
+  const liveOutlined = new Set<string>();
   const codeLensChanged = new vscode.EventEmitter<void>();
   const docs = new Map<string, vscode.TextDocument>();
 
@@ -271,10 +274,12 @@ export function register(
   const typeOf = (language: string, order: number) => {
     let t = types.get(language);
     if (!t) {
+      const color = PALETTE[order % PALETTE.length] as string;
+      colors.set(language, color);
       t = vscode.window.createTextEditorDecorationType({
         borderStyle: "none none dotted none",
         borderWidth: "0 0 1px 0",
-        borderColor: new vscode.ThemeColor(PALETTE[order % PALETTE.length] as string),
+        borderColor: new vscode.ThemeColor(color),
       });
       types.set(language, t);
     }
@@ -345,7 +350,7 @@ export function register(
 
   const editorVisibleOffsets = (
     doc: vscode.TextDocument,
-    editor: vscode.TextEditor,
+    editor: EditorView,
   ): [number, number][] => {
     const lastLine = Math.max(0, doc.lineCount - 1);
     return editor.visibleRanges.map((r) => [
@@ -383,6 +388,33 @@ export function register(
       );
   };
 
+  const drawLiveLens = (doc: vscode.TextDocument, shown: LensState | undefined): void => {
+    const key = doc.uri.toString();
+    if (!deps.shown.editors.hasLiveDecorations()) {
+      liveOutlined.delete(key);
+      return;
+    }
+    const liveEditors = deps.shown.editors.live().filter((e) => e.document.uri.toString() === key);
+    const spans = shown?.spans ?? [];
+    if (liveEditors.length === 0 || spans.length === 0) {
+      if (liveOutlined.delete(key)) {
+        deps.shown.editors.setLiveDecorations(doc.uri, "vern.lens", []);
+      }
+      return;
+    }
+    const visibleSpans = spansInRanges(
+      spans,
+      liveEditors.flatMap((e) => editorVisibleOffsets(doc, e)),
+    );
+    const liveRanges = visibleSpans.flatMap((s) => {
+      const color = colors.get(s.language);
+      return color ? [{ range: rangeOf(doc, s), style: "underline" as const, color }] : [];
+    });
+    if (liveRanges.length > 0) liveOutlined.add(key);
+    else liveOutlined.delete(key);
+    deps.shown.editors.setLiveDecorations(doc.uri, "vern.lens", liveRanges);
+  };
+
   /** The lens: a decoration type per language; a type with no spans (or the lens off) gets an empty list, which clears it. */
   function draw(doc: vscode.TextDocument, state: LensState | undefined): void {
     const shown = settings().enabled ? state : undefined;
@@ -391,6 +423,7 @@ export function register(
       painter.paint(doc, editor, state);
       drawLensTypes(doc, editor, shown);
     }
+    drawLiveLens(doc, shown);
   }
 
   const activeState = (): { doc: vscode.TextDocument; state: LensState } | undefined => {
@@ -436,6 +469,13 @@ export function register(
     for (const editor of vscode.window.visibleTextEditors) {
       painter.paint(editor.document, editor, undefined);
       for (const type of types.values()) editor.setDecorations(type, []);
+    }
+    for (const key of [...liveOutlined]) {
+      liveOutlined.delete(key);
+      deps.shown.editors.setLiveDecorations(key, "vern.lens", []);
+    }
+    for (const editor of deps.shown.editors.live()) {
+      deps.shown.editors.setLiveDecorations(editor.document.uri, "vern.lens", []);
     }
     refreshStatus();
     codeLensChanged.fire();
@@ -632,15 +672,13 @@ export function register(
     }),
     deps.shown.editors.onDidChangeVisibleRanges((e) => {
       const d = e.document;
-      // Only a text editor has decorations to redraw.
+      const state = controller.state(d.uri.toString());
+      const shown = settings().enabled && state?.version === d.version ? state : undefined;
       if (!e.live) {
-        const state = controller.state(d.uri.toString());
         painter.scrolled(d, e as vscode.TextEditor, state);
-        drawLensTypes(
-          d,
-          e as vscode.TextEditor,
-          settings().enabled && state?.version === d.version ? state : undefined,
-        );
+        drawLensTypes(d, e as vscode.TextEditor, shown);
+      } else {
+        drawLiveLens(d, shown);
       }
       if (deps.shown.views(d).length > 0) schedule(d, 0);
     }),

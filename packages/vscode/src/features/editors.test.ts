@@ -173,4 +173,51 @@ describe("Editors", () => {
     expect(seen).toEqual([]);
     expect(await editors.reveal(uri, {} as never)).toBe(false);
   });
+
+  it("reports and forwards live decorations on FWMD 0.8.0+, swallows errors, and no-ops without them", () => {
+    const editors = new Editors();
+    const uri = { toString: () => "file:///a.fw.md" } as never;
+    const ranges = [
+      { range: {} as never, style: "box" as const, color: "editorWarning.foreground" },
+    ];
+
+    expect(editors.hasLiveDecorations()).toBe(false);
+    editors.setLiveDecorations(uri, "vern.marks", ranges);
+
+    // FWMD 0.7 without setDecorations still attaches and no-ops cleanly.
+    const old = fakeApi();
+    editors.attach(old.api);
+    expect(editors.hasLiveDecorations()).toBe(false);
+    editors.setLiveDecorations(uri, "vern.marks", ranges);
+
+    // FWMD 0.8.0 with setDecorations forwards with `this` preserved.
+    const calls: { self: unknown; uri: unknown; owner: string; ranges: unknown }[] = [];
+    const next = fakeApi();
+    const v08 = {
+      ...next.api,
+      setDecorations(this: unknown, u: unknown, owner: string, r: unknown) {
+        calls.push({ self: this, uri: u, owner, ranges: r });
+      },
+    };
+    editors.attach(v08);
+    expect(editors.hasLiveDecorations()).toBe(true);
+    editors.setLiveDecorations(uri, "vern.marks", ranges);
+    expect(calls).toEqual([{ self: v08, uri, owner: "vern.marks", ranges }]);
+
+    // Thrown errors from FWMD are swallowed.
+    const boom = fakeApi();
+    editors.attach({
+      ...boom.api,
+      setDecorations() {
+        throw new Error("disposed");
+      },
+    });
+    expect(editors.hasLiveDecorations()).toBe(true);
+    expect(() => editors.setLiveDecorations(uri, "vern.marks", ranges)).not.toThrow();
+
+    // Detach turns live decorations back into a no-op.
+    editors.detach();
+    expect(editors.hasLiveDecorations()).toBe(false);
+    expect(() => editors.setLiveDecorations(uri, "vern.marks", [])).not.toThrow();
+  });
 });

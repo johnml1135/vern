@@ -1,9 +1,10 @@
-import type { FwmdApi, LiveEditor } from "@vern/extract/fwmd-api";
+import type { FwmdApi, LiveDecorationRange, LiveEditor } from "@vern/extract/fwmd-api";
 import * as vscode from "vscode";
 
 /**
  * What a feature may ask of an editor. A `vscode.TextEditor` is one as it stands; FieldWorks Markdown's Rich editor
- * is one too (`live`), which has no decorations and no `revealRange` of its own.
+ * is one too (`live`), which has `revealRange` through `Editors.reveal` and (on FWMD 0.8.0+) inline decorations
+ * through `Editors.setLiveDecorations`.
  */
 export interface EditorView {
   readonly document: vscode.TextDocument;
@@ -27,8 +28,9 @@ const LIVE_MEMBERS = [
   "onDidChangeLiveEditorVisibleRanges",
 ] as const;
 
-/** The members of FwmdApi that follow and drive the Rich editor. FWMD 0.2.0 has none, so `attach` tests for them. */
-type LiveApi = Pick<FwmdApi, (typeof LIVE_MEMBERS)[number]>;
+/** The members of FwmdApi that follow and drive the Rich editor. FWMD 0.2.0 has none; `setDecorations` (0.8.0+) stays optional. */
+type LiveApi = Pick<FwmdApi, (typeof LIVE_MEMBERS)[number]> &
+  Partial<Pick<FwmdApi, "setDecorations">>;
 
 const viewOf = (e: LiveEditor): EditorView => ({
   live: true,
@@ -132,6 +134,29 @@ export class Editors implements vscode.Disposable {
       return (await this.#api?.revealRange(uri, range)) ?? false;
     } catch {
       return false;
+    }
+  }
+
+  /** Whether the attached FieldWorks Markdown supports inline decorations in Rich editors (0.8.0+). */
+  hasLiveDecorations(): boolean {
+    return typeof this.#api?.setDecorations === "function";
+  }
+
+  /**
+   * Sets inline decorations in any Rich editor showing `uri`, scoped to `owner`.
+   * No-op when not attached or on older FieldWorks Markdown without `setDecorations`.
+   */
+  setLiveDecorations(
+    uri: vscode.Uri | string,
+    owner: string,
+    ranges: readonly LiveDecorationRange[],
+  ): void {
+    const fn = this.#api?.setDecorations;
+    if (typeof fn !== "function") return;
+    try {
+      fn.call(this.#api, uri, owner, ranges);
+    } catch {
+      // Defensive against dispose/extension races in FWMD.
     }
   }
 

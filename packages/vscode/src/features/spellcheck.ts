@@ -338,6 +338,11 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
     else outlined.delete(key);
     for (const e of vscode.window.visibleTextEditors)
       if (e.document.uri.toString() === key) e.setDecorations(markType, ranges);
+    deps.shown.editors.setLiveDecorations(
+      doc.uri,
+      "vern.marks",
+      ranges.map((range) => ({ range, style: "box", color: "editorWarning.foreground" })),
+    );
   };
 
   const patchWordLists = async (
@@ -486,7 +491,10 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
       collection.delete(d.uri);
       paintMarks(d, []);
     } else {
-      collection.delete(vscode.Uri.parse(key));
+      const uri = vscode.Uri.parse(key);
+      collection.delete(uri);
+      outlined.delete(key);
+      deps.shown.editors.setLiveDecorations(uri, "vern.marks", []);
     }
   }
 

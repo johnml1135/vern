@@ -572,11 +572,19 @@ async function setup(
   const shares: { document: unknown; share: AcceptedShare | undefined }[] = [];
   const textEditors = (doc: { uri: { toString(): string } }) =>
     h.state.editors.filter((e) => e.document.uri.toString() === doc.uri.toString());
+  const editors = new Editors();
   const deps = {
     shown: {
       textEditors,
-      views: textEditors,
-      editors: new Editors(),
+      views: (doc: { uri: { toString(): string } }) => [
+        ...textEditors(doc),
+        ...editors
+          .live()
+          .filter(
+            (e) => e.visibleRanges.length > 0 && e.document.uri.toString() === doc.uri.toString(),
+          ),
+      ],
+      editors,
     } as unknown as Pick<ShownDocuments, "textEditors" | "views" | "editors">,
     analysis: () => ({ isVernDocument: () => true }) as never,
     languages,
@@ -640,7 +648,7 @@ async function setup(
   const feature = register(ctx as never, deps);
   feature.onAccepted((e) => shares.push(e));
   ctx.subscriptions.push(feature.watchLists());
-  return { feature, engineChanged, langChanged, asks, shares, openDocs, wordLists, logs };
+  return { feature, engineChanged, langChanged, asks, shares, openDocs, wordLists, logs, editors };
 }
 
 describe("features/spellcheck lifecycle", () => {
@@ -919,6 +927,120 @@ describe("features/spellcheck severity, ignore, hold-back, degradation, and fix-
     }[];
     expect(last.map((r) => [r.start.character, r.end.character])).toEqual([[6, 7]]);
     expect(text.slice(6, 7)).toBe("\u0436");
+  });
+
+  it("sends vern.marks box decorations to FWMD 0.8.0 Rich editors, hides while typing, redraws on caret exit, and clears on close", async () => {
+    const text = "ok ab\u0436d";
+    const { editors } = await setup((w) =>
+      w === "ok"
+        ? { status: "accepted" }
+        : {
+            status: "incomplete",
+            limits: ["invalid_shape"],
+            foreignLetters: [{ at: 2, letter: "\u0436", script: "Cyrl" }],
+          },
+    );
+    const d = mkDoc("rich-marks.fw.md", 1, text, "markdown");
+    const liveCalls: {
+      uri: string;
+      owner: string;
+      ranges: { style: string; color?: string; range: vscode.Range }[];
+    }[] = [];
+    const emit = () => ({ event: () => ({ dispose() {} }), fire: () => {} });
+    const selEvent = h.on("liveSel");
+    const liveEditor = {
+      document: d,
+      documentVersion: 1,
+      selection: new vscode.Selection(new vscode.Position(0, 0), new vscode.Position(0, 0)),
+      visibleRanges: [
+        new vscode.Range(new vscode.Position(0, 0), new vscode.Position(0, text.length)),
+      ],
+      viewColumn: 1,
+    };
+    const api = {
+      apiVersion: 1,
+      visibleLiveEditors: [liveEditor],
+      getActiveLiveEditor: () => liveEditor,
+      revealRange: async () => true,
+      onDidChangeVisibleLiveEditors: emit().event,
+      onDidChangeActiveLiveEditor: emit().event,
+      onDidChangeLiveEditorSelection: selEvent,
+      onDidChangeLiveEditorVisibleRanges: emit().event,
+      setDecorations: (
+        uri: vscode.Uri | string,
+        owner: string,
+        ranges: { style: string; color?: string; range: vscode.Range }[],
+      ) => {
+        liveCalls.push({ uri: typeof uri === "string" ? uri : uri.toString(), owner, ranges });
+      },
+    };
+    editors.attach(api);
+
+    await shown(d);
+    const painted = liveCalls.filter((c) => c.owner === "vern.marks").at(-1);
+    expect(painted?.uri).toBe(d.uri.toString());
+    expect(
+      painted?.ranges.map((r) => [
+        r.range.start.character,
+        r.range.end.character,
+        r.style,
+        r.color,
+      ]),
+    ).toEqual([[5, 6, "box", "editorWarning.foreground"]]);
+
+    // Typing inside the word hides the box (hold-back), and moving caret away redraws it.
+    liveCalls.length = 0;
+    d.version = 2;
+    d.text = "ok ab\u0436dx";
+    fire("change", {
+      document: d,
+      contentChanges: [
+        {
+          range: new vscode.Range(new vscode.Position(0, 7), new vscode.Position(0, 7)),
+          rangeOffset: 7,
+          rangeLength: 0,
+          text: "x",
+        },
+      ],
+    });
+    liveEditor.documentVersion = 2;
+    liveEditor.selection = new vscode.Selection(
+      new vscode.Position(0, 8),
+      new vscode.Position(0, 8),
+    );
+    fire("liveSel", liveEditor);
+    const hidden = liveCalls.filter((c) => c.owner === "vern.marks").at(-1);
+    expect(hidden?.ranges).toEqual([]);
+
+    liveCalls.length = 0;
+    liveEditor.selection = new vscode.Selection(
+      new vscode.Position(0, 0),
+      new vscode.Position(0, 0),
+    );
+    fire("liveSel", liveEditor);
+    const redrawn = liveCalls.filter((c) => c.owner === "vern.marks").at(-1);
+    expect(
+      redrawn?.ranges.map((r) => [r.range.start.character, r.range.end.character, r.style]),
+    ).toEqual([[5, 6, "box"]]);
+
+    // Closing the document clears vern.marks.
+    liveCalls.length = 0;
+    d.isClosed = true;
+    fire("close", d);
+    const cleared = liveCalls.filter((c) => c.owner === "vern.marks").at(-1);
+    expect(cleared?.uri).toBe(d.uri.toString());
+    expect(cleared?.ranges).toEqual([]);
+
+    // Re-mark and delete via renameFiles (clearMarked with doc undefined uses Uri.parse).
+    const d2 = mkDoc("deleted-marks.fw.md", 1, text, "markdown");
+    liveEditor.document = d2;
+    liveEditor.documentVersion = 1;
+    await shown(d2);
+    liveCalls.length = 0;
+    fire("renameFiles", { files: [{ oldUri: d2.uri }] });
+    const clearedOnDelete = liveCalls.filter((c) => c.owner === "vern.marks").at(-1);
+    expect(clearedOnDelete?.uri).toBe(d2.uri.toString());
+    expect(clearedOnDelete?.ranges).toEqual([]);
   });
 
   it.each([

@@ -25,6 +25,7 @@ const h = vi.hoisted(() => {
     change: emitter(),
     active: emitter(),
     visibleRanges: emitter(),
+    visibleEditorsChanged: emitter(),
     configChange: emitter(),
     documents: [] as unknown[],
     activeEditor: undefined as unknown,
@@ -148,6 +149,7 @@ vi.mock("vscode", () => {
       },
       onDidChangeActiveTextEditor: h.active.on,
       onDidChangeTextEditorVisibleRanges: h.visibleRanges.on,
+      onDidChangeVisibleTextEditors: h.visibleEditorsChanged.on,
       createStatusBarItem: () => ({
         text: "",
         tooltip: "",
@@ -337,15 +339,24 @@ function setup(
   const onEditors = new vscode.EventEmitter<void>();
 
   const openDocs = new OpenDocuments<vscode.TextDocument>({ log: () => {}, source: textSourceOf });
+  const editors = new Editors();
   const textEditors = (doc: vscode.TextDocument) =>
     (h.visibleEditors as FakeEditor[]).filter(
       (e) => e.document.uri.toString() === doc.uri.toString(),
     ) as unknown as vscode.TextEditor[];
   const shown = {
-    editors: new Editors(),
-    views: textEditors,
+    editors,
+    views: (doc: vscode.TextDocument) => [
+      ...textEditors(doc),
+      ...editors
+        .live()
+        .filter(
+          (e) => e.visibleRanges.length > 0 && e.document.uri.toString() === doc.uri.toString(),
+        ),
+    ],
     isShown: (doc: vscode.TextDocument) =>
-      h.visibleEditors.some((e) => (e as FakeEditor).document === (doc as unknown)),
+      h.visibleEditors.some((e) => (e as FakeEditor).document === (doc as unknown)) ||
+      editors.live().some((e) => e.document === (doc as unknown)),
     documents: () =>
       (h.visibleEditors as FakeEditor[]).map((e) => e.document as unknown as vscode.TextDocument),
     textEditors,
@@ -353,6 +364,7 @@ function setup(
     onDidChangeEditors: onEditors.event,
     dispose: () => {},
   } as unknown as ShownDocuments;
+  editors.onDidChangeVisible(() => onEditors.fire());
 
   const languages: LanguageHost = {
     sourcesResolver: opts.sourcesResolver ?? (async () => () => ({ default: lang })),
@@ -382,6 +394,7 @@ function setup(
   return {
     feature,
     openDocs,
+    editors,
     hoverProvider,
     onChange,
     onAccepted,
@@ -420,6 +433,7 @@ describe("features/language-lens (Step 3)", () => {
     h.change.clear();
     h.active.clear();
     h.visibleRanges.clear();
+    h.visibleEditorsChanged.clear();
     h.configChange.clear();
   });
 
@@ -768,6 +782,117 @@ describe("features/language-lens (Step 3)", () => {
       share: { counts: [{ language: "ta", chars: 8, words: 1 }], unknown: 1, complete: true },
     });
     expect(t.feature.statusText()).toContain("of words known");
+    t.dispose();
+  });
+
+  it("sends vern.lens underlines with palette ThemeColors to FWMD 0.8.0 Rich editors and clears on disable, close, and project close", async () => {
+    const t = setup({ lensEnabled: true });
+    const doc = new MockTextDocument(
+      "/rich.fw.md",
+      "[vanakkam]{lang=ta} [hello]{lang=en}",
+      "markdown",
+    );
+    const liveCalls: {
+      uri: string;
+      owner: string;
+      ranges: { range: vscode.Range; style: string; color?: string }[];
+    }[] = [];
+    const rangeListeners = new Set<(e: unknown) => void>();
+    const liveEditor = {
+      document: doc,
+      documentVersion: 1,
+      selection: { start: new vscode.Position(0, 0), end: new vscode.Position(0, 0) },
+      visibleRanges: [new vscode.Range(new vscode.Position(0, 0), new vscode.Position(0, 36))],
+      viewColumn: 1,
+    };
+    const noopEvent = () => ({ dispose() {} });
+    t.editors.attach({
+      apiVersion: 1,
+      visibleLiveEditors: [liveEditor],
+      getActiveLiveEditor: () => liveEditor,
+      revealRange: async () => true,
+      onDidChangeVisibleLiveEditors: noopEvent,
+      onDidChangeActiveLiveEditor: noopEvent,
+      onDidChangeLiveEditorSelection: noopEvent,
+      onDidChangeLiveEditorVisibleRanges: (fn: (e: unknown) => void) => {
+        rangeListeners.add(fn);
+        return { dispose: () => void rangeListeners.delete(fn) };
+      },
+      setDecorations: (
+        uri: { toString(): string } | string,
+        owner: string,
+        ranges: { range: vscode.Range; style: string; color?: string }[],
+      ) => {
+        liveCalls.push({ uri: typeof uri === "string" ? uri : uri.toString(), owner, ranges });
+      },
+    });
+    h.documents = [doc];
+    t.openDocs.open(doc as never);
+    h.open.fire(doc);
+    await vi.advanceTimersByTimeAsync(10);
+
+    const painted = liveCalls.filter((c) => c.owner === "vern.lens").at(-1);
+    expect(painted?.uri).toBe(doc.uri.toString());
+    expect(painted?.ranges.map((r) => [r.style, r.color])).toEqual([
+      ["underline", "charts.blue"],
+      ["underline", "charts.orange"],
+    ]);
+
+    // Toggling the lens off clears vern.lens.
+    liveCalls.length = 0;
+    h.config["vern.languageLens"] = { enabled: false, codeLens: false };
+    h.configChange.fire({ affectsConfiguration: (s: string) => s === "vern.languageLens" });
+    expect(liveCalls.filter((c) => c.owner === "vern.lens").at(-1)?.ranges).toEqual([]);
+
+    // Re-enabling redraws from cached state.
+    liveCalls.length = 0;
+    h.config["vern.languageLens"] = { enabled: true, codeLens: false };
+    h.configChange.fire({ affectsConfiguration: (s: string) => s === "vern.languageLens" });
+    expect(liveCalls.filter((c) => c.owner === "vern.lens").at(-1)?.ranges).toHaveLength(2);
+
+    // Closing the project clears vern.lens.
+    liveCalls.length = 0;
+    t.setProjectOpen(false);
+    t.onChange.fire();
+    expect(liveCalls.filter((c) => c.owner === "vern.lens").at(-1)?.ranges).toEqual([]);
+
+    // Reopen project, then close document -> clears vern.lens.
+    t.setProjectOpen(true);
+    t.onChange.fire();
+    await vi.advanceTimersByTimeAsync(10);
+    liveCalls.length = 0;
+    h.close.fire(doc);
+    expect(liveCalls.filter((c) => c.owner === "vern.lens").at(-1)?.ranges).toEqual([]);
+    t.dispose();
+  });
+
+  it("ignores FWMD 0.7 without setDecorations when drawing lens on a Rich editor", async () => {
+    const t = setup({ lensEnabled: true });
+    const doc = new MockTextDocument("/rich-07.fw.md", "[vanakkam]{lang=ta}", "markdown");
+    const liveEditor = {
+      document: doc,
+      documentVersion: 1,
+      selection: { start: new vscode.Position(0, 0), end: new vscode.Position(0, 0) },
+      visibleRanges: [new vscode.Range(new vscode.Position(0, 0), new vscode.Position(0, 19))],
+      viewColumn: 1,
+    };
+    const noopEvent = () => ({ dispose() {} });
+    t.editors.attach({
+      apiVersion: 1,
+      visibleLiveEditors: [liveEditor],
+      getActiveLiveEditor: () => liveEditor,
+      revealRange: async () => true,
+      onDidChangeVisibleLiveEditors: noopEvent,
+      onDidChangeActiveLiveEditor: noopEvent,
+      onDidChangeLiveEditorSelection: noopEvent,
+      onDidChangeLiveEditorVisibleRanges: noopEvent,
+    });
+    expect(t.editors.hasLiveDecorations()).toBe(false);
+    h.documents = [doc];
+    t.openDocs.open(doc as never);
+    h.open.fire(doc);
+    await vi.advanceTimersByTimeAsync(10);
+    expect(t.feature.statusText()).toContain("ta");
     t.dispose();
   });
 });
