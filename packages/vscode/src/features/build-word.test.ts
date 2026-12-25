@@ -50,7 +50,10 @@ const outcome = {
   seeds: [],
 } satisfies GenerateOutcome;
 
-async function setup(restored: Promise<unknown> = Promise.resolve()) {
+async function setup(
+  restored: Promise<unknown> = Promise.resolve(),
+  readyEngine?: () => PanGlossEngine | undefined,
+) {
   const engine = new FakeEngine({ analyses: {}, known: [], generate: () => outcome });
   await engine.loadProject("/p");
   const open: { cachedPath: string | undefined } = { cachedPath: "/cache/one" };
@@ -68,6 +71,7 @@ async function setup(restored: Promise<unknown> = Promise.resolve()) {
       },
     } as never,
     ensureEngine: async () => slow.engine ?? { ok: true, value: engine },
+    ...(readyEngine ? { readyEngine } : {}),
     search: { searchMorphemes: async () => ({ kind: "no-project" }) },
     words: { controller: { scanned: undefined } as never },
     onProjectChanged: ((l: () => void) => {
@@ -157,5 +161,23 @@ describe("Build a Word follows the open project (#639)", () => {
     restore();
     await first;
     expect(answered).toHaveBeenCalledWith(expect.objectContaining({ project: "/cache/one" }));
+  });
+
+  it("uses entryFromEngine for entry.get when a ready engine supports lexiconEntry", async () => {
+    const item = {
+      id: "E1",
+      headword: { ta: "செல்" },
+      lexemeForm: { ta: "செல்" },
+      morphType: {},
+      allomorphs: [],
+      msas: [],
+      senses: [],
+    };
+    const eng = new FakeEngine({ analyses: {}, known: [], lexiconEntries: [item] });
+    await eng.loadProject("/cache/one");
+    await setup(Promise.resolve(), () => eng);
+    const entry = await (h.handlers?.["entry.get"]?.({ id: "e1" }) as Promise<unknown>);
+    expect(entry).toMatchObject({ id: "E1", headword: { ta: "செல்" }, entryRefs: [] });
+    expect(eng.lexiconEntryCalls).toEqual([{ entryIds: ["e1"] }]);
   });
 });

@@ -619,5 +619,21 @@ describe("headwordsFromEngine (PanGloss #1751)", () => {
       await headwordsFromEngine(readyFail, withMorphs(["e1"]), ws, { entry: indexEntry }),
     ).toEqual({ e1: "செல்" });
     expect(lexiconEntry).toHaveBeenCalledTimes(1);
+
+    // Aborted signal -> returns {} without falling back to ProjectIndex.entry
+    const ac = new AbortController();
+    ac.abort();
+    indexEntry.mockClear();
+    lexiconEntry.mockClear();
+    expect(
+      await headwordsFromEngine(
+        readyFail,
+        withMorphs(["e1"]),
+        ws,
+        { entry: indexEntry },
+        ac.signal,
+      ),
+    ).toEqual({});
+    expect(indexEntry).not.toHaveBeenCalled();
   });
 });

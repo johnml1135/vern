@@ -143,6 +143,7 @@ export async function headwordsFromEngine(
       return headwordsOf(analysis, (id) => byId.get(id.toLowerCase()), ws);
     }
   }
+  if (signal?.aborted) return {};
   return index ? headwordsOf(analysis, (id) => index.entry(id), ws) : {};
 }
 

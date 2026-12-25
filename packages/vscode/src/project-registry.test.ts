@@ -34,6 +34,7 @@ function makeRig(opts: {
   initialClosed?: boolean;
   initialListed?: string[];
   rawConfigured?: string[];
+  wsOf?: (project: string) => readonly { id: string; kind: "vern" | "analysis" }[] | undefined;
 }) {
   let seq = 0;
   const copyOf = (source: string) => {
@@ -79,6 +80,7 @@ function makeRig(opts: {
 
   let registry!: ProjectRegistry;
   registry = new ProjectRegistry({
+    ...(opts.wsOf ? { wsOf: opts.wsOf } : {}),
     primary: {
       get project() {
         return primaryHandle;
@@ -289,6 +291,30 @@ describe("ProjectRegistry project set and lifecycle events", () => {
     expect(r.registry.sourceOf(snap.entries[1]?.copy as string)).toBe(swh);
     expect(r.registry.catalog().map((c) => c.project)).toEqual(snap.entries.map((e) => e.copy));
     expect(r.events.map((e) => e.kind)).toEqual(["opened", "set-changed"]);
+  });
+
+  it("prefers live wsOf over index.ws() in catalog() and snapshot() (#1745)", async () => {
+    const r = makeRig({
+      files: {
+        [tam]: { copyPrefix: "/cache/tam", tags: ["ta"] },
+        [swh]: { copyPrefix: "/cache/swh", tags: ["sw"] },
+      },
+      wsOf: (copy) =>
+        copy.includes("/cache/tam/")
+          ? [{ id: "ta-Taml", kind: "vern" }]
+          : copy.includes("/cache/swh/")
+            ? [{ id: "sw-KE", kind: "vern" }]
+            : undefined,
+    });
+    expect(await r.registry.openPrimary(tam)).toBe(true);
+    r.setListed([swh]);
+    await r.registry.syncExtras();
+
+    expect(r.registry.catalog().map((c) => c.vernacular)).toEqual([["ta-Taml"], ["sw-KE"]]);
+    expect(r.registry.snapshot().entries.map((e) => e.vernacular)).toEqual([
+      ["ta-Taml"],
+      ["sw-KE"],
+    ]);
   });
 
   it("does not emit opened when re-picking the already open current primary project", async () => {

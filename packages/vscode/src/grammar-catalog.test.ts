@@ -124,6 +124,18 @@ describe("catalogOf", () => {
       { project: "swh#1", vernacular: ["swh"] },
     ]);
   });
+
+  it("prefers live wsOf over index.ws() when provided (#1745)", async () => {
+    const t = setup();
+    const extras = await t.projects.sync(["swh"]);
+    const open = { cachedPath: "ind#1", index: index("id") };
+    const wsOf = (p: string) =>
+      p === "swh#1" ? [{ id: "sw-KE", kind: "vern" as const }] : undefined;
+    expect(catalogOf(open, extras, wsOf)).toEqual([
+      { project: "ind#1", vernacular: ["id"] },
+      { project: "swh#1", vernacular: ["sw-KE"] },
+    ]);
+  });
 });
 
 describe("openSetChanges (#613)", () => {

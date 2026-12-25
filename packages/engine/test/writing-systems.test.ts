@@ -78,6 +78,22 @@ describe("wsInfoFromReady", () => {
       { id: "en", kind: "analysis", rtl: false, isDefault: false, ldml: "none" },
       { id: "fr", kind: "analysis", rtl: false, isDefault: true, ldml: "none" },
     ]);
+
+    // All explicit `default: false` still falls back to index 0 as default.
+    expect(
+      wsInfoFromReady({
+        writingSystems: {
+          vernacular: [
+            { tag: "ta", default: false },
+            { tag: "ta-Latn", default: false },
+          ],
+          analysis: [],
+        },
+      }),
+    ).toEqual([
+      { id: "ta", kind: "vern", rtl: false, isDefault: true, ldml: "none" },
+      { id: "ta-Latn", kind: "vern", rtl: false, isDefault: false, ldml: "none" },
+    ]);
   });
 });
 

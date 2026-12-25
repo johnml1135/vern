@@ -352,10 +352,9 @@ export async function searchEntryChoices(
         const res = await engine.lexiconEntry({ msaIds: [msaId] });
         if (res.ok) {
           const target = msaId.toLowerCase();
-          const item =
-            res.value.entries.find((e) =>
-              e.senses.some((s) => s.msaId?.toLowerCase() === target),
-            ) ?? res.value.entries[0];
+          const item = res.value.entries.find((e) =>
+            e.senses.some((s) => s.msaId?.toLowerCase() === target),
+          );
           return item ? [choiceOfLexiconItem(item, list, q.id, msaId)] : [];
         }
       } else {
@@ -365,8 +364,7 @@ export async function searchEntryChoices(
         const res = await engine.lexiconEntry({ entryIds: [entryId] });
         if (res.ok) {
           const target = entryId.toLowerCase();
-          const item =
-            res.value.entries.find((e) => e.id.toLowerCase() === target) ?? res.value.entries[0];
+          const item = res.value.entries.find((e) => e.id.toLowerCase() === target);
           if (!item) return suppliedChoice(supplied, entryId, q.id);
           return [choiceOfLexiconItem(item, list, q.id, msaId)];
         }

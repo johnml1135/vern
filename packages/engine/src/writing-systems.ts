@@ -38,8 +38,8 @@ export function wsInfoFromReady(
 ): WsInfo[] | undefined {
   const ws = ready?.writingSystems;
   if (!ws) return undefined;
-  const vernHasDefault = ws.vernacular.some((x) => x.default !== undefined);
-  const analysisHasDefault = ws.analysis.some((x) => x.default !== undefined);
+  const vernHasDefault = ws.vernacular.some((x) => x.default === true);
+  const analysisHasDefault = ws.analysis.some((x) => x.default === true);
   return [
     ...ws.vernacular.map((w, i) => toWsInfo(w, "vern", i, vernHasDefault)),
     ...ws.analysis.map((w, i) => toWsInfo(w, "analysis", i, analysisHasDefault)),

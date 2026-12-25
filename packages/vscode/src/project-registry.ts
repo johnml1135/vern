@@ -78,6 +78,8 @@ export interface ProjectRegistryDeps {
   onReopened?: () => void;
   /** Runs after the extra projects list changes so the host can sync folder watchers and change trackers. */
   onExtrasChanged?: (extras: readonly GrammarProject[]) => void;
+  /** Live writing systems from `ready.writingSystems` (`#1745`), preferred over `ProjectIndex.ws()` when ready. */
+  wsOf?: (project: string) => readonly { id: string; kind: "vern" | "analysis" }[] | undefined;
 }
 
 /** One open project in the ordered project set (`GLOSSARY.md`). Entry 0 is the default when a primary is open. */
@@ -305,7 +307,7 @@ export class ProjectRegistry implements Stoppable {
       primary.project && primary.index
         ? { cachedPath: primary.project.cachedPath, index: primary.index }
         : undefined;
-    return catalogOf(open, this.#extras);
+    return catalogOf(open, this.#extras, this.#deps.wsOf);
   }
 
   /** Ordered snapshot of the entire project set. */
@@ -319,7 +321,7 @@ export class ProjectRegistry implements Stoppable {
         source: primary.project.sourcePath,
         copy: primary.project.cachedPath,
         index: primary.index,
-        vernacular: vernacularOf(primary.index),
+        vernacular: vernacularOf(primary.index, this.#deps.wsOf?.(primary.project.cachedPath)),
         isDefault: true,
       });
     }
@@ -330,7 +332,7 @@ export class ProjectRegistry implements Stoppable {
         source: p.source,
         copy: p.handle.cachedPath,
         index: p.index,
-        vernacular: vernacularOf(p.index),
+        vernacular: vernacularOf(p.index, this.#deps.wsOf?.(p.handle.cachedPath)),
         isDefault: false,
       });
     }

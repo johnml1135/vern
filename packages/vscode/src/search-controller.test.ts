@@ -658,4 +658,22 @@ describe("entryChoices", () => {
     ]);
     expect(lexiconEntry).not.toHaveBeenCalled();
   });
+
+  it("rejects non-matching entries returned by lexiconEntry instead of falling back to entries[0]", async () => {
+    const wrongEntry = {
+      id: "other-entry",
+      headword: { id: "wrong" },
+      lexemeForm: { id: "wrong" },
+      morphType: {},
+      allomorphs: [],
+      msas: [{ id: "m-other", kind: "stem" as const }],
+      senses: [{ id: "s-other", msaId: "m-other", gloss: { en: "WRONG" }, posAbbr: { en: "n" } }],
+    };
+    const engine = {
+      state: { kind: "ready" as const, project: "/p", loadMs: 0, capabilities: ["lexiconEntry"] },
+      lexiconEntry: vi.fn(async () => ({ ok: true as const, value: { entries: [wrongEntry] } })),
+    };
+    expect(await searchEntryChoices(engine, index, { id: "entry:wanted-id" })).toEqual([]);
+    expect(await searchEntryChoices(engine, index, { id: "msa:wanted-msa" })).toEqual([]);
+  });
 });

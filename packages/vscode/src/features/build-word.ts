@@ -1,4 +1,4 @@
-import type { PanGlossEngine, Result } from "@vern/engine";
+import { entryFromEngine, type PanGlossEngine, type Result } from "@vern/engine";
 import type { WsInfo } from "@vern/fieldworks/types";
 import type { Api, BuildWordMorpheme, BuildWordState, Handlers, HostPush } from "@vern/ui/host";
 import * as vscode from "vscode";
@@ -15,6 +15,8 @@ const COMMAND = "vern.buildWord";
 export interface BuildWordDeps {
   session: ProjectSession;
   ensureEngine(): Promise<Result<PanGlossEngine>>;
+  /** Returns the open project's engine only when it is already ready (never spawns `serve`). */
+  readyEngine?: () => PanGlossEngine | undefined;
   /** Live writing systems from `ready.writingSystems` when the engine is ready (`#1745`). */
   writingSystems?: () => WsInfo[] | undefined;
   search: Pick<SearchFeature, "searchMorphemes">;
@@ -73,7 +75,7 @@ export function register(context: vscode.ExtensionContext, deps: BuildWordDeps):
       return null;
     },
     "search.morphemes": (params) => deps.search.searchMorphemes(params),
-    "entry.get": ({ id }) => deps.session.index?.entry(id),
+    "entry.get": ({ id }) => entryFromEngine(deps.readyEngine?.(), id, deps.session.index),
   };
 
   const page = {

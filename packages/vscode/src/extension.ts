@@ -20,6 +20,7 @@ import {
   wordListPath,
 } from "@vern/engine";
 import { openProject, ProjectIndex } from "@vern/fieldworks";
+import type { WsInfo } from "@vern/fieldworks/types";
 import type {
   Api,
   BuildWordMorpheme,
@@ -314,8 +315,10 @@ export function activate(context: vscode.ExtensionContext): VernApi {
   );
   context.subscriptions.push(session);
 
+  let registryWsOf: ((project: string) => WsInfo[] | undefined) | undefined;
   const registry = new ProjectRegistry({
     primary: session,
+    wsOf: (p) => registryWsOf?.(p),
     extras: {
       open: async (source) => {
         const handle = await openProject(source, { cacheDir: context.globalStorageUri.fsPath });
@@ -662,6 +665,8 @@ export function activate(context: vscode.ExtensionContext): VernApi {
           : `Vern: PanGloss refused the spelling dictionaries (${message}). None is used for this project.`,
       ),
   });
+
+  registryWsOf = (p) => engineSession.writingSystemsOf(p);
 
   /** The open project's cached copy and index, as a catalog entry. */
   const openGrammar = () =>
@@ -1754,6 +1759,7 @@ export function activate(context: vscode.ExtensionContext): VernApi {
   buildWord = registerBuildWord(context, {
     session,
     ensureEngine: () => engineFor(),
+    readyEngine: () => engineSession.readyEngine(cachedPath()),
     writingSystems: () => engineSession.writingSystemsOf(cachedPath()),
     search,
     words,

@@ -769,7 +769,11 @@ export function register(context: vscode.ExtensionContext, deps: SearchDeps): Se
     },
     "search.entries": (q) => hydrateEntries(q),
     "search.morphemes": (params) => searchMorphemes(params),
-    "entry.get": ({ id }) => entryFromEngine(deps.readyEngine?.(), id, deps.session.index),
+    "entry.get": async ({ id }) => {
+      const epoch = projectEpoch;
+      const entry = await entryFromEngine(deps.readyEngine?.(), id, deps.session.index);
+      return epoch === projectEpoch ? entry : undefined;
+    },
     "occurrence.open": async ({ occurrence }) => {
       await open(occurrence);
       return null;
