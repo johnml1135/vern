@@ -2,6 +2,7 @@
 // written to `<workspace>/.pangloss/roots.<lang>.json`. Never touches FieldWorks or the grammar.
 import {
   type Accepted,
+  type AcceptTarget,
   type ClassChoice,
   type ClassSignature,
   checkAgainstProject,
@@ -15,15 +16,24 @@ import { type StemStoreDeps, saveStems, storeTarget } from "../added-stems.ts";
 import { plural } from "../format.ts";
 import { samePath } from "../spell-ignore.ts";
 import {
+  type AddEachOptions,
   type AddManyOutcome,
   addEach,
   addManySummary,
   addOneMessage,
   entryOf,
   leftOutNotes,
+  lineOfFirstAddedEntry,
+  removeRootsById,
+  shouldPromptGloss,
+  stopReason,
   type UnknownRow,
+  undoRootsMessage,
   wordsOfProject,
 } from "../words-add-roots.ts";
+
+const OPEN_ROOTS_BUTTON = "Open roots file";
+const UNDO_BUTTON = "Undo";
 
 export interface RootsDeps {
   index(): ProjectIndex | undefined;
@@ -102,43 +112,97 @@ export function register(context: vscode.ExtensionContext, deps: RootsDeps): Roo
   };
 
   /**
-   * Saves each word as a root (`saveStems`: the roots file, then PanGloss's `lexicon`), then has the views read the
-   * words again, once. Also answers the entry and file of the last save, for Add Root on one word.
+   * Saves each word as a root (`saveStems`: the roots file, then PanGloss's `lexicon`) against the
+   * target captured at the start of the run so a mid-batch project switch can never write to the new
+   * project's roots file (#572).
    */
   async function save(
+    target: AcceptTarget,
     cached: string,
     words: readonly string[],
     cls: ClassSignature,
     gloss: string,
-    onWord?: (done: number) => void,
+    opts?: AddEachOptions,
   ) {
     let taken = false;
     let last: Accepted | undefined;
+    let rootsFilePath = "";
     const outcome = await addEach(
       words,
       cls,
       async (item) => {
         const saved = await saveStems(
-          { engineFor: deps.stems.engineFor, store: (p) => storeTarget(deps.stems, p) },
+          { engineFor: deps.stems.engineFor, store: () => ({ ok: true, value: target }) },
           cached,
           [{ ...item, gloss }],
         );
         if (saved.ok) {
           last = saved.value.written;
+          if (saved.value.written.path) rootsFilePath = saved.value.written.path;
           taken ||= saved.value.applied.ok;
         }
         return saved;
       },
-      onWord,
+      opts,
     );
-    if (taken) deps.lexiconTaken(cached);
-    return { outcome, last };
+    const stillSame =
+      deps.cachedPath() !== undefined && samePath(deps.cachedPath() ?? "") === samePath(cached);
+    if (taken && stillSame) deps.lexiconTaken(cached);
+    return { outcome, last, rootsFilePath, stillSame };
+  }
+
+  async function openRootsFile(filePath: string, ids: readonly string[]): Promise<void> {
+    const uri = vscode.Uri.file(filePath);
+    const doc = await vscode.workspace.openTextDocument(uri);
+    const line = lineOfFirstAddedEntry(doc.getText(), ids);
+    const pos = new vscode.Position(line, 0);
+    const range = new vscode.Range(pos, pos);
+    const editor = await vscode.window.showTextDocument(doc, { selection: range });
+    editor.revealRange(range, vscode.TextEditorRevealType.InCenterIfOutsideViewport);
+  }
+
+  async function undoBatch(
+    cached: string,
+    target: AcceptTarget,
+    addedIds: readonly string[],
+    classLabel: string,
+  ): Promise<void> {
+    const removed = removeRootsById(target, addedIds);
+    if (!removed.ok) {
+      void vscode.window.showWarningMessage(
+        `Vern: could not undo added roots: ${removed.error.message}`,
+      );
+      return;
+    }
+    const stillSame =
+      deps.cachedPath() !== undefined && samePath(deps.cachedPath() ?? "") === samePath(cached);
+    let syncedNote = "";
+    if (removed.value.removed.length > 0 && stillSame) {
+      const engine = await deps.stems.engineFor(cached);
+      if (engine.ok) {
+        const applied = await engine.value.lexicon(removed.value.document);
+        if (applied.ok) deps.lexiconTaken(cached);
+        else syncedNote = ` PanGloss could not be updated: ${applied.error.message}`;
+      } else {
+        syncedNote = ` PanGloss could not be updated: ${engine.error.message}`;
+      }
+      await deps.accepted();
+    } else if (removed.value.removed.length > 0 && !stillSame) {
+      syncedNote = " PanGloss will read the updated roots file when that project is opened.";
+    }
+    const message = undoRootsMessage(removed.value, classLabel, syncedNote);
+    report.appendLine(message);
+    void (
+      removed.value.missing.length > 0 || syncedNote !== ""
+        ? vscode.window.showWarningMessage
+        : vscode.window.showInformationMessage
+    )(message);
   }
 
   const show = (outcome: AddManyOutcome, message: string) => {
     report.appendLine(message);
     void (
-      outcome.refused.length > 0
+      outcome.refused.length > 0 || outcome.stopped !== undefined
         ? vscode.window.showWarningMessage
         : vscode.window.showInformationMessage
     )(message);
@@ -162,21 +226,49 @@ export function register(context: vscode.ExtensionContext, deps: RootsDeps): Roo
     if (!choice) return undefined;
     const ticked = await confirmWords(words, choice.label, leftOutNotes(elsewhere, leftOut));
     if (!ticked || ticked.length === 0) return undefined;
+    const capturedTarget = storeTarget(deps.stems, cached);
+    if (!capturedTarget.ok) {
+      void vscode.window.showErrorMessage(
+        `Vern: nothing was added: ${capturedTarget.error.message}`,
+      );
+      return undefined;
+    }
     // Asked before anything is written: with no engine no stem could be checked.
     const engine = await deps.stems.engineFor(cached);
     if (!engine.ok) {
       void vscode.window.showErrorMessage(`Vern: nothing was added: ${engine.error.message}`);
       return undefined;
     }
-    const { outcome } = await vscode.window.withProgress(
-      { location: vscode.ProgressLocation.Notification, title: "Vern: adding roots" },
-      (progress) =>
-        save(cached, ticked, choice.signature, "", (done) =>
-          progress.report({ message: `${done + 1} of ${ticked.length}` }),
-        ),
+    const { outcome, rootsFilePath, stillSame } = await vscode.window.withProgress(
+      {
+        location: vscode.ProgressLocation.Notification,
+        title: "Vern: adding roots",
+        cancellable: true,
+      },
+      (progress, token) =>
+        save(capturedTarget.value, cached, ticked, choice.signature, "", {
+          onWord: (done) => progress.report({ message: `${done + 1} of ${ticked.length}` }),
+          shouldStop: () => stopReason(token.isCancellationRequested, cached, deps.cachedPath()),
+        }),
     );
-    show(outcome, addManySummary(outcome, ticked.length, choice.label));
-    await deps.accepted();
+    const message = addManySummary(outcome, ticked.length, choice.label);
+    report.appendLine(message);
+    const buttons: string[] = [
+      ...(rootsFilePath ? [OPEN_ROOTS_BUTTON] : []),
+      ...(outcome.addedIds.length > 0 ? [UNDO_BUTTON] : []),
+    ];
+    const notify =
+      outcome.refused.length > 0 || outcome.stopped !== undefined
+        ? vscode.window.showWarningMessage
+        : vscode.window.showInformationMessage;
+    void notify(message, ...buttons).then((picked) => {
+      if (picked === OPEN_ROOTS_BUTTON && rootsFilePath) {
+        void openRootsFile(rootsFilePath, outcome.addedIds);
+      } else if (picked === UNDO_BUTTON) {
+        void undoBatch(cached, capturedTarget.value, outcome.addedIds, choice.label);
+      }
+    });
+    if (stillSame) await deps.accepted();
     return outcome;
   }
 
@@ -229,18 +321,34 @@ export function register(context: vscode.ExtensionContext, deps: RootsDeps): Roo
       if (!cached) return undefined;
       const stem = arg?.stem ?? (await vscode.window.showInputBox({ prompt: "Root (stem)" }));
       if (!stem?.trim()) return undefined;
-      const gloss =
-        // With arguments (tests) the gloss is optional and never prompted for.
-        (arg ? arg.gloss : await vscode.window.showInputBox({ prompt: "Gloss (optional)" })) ?? "";
       const choice = arg?.classId
         ? choices.find((c) => c.signature.pos?.id === arg.classId)
         : await pickClass(choices, leftOutNotes(0, arg?.leftOut ?? 0).join("; "));
       if (!choice) return undefined;
+      const glossInput = shouldPromptGloss(arg)
+        ? await vscode.window.showInputBox({
+            prompt: "Gloss (optional)",
+            placeHolder: "Meaning of the root, or press Enter to leave blank",
+          })
+        : (arg?.gloss ?? "");
+      if (glossInput === undefined) return undefined;
+      const gloss = glossInput.trim();
+      const target = storeTarget(deps.stems, cached);
+      if (!target.ok) {
+        void vscode.window.showErrorMessage(`Vern: nothing was added: ${target.error.message}`);
+        return undefined;
+      }
 
-      const { outcome, last } = await save(cached, [stem], choice.signature, gloss);
+      const { outcome, last, stillSame } = await save(
+        target.value,
+        cached,
+        [stem],
+        choice.signature,
+        gloss,
+      );
       show(outcome, addOneMessage(outcome, stem, choice.label, last?.path ?? ""));
       if (!last) return undefined;
-      await deps.accepted();
+      if (stillSame) await deps.accepted();
       return last.added[0] ?? entryOf(last.document, stem, choice.signature);
     }),
   );

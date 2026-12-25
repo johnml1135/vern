@@ -1,8 +1,20 @@
 // Add Root for several words at once (vern#541): one save per stem, each handed to PanGloss, and what it made of each.
 // PanGloss decides what a stem is and whether it can use it; nothing here checks or changes a word.
-import { type ClassSignature, inactiveReason, type Result, refusalNotice } from "@vern/engine";
+import {
+  type AcceptTarget,
+  type ClassSignature,
+  inactiveReason,
+  type LexiconDocument,
+  normalizeDocument,
+  type Result,
+  readRoots,
+  refusalNotice,
+  rootsRevision,
+  writeRoots,
+} from "@vern/engine";
 import { type Saved, saveNotice } from "./added-stems.ts";
 import { plural } from "./format.ts";
+import { samePath } from "./spell-ignore.ts";
 import type { WordRow } from "./words-controller.ts";
 import { rowFlags } from "./words-why.ts";
 
@@ -16,12 +28,44 @@ export interface Refusal {
   kind: "unusable" | "unasked" | "not-added" | "failed";
 }
 
+export type AddStopReason = "cancelled" | "project-switched" | "project-closed";
+
+export interface AddEachOptions {
+  onWord?: (done: number) => void;
+  /** Checked before each word; returning a reason stops the batch cleanly and records the remaining words. */
+  shouldStop?: () => AddStopReason | undefined;
+}
+
 export interface AddManyOutcome {
   added: string[];
+  /** Entry ids written by this batch (including refused-by-PanGloss saves), for Undo (#572). */
+  addedIds: string[];
   alreadyThere: string[];
   refused: Refusal[];
   /** What else the saves had to say (the roots file's fingerprint), each once. */
   notes: string[];
+  /** Set when the batch stopped before finishing all words (#572). */
+  stopped?: { reason: AddStopReason; remaining: string[] };
+}
+
+/** Whether `vern.addRoot` should ask for an optional gloss: yes when called interactively or from Words view without a preset gloss/classId (#571). */
+export function shouldPromptGloss(
+  arg: { gloss?: string | undefined; classId?: string | undefined } | undefined,
+): boolean {
+  return !arg || (arg.gloss === undefined && arg.classId === undefined);
+}
+
+/** Why a running batch must stop before the next word, or undefined to continue (#572). */
+export function stopReason(
+  cancelled: boolean,
+  startedProject: string,
+  currentProject: string | undefined,
+  normalize: (p: string) => string = samePath,
+): AddStopReason | undefined {
+  if (cancelled) return "cancelled";
+  if (currentProject === undefined) return "project-closed";
+  if (normalize(currentProject) !== normalize(startedProject)) return "project-switched";
+  return undefined;
 }
 
 /** PanGloss's answers that are about what it was sent; any other error means it was not heard from. */
@@ -39,11 +83,22 @@ export async function addEach(
   words: readonly string[],
   cls: ClassSignature,
   save: (item: { stem: string; gloss: string; class: ClassSignature }) => Promise<Result<Saved>>,
-  onWord?: (done: number) => void,
+  opts?: AddEachOptions,
 ): Promise<AddManyOutcome> {
-  const out: AddManyOutcome = { added: [], alreadyThere: [], refused: [], notes: [] };
+  const out: AddManyOutcome = {
+    added: [],
+    addedIds: [],
+    alreadyThere: [],
+    refused: [],
+    notes: [],
+  };
   for (const [i, word] of words.entries()) {
-    onWord?.(i);
+    const stop = opts?.shouldStop?.();
+    if (stop) {
+      out.stopped = { reason: stop, remaining: words.slice(i) };
+      break;
+    }
+    opts?.onWord?.(i);
     try {
       const r = await save({ stem: word, gloss: "", class: cls });
       if (!r.ok) {
@@ -51,6 +106,10 @@ export async function addEach(
         continue;
       }
       const { written, applied, fingerprint } = r.value;
+      const writtenEntry = written.added[0];
+      if (writtenEntry && !out.addedIds.includes(writtenEntry.id)) {
+        out.addedIds.push(writtenEntry.id);
+      }
       if (!applied.ok) {
         out.refused.push(
           REFUSALS.has(applied.error.code)
@@ -59,7 +118,7 @@ export async function addEach(
         );
         continue;
       }
-      const entry = written.added[0] ?? entryOf(written.document, word, cls);
+      const entry = writtenEntry ?? entryOf(written.document, word, cls);
       const why = entry && inactiveReason(applied.value, entry.id);
       if (why) out.refused.push({ word, reason: why, kind: "unusable" });
       else (written.added.length > 0 ? out.added : out.alreadyThere).push(word);
@@ -79,6 +138,82 @@ export async function addEach(
     }
   }
   return out;
+}
+
+export interface RemovedRoots {
+  document: LexiconDocument;
+  removed: string[];
+  /** Entry ids that were no longer in the file (e.g. already removed by hand). */
+  missing: string[];
+  path: string;
+}
+
+/**
+ * Removes entries matching the exact ids from `.pangloss/roots.<lang>.json` in one write (#572),
+ * guarded by the revision read so concurrent edits are refused rather than overwritten.
+ */
+export function removeRootsById(
+  target: AcceptTarget,
+  ids: readonly string[],
+): Result<RemovedRoots> {
+  const revision = rootsRevision(target.workspaceDir, target.lang);
+  if (!revision.ok) return revision;
+  const read = readRoots(target.workspaceDir, target.lang);
+  if (!read.ok) return read;
+  if (!read.value) {
+    return {
+      ok: false,
+      error: { code: "no_roots", message: "the roots file does not exist" },
+    };
+  }
+  if (ids.length === 0) {
+    return { ok: true, value: { document: read.value, removed: [], missing: [], path: "" } };
+  }
+  const idSet = new Set(ids);
+  const removed = read.value.entries.filter((e) => idSet.has(e.id)).map((e) => e.id);
+  const removedSet = new Set(removed);
+  const missing = ids.filter((id) => !removedSet.has(id));
+  const nextDoc = normalizeDocument({
+    ...read.value,
+    entries: read.value.entries.filter((e) => !idSet.has(e.id)),
+  });
+  if (removed.length === 0) {
+    return { ok: true, value: { document: nextDoc, removed: [], missing, path: "" } };
+  }
+  const written = writeRoots(target.workspaceDir, target.lang, nextDoc, {
+    expectedRevision: revision.value,
+    ...(target.projectPath ? { projectPath: target.projectPath } : {}),
+  });
+  if (!written.ok) return written;
+  return { ok: true, value: { document: nextDoc, removed, missing, path: written.value } };
+}
+
+/** Summary shown after clicking Undo on a multi-word Add Root batch (#572). */
+export function undoRootsMessage(
+  removed: Pick<RemovedRoots, "removed" | "missing">,
+  classLabel: string,
+  note = "",
+): string {
+  const head =
+    removed.removed.length === 0
+      ? `Vern: none of those ${classLabel} roots are still in the roots file; nothing changed.`
+      : `Vern: undid ${plural(removed.removed.length, "added root")} (class ${classLabel}).`;
+  const missing =
+    removed.missing.length > 0
+      ? ` ${plural(removed.missing.length, "entry", "entries")} had already been removed.`
+      : "";
+  return `${head}${missing}${note}`;
+}
+
+/** The 0-based line of the first newly added entry id in a serialized roots file, or 0 if not found (#571). */
+export function lineOfFirstAddedEntry(text: string, ids: readonly string[]): number {
+  if (ids.length === 0) return 0;
+  const lines = text.split(/\r?\n/);
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i] ?? "";
+    if (ids.some((id) => line.includes(`"${id}"`))) return i;
+  }
+  return 0;
 }
 
 /** The entry of the roots file for a word and class, as `acceptRoots` matches them. */
@@ -123,11 +258,23 @@ function refusalLines(refused: readonly Refusal[]): string[] {
   });
 }
 
-/** The one message after a batch: how many were added, and every word that was not, with the reason. */
+const STOP_TEXT: Record<AddStopReason, string> = {
+  cancelled: "Stopped (cancelled)",
+  "project-switched": "Stopped because the active project was switched",
+  "project-closed": "Stopped because the active project was closed",
+};
+
+/** The one message after a batch: how many were added, whether it stopped early, and every word that was not, with the reason. */
 export function addManySummary(o: AddManyOutcome, total: number, classLabel: string): string {
+  const stoppedLine = o.stopped
+    ? [
+        `${STOP_TEXT[o.stopped.reason]}; ${plural(o.stopped.remaining.length, "word")} ${o.stopped.remaining.length === 1 ? "was" : "were"} not added: ${o.stopped.remaining.join(", ")}.`,
+      ]
+    : [];
   return withChannel(
     `Vern: added ${o.added.length} of ${plural(total, "word")} as roots, class ${classLabel}.`,
     [
+      ...stoppedLine,
       ...(o.alreadyThere.length > 0 ? [`Already there: ${o.alreadyThere.join(", ")}.`] : []),
       ...refusalLines(o.refused),
       ...o.notes,

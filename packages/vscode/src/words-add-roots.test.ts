@@ -9,6 +9,11 @@ import {
   addManySummary,
   addOneMessage,
   leftOutNotes,
+  lineOfFirstAddedEntry,
+  removeRootsById,
+  shouldPromptGloss,
+  stopReason,
+  undoRootsMessage,
   unknownRows,
   wordsOfProject,
 } from "./words-add-roots.ts";
@@ -47,12 +52,18 @@ describe("Add Root for several words", () => {
   it("sends the lexicon once per stem and writes them all with one class", async () => {
     const { fake, save, stems } = await setup();
     const o = await addEach(["ba", "cha", "da"], NOUN, save);
-    expect(o).toEqual({ added: ["ba", "cha", "da"], alreadyThere: [], refused: [], notes: [] });
+    expect(o.added).toEqual(["ba", "cha", "da"]);
+    expect(o.addedIds).toHaveLength(3);
+    expect(o.alreadyThere).toEqual([]);
+    expect(o.refused).toEqual([]);
+    expect(o.notes).toEqual([]);
+    expect(o.stopped).toBeUndefined();
     expect(fake.lexiconCalls).toBe(3);
     expect(stems()).toEqual(["ba", "cha", "da"]);
     const again = await addEach(["ba"], NOUN, save);
     expect(again.alreadyThere).toEqual(["ba"]);
     expect(again.added).toEqual([]);
+    expect(again.addedIds).toEqual([]);
   });
 
   it("keeps going past a word that fails or that PanGloss cannot use, and keeps the reason", async () => {
@@ -103,7 +114,11 @@ describe("Add Root for several words", () => {
       "Vern: added 0 of 2 words as roots, class Noun. Saved, but PanGloss cannot use: ba, cha: This grammar cannot hold added stems: no roots.",
     );
     expect(
-      addManySummary({ added: ["a"], alreadyThere: ["b"], refused: [], notes: [] }, 2, "Noun"),
+      addManySummary(
+        { added: ["a"], addedIds: ["id-a"], alreadyThere: ["b"], refused: [], notes: [] },
+        2,
+        "Noun",
+      ),
     ).toBe("Vern: added 1 of 2 words as roots, class Noun. Already there: b.");
   });
 
@@ -160,7 +175,7 @@ describe("Add Root for several words", () => {
   it("names the output channel early when the summary is too long for a notification", () => {
     const words = Array.from({ length: 60 }, (_, i) => `word${i}`);
     const long = addManySummary(
-      { added: [], alreadyThere: words, refused: [], notes: [] },
+      { added: [], addedIds: [], alreadyThere: words, refused: [], notes: [] },
       60,
       "Noun",
     );
@@ -192,5 +207,121 @@ describe("Add Root for several words", () => {
       "2 selected rows not an unknown word, left out",
     ]);
     expect(leftOutNotes(0, 0)).toEqual([]);
+  });
+
+  it("prompts for optional gloss on interactive and Words-view calls, but skips when tests pass classId or gloss (#571)", () => {
+    expect(shouldPromptGloss(undefined)).toBe(true);
+    expect(shouldPromptGloss({})).toBe(true);
+    expect(shouldPromptGloss({ gloss: undefined, classId: undefined })).toBe(true);
+    expect(shouldPromptGloss({ classId: "n" })).toBe(false);
+    expect(shouldPromptGloss({ gloss: "book" })).toBe(false);
+    expect(shouldPromptGloss({ gloss: "" })).toBe(false);
+  });
+
+  it("finds the line of the first newly added entry in serialized roots JSON (#571)", () => {
+    const json = JSON.stringify(
+      {
+        entries: [
+          { id: "old-1", stem: "alpha" },
+          { id: "new-1", stem: "beta" },
+        ],
+      },
+      null,
+      2,
+    );
+    const expectedLine = json.split("\n").findIndex((l) => l.includes('"new-1"'));
+    expect(lineOfFirstAddedEntry(json, ["new-1"])).toBe(expectedLine);
+    expect(lineOfFirstAddedEntry(json, ["missing"])).toBe(0);
+    expect(lineOfFirstAddedEntry(json, [])).toBe(0);
+  });
+
+  it("stops cleanly when cancelled or when the project switches or closes mid-batch (#572)", async () => {
+    const { save, stems } = await setup();
+    let cancelled = false;
+    const o = await addEach(
+      ["ba", "cha", "da"],
+      NOUN,
+      async (item) => {
+        const r = await save(item);
+        if (item.stem === "ba") cancelled = true;
+        return r;
+      },
+      { shouldStop: () => stopReason(cancelled, "/p", "/p") },
+    );
+    expect(o.added).toEqual(["ba"]);
+    expect(o.addedIds).toHaveLength(1);
+    expect(o.stopped).toEqual({ reason: "cancelled", remaining: ["cha", "da"] });
+    expect(stems()).toEqual(["ba"]);
+    expect(addManySummary(o, 3, "Noun")).toBe(
+      "Vern: added 1 of 3 words as roots, class Noun. Stopped (cancelled); 2 words were not added: cha, da.",
+    );
+
+    let current: string | undefined = "/p";
+    const switched = await addEach(
+      ["cha", "da", "fa"],
+      NOUN,
+      async (item) => {
+        const r = await save(item);
+        if (item.stem === "cha") current = "/other";
+        return r;
+      },
+      { shouldStop: () => stopReason(false, "/p", current) },
+    );
+    expect(switched.added).toEqual(["cha"]);
+    expect(switched.stopped).toEqual({ reason: "project-switched", remaining: ["da", "fa"] });
+    expect(addManySummary(switched, 3, "Noun")).toBe(
+      "Vern: added 1 of 3 words as roots, class Noun. Stopped because the active project was switched; 2 words were not added: da, fa.",
+    );
+
+    const closed = await addEach(["da"], NOUN, save, {
+      shouldStop: () => stopReason(false, "/p", undefined),
+    });
+    expect(closed.added).toEqual([]);
+    expect(closed.stopped).toEqual({ reason: "project-closed", remaining: ["da"] });
+    expect(addManySummary(closed, 1, "Noun")).toBe(
+      "Vern: added 0 of 1 word as roots, class Noun. Stopped because the active project was closed; 1 word was not added: da.",
+    );
+  });
+
+  it("removes only the exact entries added in a batch on Undo and reports already-removed ids (#572)", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "vern-undo-"));
+    dirs.push(dir);
+    const fake = new FakeEngine({ analyses: {}, known: [], stems: {} });
+    await fake.loadProject("/p");
+    const target = { workspaceDir: dir, lang: "sw", grammarName: "g", glossLanguage: "en" };
+    const save = (item: { stem: string; gloss: string; class: ClassSignature }) =>
+      saveStems(
+        {
+          engineFor: async () => ({ ok: true, value: fake }),
+          store: () => ({ ok: true, value: target }),
+        },
+        "/p",
+        [item],
+      );
+
+    const initial = await addEach(["keep"], NOUN, save);
+    expect(initial.addedIds).toHaveLength(1);
+    const batch = await addEach(["ba", "cha", "keep"], NOUN, save);
+    expect(batch.added).toEqual(["ba", "cha"]);
+    expect(batch.alreadyThere).toEqual(["keep"]);
+    expect(batch.addedIds).toHaveLength(2);
+
+    const undone = removeRootsById(target, batch.addedIds);
+    expect(undone.ok).toBe(true);
+    if (!undone.ok) return;
+    expect([...undone.value.removed].sort()).toEqual([...batch.addedIds].sort());
+    expect(undone.value.missing).toEqual([]);
+    const after = readRoots(dir, "sw");
+    expect(after.ok && after.value?.entries.map((e) => e.stem)).toEqual(["keep"]);
+    expect(undoRootsMessage(undone.value, "Noun")).toBe("Vern: undid 2 added roots (class Noun).");
+
+    const again = removeRootsById(target, batch.addedIds);
+    expect(again.ok).toBe(true);
+    if (!again.ok) return;
+    expect(again.value.removed).toEqual([]);
+    expect(again.value.missing).toEqual(batch.addedIds);
+    expect(undoRootsMessage(again.value, "Noun")).toBe(
+      "Vern: none of those Noun roots are still in the roots file; nothing changed. 2 entries had already been removed.",
+    );
   });
 });
