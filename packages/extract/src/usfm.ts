@@ -91,6 +91,53 @@ function resolveMarkerOffset(
 const markerSpaceLen = (text: string): number =>
   text[0] === "\r" && text[1] === "\n" ? 2 : isSpace(text[0]) ? 1 : 0;
 
+const UNCLOSED_MILESTONE_RE = /^\\([A-Za-z][A-Za-z0-9]*-[se])(?=[\s|]|$)/;
+const ATTR_PAIR_RE = /^[A-Za-z][A-Za-z0-9_-]*[ \t]*=[ \t]*"[^"]*"/;
+const ATTR_UNCLOSED_RE = /^[A-Za-z][A-Za-z0-9_-]*[ \t]*=[ \t]*(?:"[^"\r\n]*)?/;
+const BARE_ATTR_RE = /^[^\s\\]+/;
+
+/**
+ * Advances past optional USFM 3 milestone attributes (`|key="value" ...`, an unclosed attribute
+ * while typing, or a single bare `|value`) starting at `from`. Stops before trailing whitespace so
+ * prose after an unfinished milestone keeps its exact offset and single-space separation.
+ */
+function skipMilestoneAttrs(text: string, from: number): number {
+  let k = from;
+  while (k < text.length && (text[k] === " " || text[k] === "\t")) k++;
+  if (text[k] !== "|") return from;
+  k++;
+  while (k < text.length && (text[k] === " " || text[k] === "\t")) k++;
+  let consumed = 0;
+  let lastAttrEnd = k;
+  while (k < text.length) {
+    const rest = text.slice(k);
+    const pair = ATTR_PAIR_RE.exec(rest);
+    if (pair) {
+      k += pair[0].length;
+      lastAttrEnd = k;
+      consumed++;
+      while (k < text.length && (text[k] === " " || text[k] === "\t")) k++;
+      continue;
+    }
+    const unclosed = ATTR_UNCLOSED_RE.exec(rest);
+    if (unclosed) {
+      k += unclosed[0].length;
+      lastAttrEnd = k;
+      consumed++;
+      break;
+    }
+    if (consumed === 0) {
+      const bare = BARE_ATTR_RE.exec(rest);
+      if (bare) {
+        k += bare[0].length;
+        lastAttrEnd = k;
+      }
+    }
+    break;
+  }
+  return lastAttrEnd;
+}
+
 /** Base marker name without leading `+` (nesting prefix) or trailing `*` (closing suffix). */
 const baseName = (marker: string): string => {
   let s = marker;
@@ -150,7 +197,37 @@ export function extractUsfmBlock(raw: string, offset = 0, _context?: UsfmBlockCo
   let skipSpan: string | undefined;
   let skipLine = false;
   let pendingSpace = false;
+  // Unclosed non-stylesheet milestone (`\k-s`, `\zfoo-s`, ...) awaiting its attribute Text token.
+  let pendingMilestoneAttrs: { marker: string; start: number } | undefined;
   let cursor = 0;
+
+  const warnUnclosedMilestone = (marker: string, startAt: number, endAt: number) => {
+    if (skipLine || skipSpan) return;
+    diagnostics.push({
+      severity: "warning",
+      code: "usfm.unclosed-marker",
+      raw: [base + startAt, base + endAt],
+      message: `\\${marker} has no closing \\*`,
+    });
+  };
+
+  const flushPendingMilestone = () => {
+    if (!pendingMilestoneAttrs) return;
+    const pm = pendingMilestoneAttrs;
+    pendingMilestoneAttrs = undefined;
+    warnUnclosedMilestone(pm.marker, pm.start, pm.start + pm.marker.length + 1);
+  };
+
+  const skipRedundantHorizontalSpace = (text: string, from: number): number => {
+    const target = note ? note.units : units;
+    const last = target[target.length - 1];
+    if (from < text.length && isSpace(text[from]) && (!last || isSpace(last.text))) {
+      let k = from;
+      while (k < text.length && (text[k] === " " || text[k] === "\t")) k++;
+      return k;
+    }
+    return from;
+  };
 
   const pushUnit = (target: Unit[], text: string, at: number, len = 1, isBoundary = false) => {
     if (isBoundary) {
@@ -317,11 +394,38 @@ export function extractUsfmBlock(raw: string, offset = 0, _context?: UsfmBlockCo
         const nl = text.indexOf("\n", sliceStart);
         const cr = text.indexOf("\r", sliceStart);
         const eol = nl >= 0 && cr >= 0 ? Math.min(nl, cr) : nl >= 0 ? nl : cr >= 0 ? cr : -1;
-        if (eol < 0) continue;
+        if (eol < 0) {
+          pendingMilestoneAttrs = undefined;
+          continue;
+        }
         skipLine = false;
         const afterEol = text[eol] === "\r" && text[eol + 1] === "\n" ? eol + 2 : eol + 1;
-        if (afterEol >= text.length) continue;
+        if (afterEol >= text.length) {
+          pendingMilestoneAttrs = undefined;
+          continue;
+        }
         sliceStart = afterEol;
+        pendingMilestoneAttrs = undefined;
+      }
+
+      if (pendingMilestoneAttrs) {
+        const pm = pendingMilestoneAttrs;
+        pendingMilestoneAttrs = undefined;
+        const attrEnd = skipMilestoneAttrs(text, sliceStart);
+        warnUnclosedMilestone(pm.marker, pm.start, start + attrEnd);
+        sliceStart = skipRedundantHorizontalSpace(text, attrEnd);
+      } else if (!skipSpan && text.charCodeAt(sliceStart) === 92) {
+        // `UsfmTokenizer` emits unclosed stylesheet milestones (`\qt-s`, `\qt1-s`, `\ts-s`, ...)
+        // as standalone Text tokens starting with `\`; strip the marker and attributes, warn, and
+        // keep any prose that follows on the same token.
+        const ms = UNCLOSED_MILESTONE_RE.exec(text.slice(sliceStart));
+        const prevChar = start + sliceStart > 0 ? src.charCodeAt(start + sliceStart - 1) : -1;
+        if (ms && prevChar !== 92) {
+          const marker = ms[1] as string;
+          const attrEnd = skipMilestoneAttrs(text, sliceStart + ms[0].length);
+          warnUnclosedMilestone(marker, start + sliceStart, start + attrEnd);
+          sliceStart = skipRedundantHorizontalSpace(text, attrEnd);
+        }
       }
 
       const body = sliceStart > 0 ? text.slice(sliceStart) : text;
@@ -347,6 +451,8 @@ export function extractUsfmBlock(raw: string, offset = 0, _context?: UsfmBlockCo
       continue;
     }
 
+    flushPendingMilestone();
+
     const rawMarker = t.marker ?? "";
     const tokStart = resolveMarkerOffset(src, rawMarker, guess, cursor);
     const name = baseName(rawMarker);
@@ -357,24 +463,44 @@ export function extractUsfmBlock(raw: string, offset = 0, _context?: UsfmBlockCo
       /-[se]$/.test(name)
     ) {
       pendingSpace = false;
-      const endStar = src.indexOf("\\*", tokStart);
-      const endPos = endStar >= 0 ? endStar + 2 : tokStart + rawMarker.length + 1;
-      finishTokenEnd(endPos);
-      // `UsfmTokenizer` classifies non-`qt` milestones (`\k-s`, `\zfoo-s`, etc.) as `Unknown` and
-      // emits their attribute text and trailing `\*` as separate tokens; skip through `\*`.
       if (t.type === UsfmTokenType.Unknown) {
-        while (i + 1 < tokens.length) {
-          const next = tokens[i + 1] as (typeof tokens)[number];
+        // `UsfmTokenizer` classifies non-stylesheet milestones (`\k-s`, `\zfoo-s`, etc.) as
+        // `Unknown` and emits their attribute text and trailing `\*` as separate tokens.
+        // Peek only through adjacent Text/Attribute tokens so we stay O(N) and never jump past a
+        // paragraph or verse boundary to a stray `\*`.
+        let j = i + 1;
+        while (j < tokens.length) {
+          const next = tokens[j] as (typeof tokens)[number];
           if (next.type === UsfmTokenType.Text || next.type === UsfmTokenType.Attribute) {
-            i++;
+            j++;
             continue;
-          }
-          if (next.type === UsfmTokenType.End && next.marker === "*") {
-            i++;
           }
           break;
         }
+        const closer = tokens[j];
+        if (closer && closer.type === UsfmTokenType.End && closer.marker === "*") {
+          const closerGuess = tokGuess(closer.lineNumber, closer.columnNumber);
+          const closerStart = resolveMarkerOffset(
+            src,
+            "*",
+            closerGuess,
+            tokStart + rawMarker.length + 1,
+          );
+          finishTokenEnd(closerStart + 2);
+          i = j;
+          if (note) note.gap = true;
+          continue;
+        }
+        // Unclosed unknown milestone: strip only its marker and attribute section via the
+        // following Text token so trailing prose and later paragraphs are preserved.
+        finishTokenEnd(tokStart + rawMarker.length + 1);
+        pendingMilestoneAttrs = { marker: rawMarker, start: tokStart };
+        if (note) note.gap = true;
+        continue;
       }
+      const endStar = src.indexOf("\\*", tokStart);
+      const endPos = endStar >= 0 ? endStar + 2 : tokStart + rawMarker.length + 1;
+      finishTokenEnd(endPos);
       if (note) note.gap = true;
       continue;
     }
@@ -407,22 +533,24 @@ export function extractUsfmBlock(raw: string, offset = 0, _context?: UsfmBlockCo
       continue;
     }
 
-    // Any opening marker after a SKIP_LINE stays skipped until EOL (Wait: `\id GEN\n` moves skipLine off on `\n`).
-    if (skipLine) {
-      pendingSpace = false;
-      const nl = src.indexOf("\n", tokStart);
-      const cr = src.indexOf("\r", tokStart);
-      const eol = nl >= 0 && cr >= 0 ? Math.min(nl, cr) : nl >= 0 ? nl : cr >= 0 ? cr : src.length;
-      finishTokenEnd(eol);
-      continue;
-    }
-
     const isVerse = t.type === UsfmTokenType.Verse || name === "v";
     const isChapter = t.type === UsfmTokenType.Chapter || name === "c";
     const isBook = t.type === UsfmTokenType.Book || name === "id";
     // `\tr` is NOT a block cut (ADR 0005 §2), but it IS a paragraph/row boundary for closing unclosed spans.
     const isParagraphBreak =
       (name === "tr" || isBlockCutMarker(name)) && !rawMarker.startsWith("+");
+
+    // In USFM a line break is ordinary whitespace, so a SKIP_LINE ends at EOL or at the next
+    // paragraph, chapter, verse, book, or `\ts` marker while still skipping inline markers inside it.
+    if (skipLine) {
+      if (isVerse || isChapter || isBook || isParagraphBreak || name === "ts") {
+        skipLine = false;
+      } else {
+        pendingSpace = false;
+        finishTokenEnd(tokStart + rawMarker.length + 1);
+        continue;
+      }
+    }
 
     // Inside a note or figure, `\v`, `\c`, `\id`, or any paragraph marker closes it as unclosed.
     if (note && (isVerse || isChapter || isBook || isParagraphBreak)) {
@@ -467,18 +595,8 @@ export function extractUsfmBlock(raw: string, offset = 0, _context?: UsfmBlockCo
     if (SKIP_LINE.has(name)) {
       flushProse();
       role = "prose";
-      // Consume through end of line immediately (covers `\id GEN` where `data` is already read by tokenizer).
-      const eolN = src.indexOf("\n", tokStart);
-      const eolR = src.indexOf("\r", tokStart);
-      const eol =
-        eolN >= 0 && eolR >= 0 ? Math.min(eolN, eolR) : eolN >= 0 ? eolN : eolR >= 0 ? eolR : -1;
-      if (eol >= 0) {
-        skipLine = true;
-        pendingSpace = false;
-      } else {
-        skipLine = true;
-        pendingSpace = false;
-      }
+      skipLine = true;
+      pendingSpace = false;
       finishTokenEnd(tokStart + rawMarker.length + 1);
       continue;
     }
@@ -551,6 +669,7 @@ export function extractUsfmBlock(raw: string, offset = 0, _context?: UsfmBlockCo
     finishTokenEnd(tokStart + rawMarker.length + 1);
   }
 
+  flushPendingMilestone();
   if (note) closeNote(src.length, false);
   if (fig) closeFig(src.length, false);
   flushProse();

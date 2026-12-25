@@ -97,15 +97,24 @@ function* usfmCuts(
       if (bs < 0) break;
       if (skipToEol) {
         const nl = chunk.indexOf("\n", pos);
-        if (nl < 0 || nl > bs) {
-          if (nl < 0) break;
-          pos = nl + 1;
+        if (nl >= 0 && nl < bs) {
           skipToEol = false;
+          pos = nl + 1;
           continue;
         }
+        const m = USFM_MARKER_AT.exec(chunk.slice(bs, bs + 40));
+        if (m?.[1] !== "" || m[3] !== undefined || m[4] === "*") {
+          pos = bs + 1;
+          continue;
+        }
+        const name = m[2] as string;
+        if (!isBlockCutMarker(name) && name !== "v") {
+          pos = bs + m[0].length;
+          continue;
+        }
+        // In USFM a line break is ordinary whitespace, so a paragraph, chapter, book or verse
+        // marker ends a SKIP_LINE even without a newline.
         skipToEol = false;
-        pos = nl + 1;
-        continue;
       }
       const m = USFM_MARKER_AT.exec(chunk.slice(bs, bs + 40));
       if (!m) {
