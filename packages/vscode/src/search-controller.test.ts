@@ -252,6 +252,23 @@ describe("SearchController", () => {
     new SearchController(async () => ({ ok: true, value: outcome(0) }), onChange).cancel();
     expect(onChange).not.toHaveBeenCalled();
   });
+
+  it("replaceOutcome updates a finished search in place and ignores non-done states (#651)", async () => {
+    const { run, calls } = manual();
+    const onChange = vi.fn();
+    const c = new SearchController(run, onChange, "tam");
+    c.replaceOutcome(outcome(5));
+    expect(c.state.outcome).toBeUndefined();
+    expect(onChange).not.toHaveBeenCalled();
+    const p = c.start("AV");
+    calls[0]?.settle({ ok: true, value: outcome(2) });
+    await p;
+    onChange.mockClear();
+    const reduced = outcome(1);
+    c.replaceOutcome(reduced);
+    expect(c.state).toMatchObject({ status: "done", outcome: reduced, project: "tam" });
+    expect(onChange).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe("entryChoices", () => {

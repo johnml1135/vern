@@ -352,6 +352,83 @@ describe("Search when a project is added or removed (#650)", () => {
     expect(w.current().removed).toBeUndefined();
   });
 
+  it("removes only the gone project's hits and recomputes totals when the outcome carries byProject (#651)", async () => {
+    const w = setup();
+    w.extras.now = [second];
+    const routedOutcome: WorkspaceOutcome = {
+      hits: [
+        {
+          wordform: "செல்",
+          project: tam.sourcePath,
+          answer: "confirmed",
+          analyses: [],
+          occurrences: [],
+          occurrenceCount: 3,
+          perFile: { "a.txt": 3 },
+        },
+        {
+          wordform: "kitab",
+          project: second,
+          answer: "confirmed",
+          analyses: [],
+          occurrences: [],
+          occurrenceCount: 2,
+          perFile: { "b.fw.md": 2 },
+        },
+      ],
+      counts: { confirmed: 2, maybe: 0, no: 1, undecided: 0 },
+      tokens: { confirmed: 5, maybe: 0, no: 0, undecided: 0 },
+      deadlineSettled: 0,
+      files: 2,
+      skipped: [],
+      readErrors: [],
+      problemFiles: [],
+      wordforms: 3,
+      truncated: 0,
+      omitted: { files: 0, oversize: 0, overTotal: 0 },
+      resolved: [],
+      coverage: { words: { searched: 3, total: 3 }, files: { searched: 2, total: 2 } },
+      confirm: { survivors: 2, parsed: 2, stopped: false },
+      byProject: {
+        [tam.sourcePath]: {
+          counts: { confirmed: 1, maybe: 0, no: 1, undecided: 0 },
+          tokens: { confirmed: 3, maybe: 0, no: 0, undecided: 0 },
+          wordforms: 2,
+          omittedWords: 0,
+          truncated: 0,
+          prescreened: 0,
+          deadlineSettled: 0,
+          confirm: { survivors: 1, parsed: 1 },
+        },
+        [second]: {
+          counts: { confirmed: 1, maybe: 0, no: 0, undecided: 0 },
+          tokens: { confirmed: 2, maybe: 0, no: 0, undecided: 0 },
+          wordforms: 1,
+          omittedWords: 0,
+          truncated: 0,
+          prescreened: 0,
+          deadlineSettled: 0,
+          confirm: { survivors: 1, parsed: 1 },
+        },
+      },
+    };
+    await (await w.search("AV"))({ ok: true, value: routedOutcome });
+    w.added();
+    const after = w.current();
+    expect(after.status).toBe("done");
+    expect(after.removed).toEqual(["second"]);
+    expect(after.notSearched).toBeUndefined();
+    expect(after.outcome?.hits.map((x) => x.wordform)).toEqual(["செல்"]);
+    expect(after.outcome?.counts).toEqual({ confirmed: 1, maybe: 0, no: 1, undecided: 0 });
+    expect(after.outcome?.tokens).toEqual({ confirmed: 3, maybe: 0, no: 0, undecided: 0 });
+    expect(after.outcome?.wordforms).toBe(2);
+    // Adding the removed project back clears `removed` and surfaces `notSearched`.
+    w.added(second);
+    const back = w.current();
+    expect(back.removed).toBeUndefined();
+    expect(back.notSearched).toEqual(["second"]);
+  });
+
   it("keeps the results when a project added after the search is removed again", async () => {
     const w = setup();
     await (await w.search("AV"))();

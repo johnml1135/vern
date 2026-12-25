@@ -165,6 +165,13 @@ export class SearchController {
     this.#onChange();
   }
 
+  /** Replaces a finished search's outcome (e.g. dropping one removed project's hits, #651) and notifies the page. */
+  replaceOutcome(outcome: WorkspaceOutcome): void {
+    if (this.state.status !== "done") return;
+    this.state = { ...this.state, outcome };
+    this.#onChange();
+  }
+
   /** Tells the page the state changed in place (the host traced hits of the finished outcome, #284). */
   changed(): void {
     this.#onChange();

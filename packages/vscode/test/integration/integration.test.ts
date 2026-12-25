@@ -2351,10 +2351,16 @@ suite("vern integration on the tam sample", () => {
       await vscode.commands.executeCommand("vern.removeProject", { path: second });
       await until(
         () => api.searchState().removed?.[0] === "second",
-        "Search to drop the results that counted the removed project",
+        "Search to report the removed project (#650, #651)",
         60_000,
       );
-      assert.strictEqual(api.searchState().outcome, undefined);
+      // With per-project totals (#651), tam's hits stay and only the removed project's hits are gone.
+      assert.strictEqual(api.searchState().status, "done");
+      assert.ok((api.searchState().outcome?.hits.length ?? 0) > 0, "tam's hits remain");
+      assert.ok(
+        api.searchState().outcome?.hits.every((h) => h.project !== second),
+        "no hits from the removed project remain",
+      );
 
       // The Root finder, open while the project is added again, offers it and reads its words (#614).
       await vscode.commands.executeCommand("vern.rootFinder.focus");

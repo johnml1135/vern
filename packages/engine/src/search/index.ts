@@ -52,12 +52,14 @@ export {
   type ConfirmOutcome,
   type CoverageShare,
   DEFAULT_MAX_WORDFORMS,
+  type ProjectSearchTotals,
   type RoutedSearchDeps,
   type SearchCoverage,
   type SearchLimits,
   type WorkspaceDeps,
   type WorkspaceHit,
   type WorkspaceOutcome,
+  withoutProjects,
 } from "./workspace.ts";
 export {
   DEFAULT_SEARCH_LIMITS,

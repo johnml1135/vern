@@ -1235,4 +1235,14 @@ describe("SearchView when a project is added or removed (#650)", () => {
     fireEvent.click(screen.getByRole("button", { name: "Search again" }));
     expect(p.onRun).toHaveBeenCalledWith("AV");
   });
+
+  it("says only the removed project's hits were removed when other results remain (#651)", () => {
+    const p = view({ status: "done", query: "AV", outcome, removed: ["second"] });
+    expect(
+      screen.getByText("second was removed. Its hits were removed from these results."),
+    ).toBeTruthy();
+    expect(screen.getByRole("tree")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Search again" }));
+    expect(p.onRun).toHaveBeenCalledWith("AV");
+  });
 });

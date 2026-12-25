@@ -17,6 +17,7 @@ import { confirmWord, type SearchCounts, screenMorphemes, traceWord } from "./se
 import {
   lowerCase,
   ORDER,
+  type ProjectSearchTotals,
   type RoutedSearchDeps,
   type SearchLimits,
   type WorkspaceDeps,
@@ -111,6 +112,11 @@ interface Lane {
   /** Distinct wordforms the wordform limit left out of this lane (to say how many words, not only tokens). */
   omitted: Set<string>;
   counts: SearchCounts;
+  truncated: number;
+  prescreened: number;
+  deadlineSettled: number;
+  confirmSurvivors: number;
+  confirmParsed: number;
 }
 
 interface Survivor {
@@ -171,13 +177,33 @@ async function runStream(
     const counts: SearchCounts = { confirmed: 0, maybe: 0, no: 0, undecided: 0 };
     const tokens: SearchCounts = { confirmed: 0, maybe: 0, no: 0, undecided: 0 };
     const hits: WorkspaceHit[] = [];
+    const byProject: Record<string, ProjectSearchTotals> = {};
     let omittedWords = 0;
     for (const lane of lanes.values()) {
+      const laneTokens: SearchCounts = { confirmed: 0, maybe: 0, no: 0, undecided: 0 };
       for (const k of Object.keys(counts) as (keyof SearchCounts)[]) counts[k] += lane.counts[k];
       omittedWords += lane.omitted.size;
       for (const h of lane.hits.values()) {
         tokens[h.answer] += h.occurrenceCount;
+        laneTokens[h.answer] += h.occurrenceCount;
         hits.push(lane.project === undefined ? h : { ...h, project: lane.project });
+      }
+      if (source.routed && lane.project !== undefined) {
+        const laneUnsearched = lane.resolved.byStem && (lane.deps.addedStems?.size ?? 0) > 0;
+        byProject[lane.project] = {
+          counts: { ...lane.counts },
+          tokens: laneTokens,
+          wordforms: lane.seen.size,
+          omittedWords: lane.omitted.size,
+          truncated: lane.truncated,
+          prescreened: lane.prescreened,
+          deadlineSettled: lane.deadlineSettled,
+          confirm: {
+            survivors: confirming ? lane.confirmSurvivors : lane.survivors.size,
+            parsed: lane.confirmParsed,
+          },
+          ...(laneUnsearched ? { addedStemsUnsearched: true as const } : {}),
+        };
       }
     }
     hits.sort((a, b) => ORDER[a.answer] - ORDER[b.answer]);
@@ -200,6 +226,7 @@ async function runStream(
     );
     return {
       ...(unsearched ? { addedStemsUnsearched: true as const } : {}),
+      ...(source.routed ? { byProject } : {}),
       hits: listed,
       counts,
       deadlineSettled,
@@ -262,6 +289,7 @@ async function runStream(
     if (!r.ok) return r;
     lane.objects = r.value.objects;
     deadlineSettled += r.value.deadlineSettled;
+    lane.deadlineSettled += r.value.deadlineSettled;
     const rows = new Map(r.value.rows.map((row) => [row.wordform, row]));
     for (const w of words) {
       const own = rows.get(w);
@@ -336,8 +364,11 @@ async function runStream(
    */
   async function confirmSurvivors(): Promise<Result<void>> {
     const queue: { lane: Lane; word: string }[] = [];
-    for (const lane of lanes.values())
+    for (const lane of lanes.values()) {
+      lane.confirmSurvivors = lane.survivors.size;
+      lane.confirmParsed = 0;
       for (const word of lane.survivors.keys()) queue.push({ lane, word });
+    }
     const count = (item: { lane: Lane; word: string }) =>
       item.lane.hits.get(item.word)?.occurrenceCount ?? 0;
     queue.sort((x, y) => count(y) - count(x));
@@ -409,6 +440,7 @@ async function runStream(
         }
       }
       lane.survivors.delete(word);
+      lane.confirmParsed++;
       confirming.done++;
       progress();
       partial();
@@ -447,6 +479,7 @@ async function runStream(
       if (lane.seen.has(w)) continue;
       if (distinct >= limits.maxWordforms || (opts.admit && !opts.admit.has(w))) {
         truncated += f.count;
+        lane.truncated += f.count;
         lane.omitted.add(w);
         continue;
       }
@@ -516,6 +549,7 @@ async function runStream(
       });
       if (signal?.aborted) return cancelled();
       prescreened += found.prescreened;
+      lane.prescreened += found.prescreened;
       for (const err of found.errors) addError(err);
       take(lane, found.wordforms);
       if (lane.pending.size >= batchSize) {
@@ -556,6 +590,11 @@ const newLane = (
   survivors: new Map(),
   omitted: new Set(),
   counts: { confirmed: 0, maybe: 0, no: 0, undecided: 0 },
+  truncated: 0,
+  prescreened: 0,
+  deadlineSettled: 0,
+  confirmSurvivors: 0,
+  confirmParsed: 0,
 });
 
 /**

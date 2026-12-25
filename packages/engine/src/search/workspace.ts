@@ -63,6 +63,83 @@ export interface WorkspaceOutcome {
   confirm: ConfirmOutcome;
   /** A search by word class or meaning in a project with Added stems, whose words it did not look at (vern#707). */
   addedStemsUnsearched?: true;
+  /** Routed search only: totals per project so removing one can drop only its hits and recompute (#651). */
+  byProject?: Record<string, ProjectSearchTotals>;
+}
+
+/** One project's share of a routed search's totals (#651). File counts stay on `WorkspaceOutcome` because files are shared across projects. */
+export interface ProjectSearchTotals {
+  counts: SearchCounts;
+  tokens: SearchCounts;
+  wordforms: number;
+  omittedWords: number;
+  truncated: number;
+  prescreened: number;
+  deadlineSettled: number;
+  confirm: { survivors: number; parsed: number };
+  addedStemsUnsearched?: true;
+}
+
+/**
+ * Drops `removedProjects` from a routed search outcome and recomputes totals from `byProject` (#651).
+ * Returns `undefined` when totals are not split per project or when no searched project remains (the caller
+ * clears the whole outcome instead of stating wrong numbers).
+ */
+export function withoutProjects(
+  outcome: WorkspaceOutcome,
+  removedProjects: ReadonlySet<string>,
+): WorkspaceOutcome | undefined {
+  if (!outcome.byProject) return undefined;
+  const remaining = Object.entries(outcome.byProject).filter(([p]) => !removedProjects.has(p));
+  if (remaining.length === 0) return undefined;
+  const counts: SearchCounts = { confirmed: 0, maybe: 0, no: 0, undecided: 0 };
+  const tokens: SearchCounts = { confirmed: 0, maybe: 0, no: 0, undecided: 0 };
+  let wordforms = 0;
+  let omittedWords = 0;
+  let truncated = 0;
+  let prescreened = 0;
+  let deadlineSettled = 0;
+  let survivors = 0;
+  let parsed = 0;
+  let addedStemsUnsearched = false;
+  const byProject: Record<string, ProjectSearchTotals> = {};
+  for (const [p, t] of remaining) {
+    byProject[p] = t;
+    for (const k of Object.keys(counts) as (keyof SearchCounts)[]) {
+      counts[k] += t.counts[k];
+      tokens[k] += t.tokens[k];
+    }
+    wordforms += t.wordforms;
+    omittedWords += t.omittedWords;
+    truncated += t.truncated;
+    prescreened += t.prescreened;
+    deadlineSettled += t.deadlineSettled;
+    survivors += t.confirm.survivors;
+    parsed += t.confirm.parsed;
+    if (t.addedStemsUnsearched) addedStemsUnsearched = true;
+  }
+  const { addedStemsUnsearched: _oldAdded, ...rest } = outcome;
+  return {
+    ...rest,
+    ...(addedStemsUnsearched ? { addedStemsUnsearched: true as const } : {}),
+    hits: outcome.hits.filter((h) => !h.project || !removedProjects.has(h.project)),
+    counts,
+    tokens,
+    wordforms,
+    truncated,
+    ...(outcome.prescreened !== undefined ? { prescreened } : {}),
+    deadlineSettled,
+    coverage: {
+      words: { searched: wordforms, total: wordforms + omittedWords },
+      files: outcome.coverage.files,
+    },
+    confirm: {
+      survivors,
+      parsed,
+      stopped: outcome.confirm.stopped,
+    },
+    byProject,
+  };
 }
 
 /** Searched and total of one kind: both distinct words and files. A total that is more than searched means the answer is partial. */

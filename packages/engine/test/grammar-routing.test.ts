@@ -15,6 +15,7 @@ import {
   searchFilesRouted,
   vernacularMatcher,
   vernacularTagFor,
+  withoutProjects,
 } from "../src/index.ts";
 
 const SWH = "/cache/swh.fwdata";
@@ -205,6 +206,37 @@ describe("searchFilesRouted", () => {
     // livre (fr) matches no project: skipped, reported once for the file, not an error.
     expect(unrouted).toEqual([["mixed.xml", 1]]);
     expect(r.ok && r.value.readErrors).toEqual([]);
+  });
+
+  it("carries per-project totals so removing one project keeps the remaining hits and exact totals (#651)", async () => {
+    const t = routed();
+    const r = await searchFilesRouted(t.deps(), query, [MIXED]);
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    expect(Object.keys(r.value.byProject ?? {}).sort()).toEqual([IND, SWH].sort());
+    expect(r.value.byProject?.[SWH]?.wordforms).toBe(2);
+    expect(r.value.byProject?.[IND]?.wordforms).toBe(1);
+    expect(r.value.wordforms).toBe(3);
+
+    const onlyInd = withoutProjects(r.value, new Set([SWH]));
+    expect(onlyInd).toBeDefined();
+    expect(onlyInd?.hits.map((h) => [h.wordform, h.project])).toEqual([["buku", IND]]);
+    expect(onlyInd?.counts).toEqual(r.value.byProject?.[IND]?.counts);
+    expect(onlyInd?.tokens).toEqual(r.value.byProject?.[IND]?.tokens);
+    expect(onlyInd?.wordforms).toBe(1);
+    expect(onlyInd?.coverage.words).toEqual({ searched: 1, total: 1 });
+    expect(onlyInd?.coverage.files).toEqual(r.value.coverage.files);
+    expect(onlyInd?.confirm).toEqual({
+      ...(r.value.byProject?.[IND]?.confirm ?? { survivors: 0, parsed: 0 }),
+      stopped: r.value.confirm.stopped,
+    });
+    expect(Object.keys(onlyInd?.byProject ?? {})).toEqual([IND]);
+
+    // Removing the last remaining project returns undefined so the caller clears cleanly.
+    expect(onlyInd && withoutProjects(onlyInd, new Set([IND]))).toBeUndefined();
+    // An outcome without byProject cannot be split.
+    const { byProject: _bp, ...unsplit } = r.value;
+    expect(withoutProjects(unsplit, new Set([SWH]))).toBeUndefined();
   });
 
   it("falls back through the ordered set", async () => {

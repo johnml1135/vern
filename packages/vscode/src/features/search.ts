@@ -28,6 +28,7 @@ import {
   vernacularFilter,
   type WorkspaceDeps,
   type WorkspaceOutcome,
+  withoutProjects,
 } from "@vern/engine";
 import type { CodeExtractors, Diagnostic } from "@vern/extract";
 import {
@@ -566,14 +567,24 @@ export function register(context: vscode.ExtensionContext, deps: SearchDeps): Se
     }
     // Same-name disambiguation can flip when a sibling project is added or removed (#677, #702).
     setCurrentLabel();
-    // A project was added or removed (#650). Results of a search a removed one was open for go, whole: the counts
-    // and coverage cannot be split by project. Otherwise they stay, and the state says what they lack.
+    // A project was added or removed (#650, #651). If a finished routed search carries per-project totals,
+    // remove only the gone project's hits and recompute; otherwise clear the whole result rather than state wrong numbers.
     const open = new Set(e.set.sources);
     const gone = searched?.filter((s) => !open.has(s)) ?? [];
-    const { status } = controller.state;
+    const { status, outcome } = controller.state;
     if (gone.length === 0 || status === "idle" || status === "cancelled") {
       controller.changed();
       return;
+    }
+    if (status === "done" && outcome) {
+      const next = withoutProjects(outcome, new Set(gone));
+      if (next) {
+        traces.cancel();
+        searched = searched?.filter((s) => open.has(s));
+        removed = [...new Set([...(removed ?? []), ...gone])];
+        controller.replaceOutcome(next);
+        return;
+      }
     }
     forget();
     removed = gone;

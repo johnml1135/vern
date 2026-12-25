@@ -462,8 +462,11 @@ const suppressSearchDropdown = (v: string): boolean => {
   return t.startsWith("{") || t.includes("|") || /^(?:entry|msa|root\.class):/i.test(t);
 };
 
-function removedLine(names: readonly string[]): string {
-  const [was, it] = names.length === 1 ? ["was", "It was"] : ["were", "They were"];
+function removedLine(names: readonly string[], kept: boolean): string {
+  const [was, it, its] =
+    names.length === 1 ? ["was", "It was", "Its"] : ["were", "They were", "Their"];
+  if (kept)
+    return `${names.join(", ")} ${was} removed. ${its} hits were removed from these results.`;
   return `${names.join(", ")} ${was} removed. ${it} open for that search, so the results were cleared.`;
 }
 
@@ -685,7 +688,7 @@ export function SearchView({
       ) : null}
       {state.removed ? (
         <SearchAgain onClick={() => onRun(state.query)} disabled={running}>
-          {removedLine(state.removed)}
+          {removedLine(state.removed, state.outcome !== undefined)}
         </SearchAgain>
       ) : null}
       {state.status === "idle" && !state.removed ? (
