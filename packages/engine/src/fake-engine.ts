@@ -237,11 +237,12 @@ export class FakeEngine implements PanGlossEngine {
         ...(this.#data.noWordLists ? [] : ["wordLists"]),
         ...(this.#data.noTextPolicy ? [] : ["textPolicy"]),
         ...(this.#data.noClassify ? [] : ["classify"]),
+        ...(this.#data.noLexicon ? [] : ["lexiconSuppliedRoots"]),
         ...(this.#data.stems
           ? [
               "stems",
               ...(this.#data.noStemsBatch ? [] : [STEMS_BATCH_CAPABILITY]),
-              ...(this.#data.noLexicon ? [] : ["lexicon", "lexiconSuppliedRoots"]),
+              ...(this.#data.noLexicon ? [] : ["lexicon"]),
             ]
           : []),
       ],

@@ -28,7 +28,7 @@ export interface WorkspaceHit extends SearchHit {
   via?: "lowercase";
   /**
    * A confirmed hit whose morph line has not been traced yet (#284): a search settles every survivor untraced and a
-   * row is traced when it is shown (`traceHits`). `form` is the spelling the parse confirmed (the lowercase form for `via`).
+   * row is traced when it is shown (`traceHits`). `form` is the original surface spelling (`written-then-lower` handles casing).
    */
   untraced?: { form: string };
 }

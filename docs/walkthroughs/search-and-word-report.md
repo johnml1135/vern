@@ -77,22 +77,14 @@ Which searches find words built on stems you added in Vern (**Add Root**, the Ro
 | --- | --- |
 | A prefix or suffix, or its gloss | Found: their inflected forms are listed |
 | The stem itself, picked from the list (`entry:`) | Found: every word built on it |
-| A word class (`root.class:Verb`) | Not looked at |
-| A meaning a stem has, typed as a gloss | Not looked at |
+| A word class (`root.class:Verb`) | Found: matching Added stems are included via `lexiconSuppliedRoots` |
+| A meaning a stem has, typed as a gloss | Found: matching Added stems are included via `lexiconSuppliedRoots` |
 
 ![Search results for an Added stem: the stem and its two inflected forms, confirmed (light theme)](img/search-added-stems.light.png)
 ![The same, dark theme](img/search-added-stems.dark.png)
 
-- While a project has Added stems, Search can rule no word out before parsing it, so it parses every word and takes longer: an affix search of the public Tamil sample's 2,842 distinct words took about five times as long ([#706](https://github.com/johnml1135/vern/issues/706)). The page counts the words as it parses them, and you can cancel.
-- A search by word class or meaning still lists the words on FieldWorks stems, and says under the counts, on the first line of an export and in the Word Report that Added stems were not looked at. Their words are counted under **No**. To find them, pick the stem from the list ([#707](https://github.com/johnml1135/vern/issues/707)). A search that mixes the two kinds says it too.
-
-![A search by word class in a project with an Added stem: the note under the counts (light theme)](img/search-added-stems-class.light.png)
-![The same, dark theme](img/search-added-stems-class.dark.png)
-
-At the foot of the list, **No** does not say the grammar ruled all those words out: "PanGloss's grammar rules these words out, or they are built on stems you added, which this search did not look at. They are not listed".
-
-![The foot of the same search: No (930) and the sentence that some of those words may be built on Added stems (light theme)](img/search-added-stems-class-no.light.png)
-![The same, dark theme](img/search-added-stems-class-no.dark.png)
+- With PanGloss v0.53.0, the screen's supplied-root cascade overlay rules out non-matching words even when a project has Added stems, instead of sending every word to parse ([#706](https://github.com/johnml1135/vern/issues/706)).
+- Searches by word class (`root.class:`) and by meaning/gloss resolve active Added stems directly via `lexiconSuppliedRoots`, so their words are found and counted alongside FieldWorks stems, and the **No** section means the grammar ruled those words out ([#707](https://github.com/johnml1135/vern/issues/707)).
 
 ## When something goes wrong
 
@@ -111,4 +103,4 @@ At the foot of the list, **No** does not say the grammar ruled all those words o
 
 **Switching projects ([#644](https://github.com/johnml1135/vern/issues/644)).** Ana compares two related languages in one workspace: after she picks the other project, nothing on the page is from the first, so she cannot cite a count under the wrong name. Her typed query waits for her to press **Search**. Gap: there is no way to see the two projects' results side by side.
 
-**Added stems ([#592](https://github.com/johnml1135/vern/issues/592)).** Ana adds a name as a stem and then searches for a suffix: the words built on that name are in the list with the rest, so she can cite the count. When she searches by word class or meaning instead, a line under the counts says the name's words were not looked at. The **No** section says so too, so she does not report that the grammar rejects them. The Academic's export has them as rows. The Translator, who adds stems for names, finds them in the Word Report's morpheme section. Gaps: on a large corpus the Academic waits much longer once a stem exists ([#706](https://github.com/johnml1135/vern/issues/706)); a search by word class or meaning leaves Added stems out ([#707](https://github.com/johnml1135/vern/issues/707)).
+**Added stems ([#592](https://github.com/johnml1135/vern/issues/592)).** Ana adds a name as a stem and searches for a suffix, the stem itself, its word class, or its gloss: the words built on that name are in the list with the rest, so she can cite the count. The screen rules out unrelated words even when Added stems are present ([#706](https://github.com/johnml1135/vern/issues/706)), and word-class and meaning searches include Added stems via `lexiconSuppliedRoots` ([#707](https://github.com/johnml1135/vern/issues/707)). The Academic's export has them as rows. The Translator, who adds stems for names, finds them in the Word Report's morpheme section.
