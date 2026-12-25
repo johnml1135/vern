@@ -150,13 +150,13 @@ export declare function findCuts(block: string, at: PieceStart & {
     line?: number;
 }): Cut[] | null;
 /**
- * The cuts of `nextText` at `at`, reusing `prevCuts` when it is empty and the edit from `prevText` to `nextText`
- * cannot introduce a cut under markdown-it-fwmd's block rules (see `canSkipFindCuts()`). Otherwise delegates to
- * `findCuts(nextText, at)`.
+ * The cuts of `nextText` at `at`, reusing `prevCuts` when it is non-null and empty and the edit from `prevText` to
+ * `nextText` cannot introduce a cut under markdown-it-fwmd's block rules (see `canSkipFindCuts()`). When `prevCuts`
+ * is `null` or non-empty, delegates directly to `findCuts(nextText, at)`.
  *
  * `prevText` and `prevCuts` must come from the same `at` (same `context`, `offset`, `line`, `divs`, and `inside`).
  */
-export declare function updateCuts(prevText: string, prevCuts: readonly Cut[], nextText: string, at: PieceStart & {
+export declare function updateCuts(prevText: string, prevCuts: readonly Cut[] | null, nextText: string, at: PieceStart & {
     line?: number;
 }): Cut[] | null;
 /**

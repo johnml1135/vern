@@ -1,4 +1,4 @@
-// markdown-it-fwmd/runs (+ fwmdSyntax, matchWritingSystem) of johnml1135/Fieldworks-Markdown at d4124a9af44cc77b9787058d071bf03573485472. MIT; see LICENSE.
+// markdown-it-fwmd/runs (+ fwmdSyntax, matchWritingSystem) of johnml1135/Fieldworks-Markdown at c3f23402e3658351d006877b232e8f76e80b2763. MIT; see LICENSE.
 // Built by scripts/vendor-fwmd-runs.mjs. Do not edit.
 var __create = Object.create;
 var __defProp = Object.defineProperty;
@@ -1826,9 +1826,10 @@ function hasOpener(text) {
   }
   return OPEN.test(text.slice(i));
 }
+var inTable = (state) => state.parentType === "table";
 function hiddenOpenersRule(state, startLine, endLine, silent) {
   if (state.md.options.html || state.sCount[startLine] - state.blkIndent >= 4) return false;
-  const h = htmlBlock(lineText(state, startLine), silent);
+  const h = htmlBlock(lineText(state, startLine), silent && !inTable(state));
   if (h < 0) return false;
   let seen = htmlSeen.get(state);
   if (!seen) {
@@ -1922,11 +1923,15 @@ function frontMatterRule(state) {
   state.src = body;
   state.env.fwmd = readMeta(meta, lines);
 }
+var isTableTag = (state, line) => state.md.options.html && inTable(state) && state.sCount[line] - state.blkIndent < 4 && htmlBlock(lineText(state, line), false) === HTML_BLOCKS.length - 1;
 function endBeforeCloser(md, name, first, alt) {
   const read = ruleOf(md.block.ruler, name);
+  const isHtml = name === "html_block";
   md.block.ruler.at(name, (state, startLine, endLine, silent) => {
-    const opens = !silent && first.includes(state.src[state.bMarks[startLine] + state.tShift[startLine]]);
-    return read(state, startLine, opens ? beforeCloser(state, startLine, endLine) : endLine, silent);
+    const ch = state.src[state.bMarks[startLine] + state.tShift[startLine]];
+    const opens = !silent && first.includes(ch);
+    if (read(state, startLine, opens ? beforeCloser(state, startLine, endLine) : endLine, silent)) return true;
+    return isHtml && silent && ch === "<" && isTableTag(state, startLine);
   }, { alt });
 }
 function fwmdSyntax(md) {
@@ -2940,7 +2945,7 @@ function findCuts(block, at) {
   return held ? found : null;
 }
 function updateCuts(prevText, prevCuts, nextText, at) {
-  if (prevCuts.length === 0) {
+  if (prevCuts !== null && prevCuts.length === 0) {
     if (prevText === nextText) return [];
     if (canSkipFindCuts(prevText, nextText, { offset: at.offset, bodyStart: at.context.bodyStart })) return [];
   }
