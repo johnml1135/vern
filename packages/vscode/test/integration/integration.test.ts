@@ -2934,8 +2934,10 @@ suite("vern integration on the tam sample", () => {
     const doc = await vscode.workspace.openTextDocument(file(m.story.file));
     await vscode.window.showTextDocument(doc);
     await until(() => api.spellStatusText() === "$(check) Spell: on", "Spell: on", 120_000);
-    const sent = () =>
-      api.outputTrace().filter((l) => l.includes("now holds the workspace text policy")).length;
+    // `outputTrace()` is a 200-line ring buffer, so compare against a snapshot Set rather than array length or index.
+    const traceSince = (seen: Set<string>) => api.outputTrace().filter((l) => !seen.has(l));
+    const holdsSince = (seen: Set<string>) =>
+      traceSince(seen).some((l) => l.includes("now holds the workspace text policy"));
 
     const closePicker = async (closed: Thenable<unknown>) => {
       let open = true;
@@ -2952,22 +2954,26 @@ suite("vern integration on the tam sample", () => {
       );
     };
 
-    const watched = watchPolicy();
+    const watched1 = watchPolicy();
     // 1. Hand-written full-array lists + reordering + in-place equivalence edit (#551, #552, #553).
-    const initialSent = sent();
+    const initialTrace = new Set(api.outputTrace());
+    mkdirSync(dirname(policyFile), { recursive: true });
     writeFileSync(
       policyFile,
       'format = "pangloss-text-policy/v1"\nlanguage = "ta"\n\n[segmentation]\njoiners = ["\'"]\n\n[contact_languages]\nordered = ["en", "fr"]\n\n[[normalization.equivalences]]\nid = "saltillo"\nfrom = "ʼ"\nto = "\'"\nnote = "glottal"\n',
     );
-    await until(watched.reported, "the watcher to report the hand-written full-array file", 30_000);
     await until(
-      () => sent() > initialSent,
+      watched1.reported,
+      "the watcher to report the hand-written full-array file",
+      30_000,
+    );
+    await until(
+      () => holdsSince(initialTrace),
       "PanGloss to load the initial full-array policy",
       30_000,
     );
 
-    const before = sent();
-    const traceStart1 = api.outputTrace().length;
+    const trace1 = new Set(api.outputTrace());
     const closed1 = vscode.commands.executeCommand("vern.textPolicy.edit", {
       edit: [
         { list: "joiners", op: "add", value: "-" },
@@ -2989,26 +2995,28 @@ suite("vern integration on the tam sample", () => {
       'format = "pangloss-text-policy/v1"\nlanguage = "ta"\n\n[segmentation]\njoiners = ["\'", "-"]\n\n[contact_languages]\nordered = ["fr", "en"]\n\n[[normalization.equivalences]]\nid = "saltillo"\nfrom = "ʼ"\nto = "ʔ"\nnote = "updated"\n',
       "full-array and [[normalization.equivalences]] forms preserved in place",
     );
-    await until(() => sent() > before, "PanGloss to accept the updated full-array policy", 30_000);
+    await until(
+      () => holdsSince(trace1),
+      "PanGloss to accept the updated full-array policy",
+      30_000,
+    );
     await closePicker(closed1);
     assert.ok(
-      !api
-        .outputTrace()
-        .slice(traceStart1)
-        .some((l) => l.includes("did not take")),
+      !traceSince(trace1).some((l) => l.includes("did not take")),
       "PanGloss must accept the full-array in-place edits without refusal",
     );
+    watched1.dispose();
 
     // 2. Reordering from no file writes [contact_languages.ordered] replace, and editing a lower-layer rule writes remove+add (#551, #552).
-    const clearsBefore = policyClears();
+    const clearsBefore = new Set(policyClears());
     rmSync(policyFile, { force: true });
     await until(
-      () => policyClears().some((l) => !clearsBefore.includes(l)),
+      () => policyClears().some((l) => !clearsBefore.has(l)),
       "the watcher to clear the first policy",
       30_000,
     );
-    const before2 = sent();
-    const traceStart2 = api.outputTrace().length;
+    const watched2 = watchPolicy();
+    const trace2 = new Set(api.outputTrace());
     const closed2 = vscode.commands.executeCommand("vern.textPolicy.edit", {
       edit: [
         { list: "contactLanguages", op: "replace", values: ["en", "fr"] },
@@ -3032,24 +3040,22 @@ suite("vern integration on the tam sample", () => {
       "replace form for reorder and remove+add with same id for equivalence update",
     );
     await until(
-      () => sent() > before2,
+      () => holdsSince(trace2),
       "PanGloss to accept the replace and remove+add policy",
       30_000,
     );
     await closePicker(closed2);
     assert.ok(
-      !api
-        .outputTrace()
-        .slice(traceStart2)
-        .some((l) => l.includes("did not take")),
+      !traceSince(trace2).some((l) => l.includes("did not take")),
       "PanGloss must accept the replace and remove+add edits without refusal",
     );
+    await until(watched2.reported, "the watcher to report the second policy file", 30_000);
+    watched2.dispose();
 
-    watched.dispose();
-    const clearsAfter = policyClears();
+    const clearsAfter = new Set(policyClears());
     rmSync(policyFile, { force: true });
     await until(
-      () => policyClears().some((l) => !clearsAfter.includes(l)),
+      () => policyClears().some((l) => !clearsAfter.has(l)),
       "the watcher to clear the second policy",
       30_000,
     );
