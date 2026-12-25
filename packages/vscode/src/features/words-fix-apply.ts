@@ -77,6 +77,13 @@ const baseName = (path: string): string => {
   return i >= 0 ? path.slice(i + 1) : path;
 };
 
+export interface RescanResult {
+  /** All occurrences found for the target word in the files listed in `scanned`. */
+  occurrences: Occurrence[];
+  /** Relative paths actually read and rescanned without omission or error. */
+  scanned: ReadonlySet<string>;
+}
+
 /**
  * Opens a `QuickPick` with live parent-child selection so ticking/unticking a file header toggles all places in that
  * file at once, and toggling individual places updates the header's checkbox and count (#561).
@@ -87,6 +94,7 @@ function pickWithGrouping(
 ): Promise<readonly PreviewItem[] | undefined> {
   const qp = vscode.window.createQuickPick<PreviewItem>();
   qp.canSelectMany = true;
+  qp.keepScrollPosition = true;
   qp.title = options.title;
   qp.placeholder = options.placeHolder;
   qp.matchOnDescription = true;
@@ -161,7 +169,7 @@ export async function applyScriptFix(
     items: PreviewItem[],
     options: vscode.QuickPickOptions & { canPickMany: true },
   ) => Thenable<readonly PreviewItem[] | undefined> = pickWithGrouping,
-  rescan?: (paths: readonly string[]) => Promise<Occurrence[] | undefined>,
+  rescan?: (paths: readonly string[]) => Promise<RescanResult | undefined>,
 ): Promise<FixOutcome> {
   let sites = plan.sites;
   let unlisted = plan.unlisted;
@@ -170,12 +178,22 @@ export async function applyScriptFix(
     if (missing.length > 0) {
       const rescanned = await rescan(missing);
       if (rescanned !== undefined) {
-        const missingSet = new Set(missing);
-        const kept = plan.sites.filter((s) => !missingSet.has(s.path));
-        sites = [...kept, ...rescanned.filter((s) => missingSet.has(s.path))].sort(
-          (a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0) || a.start - b.start,
-        );
-        unlisted = 0;
+        // Replace sites only for paths that were genuinely rescanned without omission/error; keep existing kept
+        // sites and their unlisted count for any path that could not be rescanned (#561).
+        const replaced = new Set(missing.filter((p) => rescanned.scanned.has(p)));
+        if (replaced.size > 0) {
+          const kept = plan.sites.filter((s) => !replaced.has(s.path));
+          sites = [...kept, ...rescanned.occurrences.filter((s) => replaced.has(s.path))].sort(
+            (a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0) || a.start - b.start,
+          );
+          unlisted = missing
+            .filter((p) => !replaced.has(p))
+            .reduce((sum, p) => {
+              const expected = plan.perFile?.get(p) ?? 0;
+              const keptCount = plan.sites.filter((s) => s.path === p).length;
+              return sum + Math.max(0, expected - keptCount);
+            }, 0);
+        }
       }
     }
   }

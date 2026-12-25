@@ -85,7 +85,7 @@ import type { Editors } from "./editors.ts";
 import type { RootsFeature } from "./roots.ts";
 import type { SearchFeature } from "./search.ts";
 import { TEXT_POLICY_COMMAND } from "./text-policy.ts";
-import { applyScriptFix } from "./words-fix-apply.ts";
+import { applyScriptFix, type RescanResult } from "./words-fix-apply.ts";
 
 export const WORDS_VIEW = "vern.words";
 
@@ -1207,18 +1207,18 @@ export function register(context: vscode.ExtensionContext, deps: WordsDeps): Wor
       const replacement = scriptFixOf(n.row.verdict);
       const found = controller.wordform(n.project, n.row.word);
       if (!replacement || replacement === n.row.word || !found) return undefined;
-      const rescan = async (paths: readonly string[]): Promise<Occurrence[] | undefined> => {
+      const rescan = async (paths: readonly string[]): Promise<RescanResult | undefined> => {
         const only = new Set(
           paths.flatMap((p) => {
             const u = uris.get(p);
             return u ? [u.fsPath] : [];
           }),
         );
-        if (only.size === 0) return [];
+        if (only.size === 0) return undefined;
         const ws = await deps.search.workspace(new AbortController().signal, only);
         const sources = await deps.languages.sourcesResolver();
         const catalog = await deps.catalog();
-        if (!ws || !sources || catalog.length === 0) return undefined;
+        if (!ws || ws.files.length === 0 || !sources || catalog.length === 0) return undefined;
         const defaultProject = deps.defaultProject();
         const r = await workspaceWordforms(ws.files, {
           routing: {
@@ -1233,8 +1233,15 @@ export function register(context: vscode.ExtensionContext, deps: WordsDeps): Wor
           maxOccurrences: Number.POSITIVE_INFINITY,
         });
         if (!r.ok) return undefined;
-        return r.value.groups.find((g) => g.project === n.project)?.wordforms.get(n.row.word)
-          ?.occurrences;
+        const failed = new Set([...r.value.skipped, ...r.value.readErrors.map((e) => e.path)]);
+        const scanned = new Set(ws.files.map((f) => f.path).filter((p) => !failed.has(p)));
+        if (scanned.size === 0) return undefined;
+        return {
+          occurrences:
+            r.value.groups.find((g) => g.project === n.project)?.wordforms.get(n.row.word)
+              ?.occurrences ?? [],
+          scanned,
+        };
       };
       const outcome = await applyScriptFix(
         planFix(n.row.word, replacement, found, fixChangesText(n.row.verdict)),
