@@ -239,6 +239,39 @@ describe("searchFilesRouted", () => {
     expect(withoutProjects(unsplit, new Set([SWH]))).toBeUndefined();
   });
 
+  it("updates outcome.resolved from the remaining lane when the first project is removed (#651)", async () => {
+    const t = routed();
+    const swhLex: Lexicon = {
+      ...lexicon,
+      msasByGloss: () => [{ entryId: "entry-swh", msaIds: ["msa-swh"] }],
+    };
+    const indLex: Lexicon = {
+      ...lexicon,
+      msasByGloss: () => [
+        { entryId: "entry-ind-1", msaIds: ["msa-ind-1", "msa-ind-2"] },
+        { entryId: "entry-ind-2", msaIds: ["msa-ind-3"] },
+      ],
+    };
+    const r = await searchFilesRouted(
+      t.deps({
+        depsFor: async (project) => ({
+          ok: true as const,
+          value: { engine: t.pool.engine(project), lexicon: project === SWH ? swhLex : indLex },
+        }),
+      }),
+      { version: "motif.query.v2", from: "wordforms", where: { morph: "read" } },
+      [MIXED],
+    );
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    // SWH is the first lane in MIXED, so the full outcome initially carries SWH's resolved counts.
+    expect(r.value.resolved).toEqual([{ token: "read", kind: "gloss", entries: 1, msas: 1 }]);
+    const onlyInd = withoutProjects(r.value, new Set([SWH]));
+    expect(onlyInd).toBeDefined();
+    expect(onlyInd?.resolved).toEqual(r.value.byProject?.[IND]?.resolved);
+    expect(onlyInd?.resolved).toEqual([{ token: "read", kind: "gloss", entries: 2, msas: 3 }]);
+  });
+
   it("falls back through the ordered set", async () => {
     const t = routed();
     // Markup lists en first, which no project has; the second language decides.

@@ -77,6 +77,8 @@ export interface ProjectSearchTotals {
   prescreened: number;
   deadlineSettled: number;
   confirm: { survivors: number; parsed: number };
+  /** What the query resolved to under this project's lexicon (#651). */
+  resolved?: ResolvedToken[];
   addedStemsUnsearched?: true;
 }
 
@@ -102,6 +104,7 @@ export function withoutProjects(
   let survivors = 0;
   let parsed = 0;
   let addedStemsUnsearched = false;
+  let resolved: ResolvedToken[] | undefined;
   const byProject: Record<string, ProjectSearchTotals> = {};
   for (const [p, t] of remaining) {
     byProject[p] = t;
@@ -116,6 +119,7 @@ export function withoutProjects(
     deadlineSettled += t.deadlineSettled;
     survivors += t.confirm.survivors;
     parsed += t.confirm.parsed;
+    if (resolved === undefined && t.resolved !== undefined) resolved = t.resolved;
     if (t.addedStemsUnsearched) addedStemsUnsearched = true;
   }
   const { addedStemsUnsearched: _oldAdded, ...rest } = outcome;
@@ -129,6 +133,7 @@ export function withoutProjects(
     truncated,
     ...(outcome.prescreened !== undefined ? { prescreened } : {}),
     deadlineSettled,
+    resolved: resolved ?? outcome.resolved,
     coverage: {
       words: { searched: wordforms, total: wordforms + omittedWords },
       files: outcome.coverage.files,

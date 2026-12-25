@@ -202,6 +202,7 @@ async function runStream(
             survivors: confirming ? lane.confirmSurvivors : lane.survivors.size,
             parsed: lane.confirmParsed,
           },
+          resolved: lane.resolved.resolved,
           ...(laneUnsearched ? { addedStemsUnsearched: true as const } : {}),
         };
       }
