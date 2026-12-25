@@ -83,8 +83,12 @@ export interface EngineSessionDeps {
   dictionaries?(): readonly DictionaryPack[];
   /** The LexiconDocument (the workspace's roots file) a project's serve is handed at every start, when PanGloss lists `lexicon`. */
   lexiconOf?(project: string): LexiconDocument | undefined;
-  /** What became of that resend for a project: PanGloss's refusal message, or undefined when it took the roots. */
-  onLexiconResent?(project: string, refusal: string | undefined): void;
+  /** What became of that resend for a project: PanGloss's refusal message (and optional structured location), or undefined when it took the roots. */
+  onLexiconResent?(
+    project: string,
+    refusal: string | undefined,
+    location?: { line: number; column?: number },
+  ): void;
   /**
    * The word lists (`.pangloss/word-lists.<language>.toml` of the workspace) a project's serve is handed at every
    * start, one request per language the project holds, when PanGloss lists `wordLists`. A refused one is logged and
@@ -200,7 +204,10 @@ export class EngineSession {
           ...(stemsBatch ? { stemsBatch } : {}),
           ...(d.lexiconOf ? { lexicon: () => d.lexiconOf?.(project) } : {}),
           ...(d.onLexiconResent
-            ? { onLexiconResent: (refusal) => d.onLexiconResent?.(project, refusal) }
+            ? {
+                onLexiconResent: (refusal, location) =>
+                  d.onLexiconResent?.(project, refusal, location),
+              }
             : {}),
           ...(d.wordListsOf ? { wordLists: () => d.wordListsOf?.(project) ?? [] } : {}),
           ...(d.onWordListsTaken

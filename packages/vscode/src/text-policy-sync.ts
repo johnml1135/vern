@@ -9,6 +9,7 @@ import {
   type TextPolicyRequest,
   textPolicyPath,
 } from "@vern/engine";
+import { refusalLocation } from "./refusal-location.ts";
 import { dispatchReady, SerialCoalescer } from "./workspace-inputs.ts";
 
 /** One refusal by PanGloss: its message, and the document that was sent (to tell which file it was). */
@@ -16,6 +17,10 @@ export interface Refusal {
   message: string;
   document?: string | undefined;
   reason?: string | undefined;
+  /** 1-based line number of the refused TOML file (`PanGloss #1586`). */
+  line?: number | undefined;
+  /** 1-based Unicode scalar column of the refused TOML file (`PanGloss #1586`). */
+  column?: number | undefined;
   /**
    * A file of another vernacular language than the default one, refused only because the session holds another
    * language: it waits for a session of its own, so nobody's edit is at fault.
@@ -51,12 +56,17 @@ export async function syncTextPolicy(
     if (r.error.code === "unsupported_op") return false;
     // PanGloss's answer about the document is `bad_request`. Anything else (serve down or restarting, a grammar that
     // did not load) says nothing about the file.
-    if (r.error.code === "bad_request" && engine.state.kind !== "error")
+    if (r.error.code === "bad_request" && engine.state.kind !== "error") {
+      const loc = refusalLocation(r.error);
       refused.push({
         message: r.error.message,
         document: (request as { document?: string }).document,
         reason: r.error.reason,
+        ...(loc
+          ? { line: loc.line, ...(loc.column !== undefined ? { column: loc.column } : {}) }
+          : {}),
       });
+    }
     log(
       `Vern text policy: PanGloss did not take the text policy for ${project}${r.error.reason ? ` (${r.error.reason})` : ""}: ${r.error.message}`,
     );

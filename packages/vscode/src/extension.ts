@@ -85,6 +85,7 @@ import { LexiconNotices } from "./lexicon-notices.ts";
 import { type ProblemSink, reportLoadProblems } from "./load-problems.ts";
 import { OpenDocuments } from "./open-documents.ts";
 import { connectOpenDocuments, textSourceOf } from "./open-documents-adapter.ts";
+import { openRefusedFile } from "./open-place.ts";
 import { watchPangloss } from "./pangloss-folder.ts";
 import { type PanGlossInfo, PanGlossLocator } from "./pangloss-locator.ts";
 import {
@@ -98,13 +99,14 @@ import {
 import { ProjectRegistry } from "./project-registry.ts";
 import { POLL_MS, ProjectSession, SETTLE_MS, watchProjectFolder } from "./project-session.ts";
 import { defaultProjectsFolder, type ProjectEntry } from "./projects.ts";
+import { refusalLocation } from "./refusal-location.ts";
 import type { RootFinderController } from "./root-finder-controller.ts";
 import { handleRootsOnDisk, RootsCache, rootsFileDiffers } from "./roots-cache.ts";
 import { sendRoots, unreadableRoots } from "./roots-send.ts";
 import { installedSampleProjects, SAMPLE_ROOTS_KEY } from "./sample-grammar.ts";
 import { entryChoices } from "./search-controller.ts";
 import type { SpellFinding } from "./spell-checker.ts";
-import { languageOfListFile } from "./spell-ignore.ts";
+import { languageOfListFile, samePath } from "./spell-ignore.ts";
 import { noticeOldWordLists } from "./spell-notices.ts";
 import { projectChosen } from "./startup.ts";
 import {
@@ -112,6 +114,7 @@ import {
   grammarChangeStatus,
   type LoadedState,
   OPEN_REFUSED_COMMAND,
+  refusedLocationOf,
   statusView,
 } from "./status.ts";
 import { notifyUnsaved } from "./unsaved-notice.ts";
@@ -541,10 +544,12 @@ export function activate(context: vscode.ExtensionContext): VernApi {
   };
   context.subscriptions.push(
     vscode.commands.registerCommand(OPEN_REFUSED_COMMAND, async (path: unknown) => {
+      const roots = rootsRefusals();
+      const lists = openRefusals();
       const file = await chooseRefused(
         path,
-        rootsRefusals(),
-        openRefusals(),
+        roots,
+        lists,
         async (files) => {
           const picked = await vscode.window.showQuickPick(
             files.map((f) => ({
@@ -556,9 +561,9 @@ export function activate(context: vscode.ExtensionContext): VernApi {
           );
           return picked?.file;
         },
-        names.among(rootsRefusals().map((n) => n.project)),
+        names.among(roots.map((n) => n.project)),
       );
-      if (file) await vscode.window.showTextDocument(vscode.Uri.file(file));
+      if (file) await openRefusedFile(file, refusedLocationOf(file, roots, lists));
     }),
   );
   const render = () => {
@@ -590,10 +595,12 @@ export function activate(context: vscode.ExtensionContext): VernApi {
 
   let spellDictionaries: ReturnType<typeof registerSpellDictionaries> | undefined;
   const listRefusals = new WordListRefusals(
-    (message, path) => {
+    (message, path, location) => {
       const open = "Open File";
       void vscode.window.showWarningMessage(message, open).then(async (picked) => {
-        if (picked === open) await vscode.window.showTextDocument(vscode.Uri.file(path));
+        if (picked !== open) return;
+        const current = openRefusals().find((l) => samePath(l.path) === samePath(path));
+        await openRefusedFile(path, refusalLocation(current) ?? location);
       });
     },
     {
@@ -632,13 +639,21 @@ export function activate(context: vscode.ExtensionContext): VernApi {
     defaultProject: cachedPath,
     // The workspace's roots file for the project's default language: a respawned serve is handed it again.
     lexiconOf: rootsOf,
-    onLexiconResent: (p, refusal) => lexiconNotices.set(p, refusal),
+    onLexiconResent: (p, refusal, location) => lexiconNotices.set(p, refusal, location),
     // The workspace's word lists for the project's languages: a respawned serve is handed them again.
     wordListsOf,
     onWordListsRefused: (project, request, error) => {
       if (!("document" in request) || !isListRefusal(error.code)) return;
       const path = workspaceInputs.listPathFor(request.document, project);
-      if (path) listRefusals.refused(path, project, request.document, error.message);
+      if (path)
+        listRefusals.refused(
+          path,
+          project,
+          request.document,
+          error.message,
+          false,
+          refusalLocation(error),
+        );
     },
     onWordListsTaken: (project, request) => {
       const path =
@@ -837,7 +852,7 @@ export function activate(context: vscode.ExtensionContext): VernApi {
             // PanGloss takes a document only under the grammar's own name.
             return read.value ?? emptyDocument(stemStore.nameOf(cached), "", null);
           },
-          (p, notice) => lexiconNotices.set(p, notice),
+          (p, notice, location) => lexiconNotices.set(p, notice, location),
         );
       },
       rootsTaken: () => rootsTaken(true),

@@ -3,6 +3,7 @@
 // The reason shown in the status bar follows each new refusal.
 
 import { basename } from "node:path";
+import { type RefusalLocation, refusalLocation } from "./refusal-location.ts";
 import { samePath } from "./spell-ignore.ts";
 
 /** The codes that are PanGloss refusing the list itself; a crash or a timeout is not the file's fault. */
@@ -14,6 +15,10 @@ export interface RefusedList {
   reason: string;
   /** The grammars that gave `reason`, when the person needs telling which. */
   grammar?: string | undefined;
+  /** 1-based line number of the refused file (`PanGloss #1586`). */
+  line?: number | undefined;
+  /** 1-based Unicode scalar column of the refused file (`PanGloss #1586`). */
+  column?: number | undefined;
 }
 
 export interface RefusalContext {
@@ -29,23 +34,41 @@ export class WordListRefusals {
   readonly #listeners = new Set<() => void>();
   /** Files whose warning waits (`hold`), and whether a refusal has asked for it. */
   readonly #held = new Map<string, { holds: number; due: boolean }>();
-  readonly #show: (message: string, path: string) => void;
+  readonly #show: (message: string, path: string, location?: RefusalLocation) => void;
 
   readonly #context: RefusalContext;
 
-  constructor(show: (message: string, path: string) => void, context: RefusalContext = {}) {
+  constructor(
+    show: (message: string, path: string, location?: RefusalLocation) => void,
+    context: RefusalContext = {},
+  ) {
     this.#show = show;
     this.#context = context;
   }
 
   /** `again`: the person just acted on the file, so they are told even when it was already refused. */
-  refused(path: string, project: string, document: string, reason: string, again = false): void {
+  refused(
+    path: string,
+    project: string,
+    document: string,
+    reason: string,
+    again = false,
+    location?: RefusalLocation,
+  ): void {
     const open = this.#context.open?.();
     const told = [...(this.#refused.get(samePath(path))?.keys() ?? [])].some(
       (p) => p === project || !open || open.includes(p),
     );
+    const loc = refusalLocation(location);
     this.#edit(path, (by) => {
-      by.set(project, { path, document, reason });
+      by.set(project, {
+        path,
+        document,
+        reason,
+        ...(loc
+          ? { line: loc.line, ...(loc.column !== undefined ? { column: loc.column } : {}) }
+          : {}),
+      });
     });
     if (told && !again) return;
     const held = this.#held.get(samePath(path));
@@ -83,9 +106,12 @@ export class WordListRefusals {
       rest.length === 0
         ? first.reason
         : lines.map((l) => (l.grammar ? `${l.grammar}: ${l.reason}` : l.reason)).join("; ");
+    const firstLoc = lines.find((l) => l.line !== undefined);
+    const location = firstLoc ? refusalLocation(firstLoc) : undefined;
     this.#show(
       `Vern: PanGloss did not take .pangloss/${basename(path)}${grammars.length ? ` for ${grammars.join(" and ")}` : ""}, so words in it may be marked until it is corrected: ${reason}`,
       path,
+      location,
     );
   }
 
@@ -137,17 +163,26 @@ export class WordListRefusals {
       const shown = [...by].filter(([p]) => !open || open.includes(p));
       // In the order the grammars are open, not the order they happened to answer in.
       if (open) shown.sort(([a], [b]) => open.indexOf(a) - open.indexOf(b));
-      const reasons = new Map<string, { path: string; grammars: string[] }>();
-      for (const [project, { path, reason }] of shown) {
-        const line = reasons.get(reason) ?? { path, grammars: [] };
+      const reasons = new Map<
+        string,
+        { path: string; grammars: string[]; line?: number; column?: number }
+      >();
+      for (const [project, { path, reason, line, column }] of shown) {
+        const lineEntry = reasons.get(reason) ?? { path, grammars: [] };
         const grammar = this.#context.grammar?.(path, project);
-        if (grammar) line.grammars.push(grammar);
-        reasons.set(reason, line);
+        if (grammar) lineEntry.grammars.push(grammar);
+        if (lineEntry.line === undefined && line !== undefined) {
+          lineEntry.line = line;
+          if (column !== undefined) lineEntry.column = column;
+        }
+        reasons.set(reason, lineEntry);
       }
-      return [...reasons].map(([reason, { path, grammars }]) => ({
+      return [...reasons].map(([reason, { path, grammars, line, column }]) => ({
         path,
         reason,
         ...(grammars.length ? { grammar: grammars.join(" and ") } : {}),
+        ...(line !== undefined ? { line } : {}),
+        ...(column !== undefined ? { column } : {}),
       }));
     });
   }

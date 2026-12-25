@@ -24,6 +24,7 @@ import type { LanguageHost } from "../language-host.ts";
 import type { OpenDocuments } from "../open-documents.ts";
 import { prepareDocumentBlocks } from "../open-documents-adapter.ts";
 import { watchPangloss } from "../pangloss-folder.ts";
+import { refusalLocation } from "../refusal-location.ts";
 import {
   DEFAULT_SEVERITY,
   messageOf,
@@ -1095,7 +1096,14 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
         if (!isListRefusal(r.error.code)) return "unasked";
         if (current()) {
           // `asked` once: two grammars refusing one save is one warning.
-          deps.listRefusals?.refused(path, project, document, r.error.message, asked && !told);
+          deps.listRefusals?.refused(
+            path,
+            project,
+            document,
+            r.error.message,
+            asked && !told,
+            refusalLocation(r.error),
+          );
           told = true;
         }
         return "refused";

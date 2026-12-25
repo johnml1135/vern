@@ -11,6 +11,7 @@ import {
   refusalNotice,
   rootsPath,
 } from "@vern/engine";
+import { type RefusalLocation, refusalLocation } from "./refusal-location.ts";
 
 const NOTHING = lexiconContent(emptyDocument("", "", null));
 
@@ -23,7 +24,7 @@ const NOTHING = lexiconContent(emptyDocument("", "", null));
 export async function sendRoots(
   engines: readonly { project: string; engine: PanGlossEngine }[],
   read: (project: string) => LexiconDocument | undefined,
-  heard: (project: string, notice: string | undefined) => void,
+  heard: (project: string, notice: string | undefined, location?: RefusalLocation) => void,
 ): Promise<boolean> {
   const sent = await Promise.all(
     engines.map(async ({ project, engine }) => {
@@ -48,7 +49,7 @@ export async function sendRoots(
           heard(project, inactiveNotice(applied.value));
         } else if (applied.error.code === "disposed" || applied.error.code === "cancelled")
           return taken;
-        else heard(project, refusalNotice(applied.error));
+        else heard(project, refusalNotice(applied.error), refusalLocation(applied.error));
       }
     }),
   );

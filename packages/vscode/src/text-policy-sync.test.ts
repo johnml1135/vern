@@ -283,4 +283,19 @@ describe("a refusal from PanGloss", () => {
     });
     expect(await ok()).toEqual([]);
   });
+
+  it("preserves structured line/column on refused text policy docs (#587)", async () => {
+    const e = await loaded(["ta"]);
+    const refused: Refusal[] = [];
+    await syncTextPolicy(
+      e,
+      [{ mode: "set", document: 'a = "😀" bad = 1\n' }],
+      () => {},
+      "p",
+      refused,
+    );
+    expect(refused).toHaveLength(1);
+    expect(refused[0]?.line).toBe(1);
+    expect(refused[0]?.column).toBe(9);
+  });
 });

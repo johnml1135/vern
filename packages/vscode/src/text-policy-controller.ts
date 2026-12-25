@@ -13,6 +13,7 @@ import {
   type TextPolicyRequest,
   textPolicyPath,
 } from "@vern/engine";
+import { type RefusalLocation, refusalLocation } from "./refusal-location.ts";
 import {
   createPolicySync,
   type PolicyEngineRef,
@@ -37,6 +38,8 @@ export interface PolicyFileState {
   rules: Partial<Record<NonWordRuleKey, boolean>>;
   deltas: ListDeltas;
   problem?: string;
+  /** Structured 1-based line and Unicode scalar column of a refusal (`PanGloss #1586`). */
+  problemLocation?: RefusalLocation;
   has: boolean;
 }
 
@@ -66,8 +69,8 @@ export interface TextPolicyControllerDeps {
   loadedEngines(): readonly PolicyEngineRef[];
   /** The `set` requests for the folder's files for these tags, read fresh from disk (the same read a serve gets at start). */
   requestsFor(vernacular: readonly string[], defaultTag: string | undefined): TextPolicyRequest[];
-  /** Shows a warning message to the person. */
-  warn(message: string): void;
+  /** Shows a warning message to the person, optionally with a refused file target to open at its location. */
+  warn(message: string, target?: { path: string; location?: RefusalLocation }): void;
   log(line: string): void;
   /** Shared workspace inputs coordinator; defaults to a private instance. */
   inputs?: WorkspaceInputs | undefined;
@@ -330,6 +333,11 @@ export class TextPolicyController {
    * - `told`: refused documents already warned about, keyed with their file tag (forgotten once no file holds them).
    */
   readonly #dedupe = new RefusalDedupe();
+  /** Latest structured refusal per language tag (`PanGloss #1586`), matched against the file text before jumping. */
+  readonly #refusedByTag = new Map<
+    string,
+    { document: string; message: string; location?: RefusalLocation }
+  >();
   /** One write at a time: a second one waits, so neither reads the file the other is changing. */
   #queue: Promise<void> = Promise.resolve();
 
@@ -361,9 +369,19 @@ export class TextPolicyController {
     });
   }
 
-  /** Reads one policy file's switches and list deltas. */
-  readFileState(root: string, tag: string): Promise<PolicyFileState> {
-    return readPolicyFileState(root, tag, this.#deps.readFile);
+  /** Reads one policy file's switches and list deltas, attaching any matching structured refusal location. */
+  async readFileState(root: string, tag: string): Promise<PolicyFileState> {
+    const state = await readPolicyFileState(root, tag, this.#deps.readFile);
+    const held = this.#refusedByTag.get(tag);
+    if (!held?.location || !state.has) return state;
+    try {
+      const read = this.#deps.readFile ?? ((p: string, enc: "utf8") => readFile(p, enc));
+      const text = await read(textPolicyPath(root, tag), "utf8");
+      if (text === held.document) return { ...state, problemLocation: held.location };
+    } catch {
+      // File changed or vanished; skip stale location.
+    }
+    return state;
   }
 
   /** Fetches the effective policy currently held by `engine`, warning on unsupported op or error. */
@@ -399,19 +417,41 @@ export class TextPolicyController {
         file.changes === 1
           ? ["that change", `The file is unchanged (${name}).`]
           : ["the text policy", `Vern undid your last ${file.changes} changes to ${name}.`];
+      const firstLoc = own.map(refusalLocation).find((l): l is RefusalLocation => l !== undefined);
       this.#deps.warn(
         `Vern: PanGloss did not take ${what}: ${own.map((r) => r.message).join(" ")} ${
           put ? how : `${name} changed meanwhile, so Vern left it as it is.`
         }`,
+        !put || file.before !== undefined
+          ? { path, ...(firstLoc ? { location: firstLoc } : {}) }
+          : undefined,
       );
     }
-    if (refused.length === 0 && this.#dedupe.toldCount === 0) return;
+    if (refused.length === 0 && this.#dedupe.toldCount === 0 && this.#refusedByTag.size === 0)
+      return;
     // The text each file holds now, with the tag in its name.
     const inForce = new Map<string | undefined, string>();
     for (const e of this.#deps.loadedEngines())
       for (const tag of new Set([...e.vernacular, ...(e.defaultTag ? [e.defaultTag] : [])]))
         for (const r of this.#deps.requestsFor([tag], tag))
           inForce.set((r as { document?: string }).document, tag);
+    // Keep only tag refusals whose document is still on disk.
+    for (const [tag, entry] of this.#refusedByTag) {
+      const still = this.#deps
+        .requestsFor([tag], tag)
+        .some((r) => (r as { document?: string }).document === entry.document);
+      if (!still) this.#refusedByTag.delete(tag);
+    }
+    for (const r of refused) {
+      const tag = inForce.get(r.document);
+      if (!tag || r.document === undefined) continue;
+      const loc = refusalLocation(r);
+      this.#refusedByTag.set(tag, {
+        document: r.document,
+        message: r.message,
+        ...(loc ? { location: loc } : {}),
+      });
+    }
     // Read by the file's own tag, not from the grammars that are up: with PanGloss stopped, the file still holds it.
     this.#dedupe.prune((document, tag) =>
       tag
@@ -420,18 +460,41 @@ export class TextPolicyController {
             .some((r) => (r as { document?: string }).document === document)
         : inForce.has(document),
     );
-    const others = new Map<string | undefined, string>();
-    for (const { document, message } of refused) {
+    const others = new Map<
+      string | undefined,
+      { text: string; tag?: string | undefined; location?: RefusalLocation | undefined }
+    >();
+    for (const r of refused) {
+      const { document, message } = r;
       if (document !== undefined && this.#dedupe.isSuppressed(document, inForce.has(document)))
         continue;
       const tag = inForce.get(document);
       const file = tag ? `.pangloss/text-policy.${tag}.toml` : "a text policy file";
-      others.set(document, `${file}: ${message}`);
+      const loc = refusalLocation(r);
+      const existing = others.get(document);
+      others.set(document, {
+        text: `${file}: ${message}`,
+        tag,
+        location: existing?.location ?? loc,
+      });
     }
     for (const document of others.keys())
       if (document !== undefined) this.#dedupe.markTold(document, inForce.get(document));
-    if (others.size > 0)
-      this.#deps.warn(`Vern: PanGloss did not take ${[...others.values()].join(" ")}`);
+    if (others.size > 0) {
+      const root = this.#deps.workspaceFolder();
+      const only = others.size === 1 ? [...others.values()][0] : undefined;
+      const target =
+        root && only?.tag
+          ? {
+              path: textPolicyPath(root, only.tag),
+              ...(only.location ? { location: only.location } : {}),
+            }
+          : undefined;
+      this.#deps.warn(
+        `Vern: PanGloss did not take ${[...others.values()].map((o) => o.text).join(" ")}`,
+        target,
+      );
+    }
   }
 
   /** What the watcher's send is refused is said too: a hand edit, a pull or an undo has nobody else to say it. */

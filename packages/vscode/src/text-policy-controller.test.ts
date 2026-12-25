@@ -182,7 +182,7 @@ class RefusingEngine extends FakeEngine {
     if (doc?.includes(this.refuseSubstr)) {
       return {
         ok: false,
-        error: { code: "bad_request", message: "bad policy" },
+        error: { code: "bad_request", message: "bad policy", line: 4, column: 2 },
       };
     }
     return super.textPolicy(request, opts);
@@ -307,5 +307,39 @@ describe("TextPolicyController", () => {
     });
     // `markOtherLanguages` must not pollute `lastSent` with an extra `${defaultTag}|${defaultTag}` entry.
     expect(inputs.trackedKeys("text-policy")).toEqual(["/p|swh,ngq|swh"]);
+  });
+
+  it("passes structured line/column target to warn and readFileState (#587)", async () => {
+    const root = tmp();
+    const engine = new RefusingEngine("joiners");
+    await engine.loadProject("/p");
+    const warnings: {
+      message: string;
+      target?: { path: string; location?: { line: number; column?: number } };
+    }[] = [];
+    const ctrl = new TextPolicyController({
+      workspaceFolder: () => root,
+      loadedEngines: () => [{ project: "/p", engine, vernacular: ["swh"], defaultTag: "swh" }],
+      requestsFor: (tags, def) => textPolicyRequests(root, tags, def, () => {}),
+      warn: (message, target) => warnings.push({ message, ...(target ? { target } : {}) }),
+      log: () => {},
+    });
+
+    mkdirSync(join(root, ".pangloss"), { recursive: true });
+    const bad = policy("swh", '\n[segmentation.joiners]\nadd = ["\'"]\n');
+    const path = textPolicyPath(root, "swh");
+    writeFileSync(path, bad);
+    await ctrl.send();
+    await ctrl.idle;
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0]?.target).toEqual({ path, location: { line: 4, column: 2 } });
+    expect((await ctrl.readFileState(root, "swh")).problemLocation).toEqual({
+      line: 4,
+      column: 2,
+    });
+
+    // Editing the file invalidates the cached problemLocation immediately.
+    writeFileSync(path, policy("swh", "\n[non_word_rules]\nemails = true\n"));
+    expect((await ctrl.readFileState(root, "swh")).problemLocation).toBeUndefined();
   });
 });

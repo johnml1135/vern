@@ -6,6 +6,7 @@ import {
   grammarChangeStatus,
   languageStatus,
   refusedFile,
+  refusedLocationOf,
   statusView,
 } from "./status.ts";
 
@@ -110,6 +111,20 @@ describe("the refused files in the status tooltip (#597)", () => {
     expect(refusedFile(roots.file, [roots], [list])).toBe(roots.file);
     expect(refusedFile("/etc/passwd", [roots], [list])).toBeUndefined();
     expect(refusedFile(undefined, [{ project: "p", message: "no" }], [])).toBeUndefined();
+  });
+
+  it("looks up structured line/column for refused roots and word lists (#587)", () => {
+    const locatedRoot = { ...roots, line: 4, column: 2 };
+    const locatedList = { ...list, line: 7, column: 9 };
+    expect(refusedLocationOf(roots.file, [locatedRoot], [locatedList])).toEqual({
+      line: 4,
+      column: 2,
+    });
+    expect(refusedLocationOf(list.path, [locatedRoot], [locatedList])).toEqual({
+      line: 7,
+      column: 9,
+    });
+    expect(refusedLocationOf("/etc/passwd", [locatedRoot], [locatedList])).toBeUndefined();
   });
 });
 

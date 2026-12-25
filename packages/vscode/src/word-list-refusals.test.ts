@@ -164,4 +164,41 @@ describe("WordListRefusals", () => {
     expect(shown).toHaveLength(1);
     expect(shown[0]).toContain("for tam and swh, so");
   });
+
+  it("tracks and updates line/column even when the toast is suppressed, and picks the first defined pair (#587)", () => {
+    const shown: { message: string; path: string; location?: { line: number; column?: number } }[] =
+      [];
+    const refusals = new WordListRefusals(
+      (message, p, location) => shown.push({ message, path: p, ...(location ? { location } : {}) }),
+      {
+        open: () => ["/a", "/b"],
+        grammar: (_path, project) => project.slice(1),
+      },
+    );
+    let changes = 0;
+    refusals.onChange(() => changes++);
+    refusals.refused(path, "/a", "one", "bad syntax", false, { line: 2, column: 8 });
+    expect(shown[0]?.location).toEqual({ line: 2, column: 8 });
+    expect(refusals.list(["/a", "/b"])).toEqual([
+      { path, reason: "bad syntax", grammar: "a", line: 2, column: 8 },
+    ]);
+    // Autosave updates the location with the same reason: toast stays suppressed, list updates and notifies.
+    changes = 0;
+    refusals.refused(path, "/a", "two", "bad syntax", false, { line: 5, column: 3 });
+    expect(shown).toHaveLength(1);
+    expect(changes).toBe(1);
+    expect(refusals.list(["/a", "/b"])).toEqual([
+      { path, reason: "bad syntax", grammar: "a", line: 5, column: 3 },
+    ]);
+    // Multiple grammars refusing with the same reason: first defined pair wins.
+    refusals.refused(path, "/b", "two", "bad syntax", false, { line: 9, column: 1 });
+    expect(refusals.list(["/a", "/b"])).toEqual([
+      { path, reason: "bad syntax", grammar: "a and b", line: 5, column: 3 },
+    ]);
+    // First grammar has no location: fall through to second grammar's pair.
+    refusals.refused(path, "/a", "three", "bad syntax");
+    expect(refusals.list(["/a", "/b"])).toEqual([
+      { path, reason: "bad syntax", grammar: "a and b", line: 9, column: 1 },
+    ]);
+  });
 });

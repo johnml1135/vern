@@ -2,6 +2,7 @@ import type { EngineState, LanguageBreakdown } from "@vern/engine";
 import { knownPercent as knownPercentOf, percent, plural } from "./format.ts";
 import type { GrammarChange } from "./grammar-change.ts";
 import { md } from "./hover-text.ts";
+import { type RefusalLocation, refusalLocation } from "./refusal-location.ts";
 
 export interface StatusView {
   text: string;
@@ -18,6 +19,8 @@ export interface RootsRefusal {
   project: string;
   message: string;
   file?: string | undefined;
+  line?: number | undefined;
+  column?: number | undefined;
 }
 
 /** A file refused now, with what to call it by in a list. */
@@ -66,6 +69,31 @@ export function refusedFile(
   return [...notices.map((n) => n.file), ...refusedLists.map((l) => l.path)].find(
     (file) => file !== undefined && file === path,
   );
+}
+
+/** Looks up the latest structured refusal location for `file` among active roots notices and refused word lists. */
+export function refusedLocationOf(
+  file: string,
+  notices: readonly RootsRefusal[],
+  refusedLists: readonly {
+    path: string;
+    line?: number | undefined;
+    column?: number | undefined;
+  }[],
+): RefusalLocation | undefined {
+  for (const n of notices) {
+    if (n.file === file) {
+      const loc = refusalLocation(n);
+      if (loc) return loc;
+    }
+  }
+  for (const l of refusedLists) {
+    if (l.path === file) {
+      const loc = refusalLocation(l);
+      if (loc) return loc;
+    }
+  }
+  return undefined;
 }
 
 /** \`md\`, and no bare address in PanGloss's reason turns into a link. */

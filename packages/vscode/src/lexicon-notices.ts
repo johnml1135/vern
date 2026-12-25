@@ -1,10 +1,18 @@
+import { type RefusalLocation, refusalLocation } from "./refusal-location.ts";
+
+interface LexiconNoticeEntry {
+  message: string;
+  line?: number | undefined;
+  column?: number | undefined;
+}
+
 /**
  * PanGloss's refusals of a resent lexicon, per project (a grammar-fingerprint mismatch: the roots file was made
  * for another grammar). Kept so the Root finder and the status bar can show them; a log line alone is not seen.
  * No `vscode` in it.
  */
 export class LexiconNotices {
-  readonly #by = new Map<string, string>();
+  readonly #by = new Map<string, LexiconNoticeEntry>();
   readonly #listeners = new Set<() => void>();
   readonly #clearing = new Map<string, ReturnType<typeof setTimeout>>();
   readonly #clearMs: number;
@@ -14,11 +22,11 @@ export class LexiconNotices {
   }
 
   /**
-   * A refusal message, or undefined when the roots were taken (clears the notice). The clear waits a moment: a
-   * serve that shuts down and is sent the roots again reports undefined and then the same refusal, which must
-   * not show as two renders.
+   * A refusal message (with optional structured `location` from PanGloss `#1586`), or undefined when the roots were
+   * taken (clears the notice). The clear waits a moment: a serve that shuts down and is sent the roots again reports
+   * undefined and then the same refusal, which must not show as two renders.
    */
-  set(project: string, refusal: string | undefined): void {
+  set(project: string, refusal: string | undefined, location?: RefusalLocation): void {
     const pending = this.#clearing.get(project);
     if (pending !== undefined) {
       clearTimeout(pending);
@@ -35,8 +43,16 @@ export class LexiconNotices {
       );
       return;
     }
-    if (this.#by.get(project) === refusal) return;
-    this.#by.set(project, refusal);
+    const loc = refusalLocation(location);
+    const prev = this.#by.get(project);
+    if (prev && prev.message === refusal && prev.line === loc?.line && prev.column === loc?.column)
+      return;
+    this.#by.set(project, {
+      message: refusal,
+      ...(loc
+        ? { line: loc.line, ...(loc.column !== undefined ? { column: loc.column } : {}) }
+        : {}),
+    });
     for (const l of this.#listeners) l();
   }
 
@@ -56,11 +72,21 @@ export class LexiconNotices {
   }
 
   get(project: string): string | undefined {
-    return this.#by.get(project);
+    return this.#by.get(project)?.message;
   }
 
-  list(): { project: string; message: string }[] {
-    return [...this.#by].map(([project, message]) => ({ project, message }));
+  list(): {
+    project: string;
+    message: string;
+    line?: number | undefined;
+    column?: number | undefined;
+  }[] {
+    return [...this.#by].map(([project, entry]) => ({
+      project,
+      message: entry.message,
+      ...(entry.line !== undefined ? { line: entry.line } : {}),
+      ...(entry.column !== undefined ? { column: entry.column } : {}),
+    }));
   }
 
   onChange(listener: () => void): () => void {

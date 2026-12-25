@@ -7,7 +7,9 @@ import {
   textPolicyPath,
 } from "@vern/engine";
 import * as vscode from "vscode";
+import { openRefusedFile } from "../open-place.ts";
 import { watchPangloss } from "../pangloss-folder.ts";
+import type { RefusalLocation } from "../refusal-location.ts";
 import {
   type AskPromptItem,
   policyTagChoices,
@@ -66,7 +68,16 @@ export function register(context: vscode.ExtensionContext, deps: TextPolicyDeps)
     workspaceFolder: deps.workspaceFolder,
     loadedEngines: deps.loadedEngines,
     requestsFor: deps.requestsFor,
-    warn: (message) => void vscode.window.showWarningMessage(message),
+    warn: (message, target) => {
+      if (!target) {
+        void vscode.window.showWarningMessage(message);
+        return;
+      }
+      const open = "Open File";
+      void vscode.window.showWarningMessage(message, open).then(async (picked) => {
+        if (picked === open) await openRefusedFile(target.path, target.location);
+      });
+    },
     log: deps.log,
     inputs: deps.inputs,
   });
@@ -143,8 +154,9 @@ export function register(context: vscode.ExtensionContext, deps: TextPolicyDeps)
     { label: `$(go-to-file) Open .pangloss/text-policy.${tag}.toml`, open: true },
   ];
 
-  async function openFile(root: string, tag: string): Promise<void> {
-    const uri = vscode.Uri.file(textPolicyPath(root, tag));
+  async function openFile(root: string, tag: string, location?: RefusalLocation): Promise<void> {
+    const path = textPolicyPath(root, tag);
+    const uri = vscode.Uri.file(path);
     try {
       await vscode.workspace.fs.stat(uri);
     } catch {
@@ -153,7 +165,7 @@ export function register(context: vscode.ExtensionContext, deps: TextPolicyDeps)
       );
       return;
     }
-    await vscode.window.showTextDocument(uri);
+    await openRefusedFile(path, location);
   }
 
   /** Which language's file: the default one without a question when the project has one vernacular language. */
@@ -346,7 +358,7 @@ export function register(context: vscode.ExtensionContext, deps: TextPolicyDeps)
             return;
           }
           void render();
-        } else if (item.open) void openFile(root, tag);
+        } else if (item.open) void openFile(root, tag, file.problemLocation);
       });
       pick.onDidTriggerItemButton((e) => {
         if (e.item.key) void controller.applyRule(root, tag, e.item.key, undefined, hooks);

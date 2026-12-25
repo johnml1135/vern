@@ -38,6 +38,21 @@ describe("LexiconNotices", () => {
     expect(changes).toBe(1);
     expect(n.get("p")).toBeUndefined();
   });
+
+  it("preserves structured line/column and notifies when location changes (#587)", () => {
+    const n = new LexiconNotices();
+    let changes = 0;
+    n.onChange(() => changes++);
+    n.set("p", "invalid", { line: 2, column: 5 });
+    expect(n.list()).toEqual([{ project: "p", message: "invalid", line: 2, column: 5 }]);
+    expect(n.get("p")).toBe("invalid");
+    expect(changes).toBe(1);
+    n.set("p", "invalid", { line: 2, column: 5 });
+    expect(changes).toBe(1);
+    n.set("p", "invalid", { line: 4, column: 1 });
+    expect(changes).toBe(2);
+    expect(n.list()).toEqual([{ project: "p", message: "invalid", line: 4, column: 1 }]);
+  });
 });
 
 describe("LexiconNotices dispose", () => {

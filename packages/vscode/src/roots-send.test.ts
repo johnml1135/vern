@@ -90,6 +90,26 @@ describe("sendRoots", () => {
     await Promise.all(calls);
     expect(e.holds()).toBe(lexiconContent(file));
   });
+
+  it("forwards structured line/column from a lexicon refusal (#587)", async () => {
+    const port = {
+      sentLexicon: () => undefined,
+      lexicon: async () => ({
+        ok: false as const,
+        error: { code: "bad_request", message: "bad root", line: 6, column: 3 },
+      }),
+    } as unknown as PanGlossEngine;
+    const seen: { notice: string | undefined; location?: { line: number; column?: number } }[] = [];
+    await sendRoots(
+      [{ project: "p", engine: port }],
+      () => doc("a"),
+      (_p, notice, location) => {
+        seen.push({ notice, ...(location ? { location } : {}) });
+      },
+    );
+    expect(seen).toHaveLength(1);
+    expect(seen[0]?.location).toEqual({ line: 6, column: 3 });
+  });
 });
 
 /** A serve still loading: it takes what it is sent, in order, once ready. */

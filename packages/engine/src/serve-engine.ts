@@ -143,10 +143,14 @@ export interface ServeEngineOptions {
   lexicon?: () => LexiconDocument | undefined;
   /**
    * What became of that resend, in words for the person: the refusal with its reason, or the stems PanGloss cannot
-   * use (which, why, what to do), or undefined when PanGloss took every stem. The host shows it in its views; the
-   * log line stays.
+   * use (which, why, what to do), or undefined when PanGloss took every stem. The optional `location` carries the
+   * structured 1-based line and Unicode scalar column (`PanGloss #1586`) when present. The host shows it in its
+   * views; the log line stays.
    */
-  onLexiconResent?: (notice: string | undefined) => void;
+  onLexiconResent?: (
+    notice: string | undefined,
+    location?: { line: number; column?: number },
+  ) => void;
   /**
    * The word lists PanGloss should hold for this project (the workspace's `.pangloss/word-lists.<language>.toml` files),
    * read at every start. A serve whose `ready` lists `wordLists` is sent each before the load finishes, so a respawn (crash,
@@ -377,7 +381,8 @@ export class ServeEngine implements PanGlossEngine {
         try {
           this.#lexiconSent = { client, content: lexiconContent(doc), doc };
           const answer = mapLexicon(await client.request("lexicon", { document: toWire(doc) }));
-          if (!answer.ok) throw new ServeError(answer.error.code, answer.error.message);
+          if (!answer.ok)
+            throw new ServeError(answer.error.code, answer.error.message, answer.error);
           const report = answer.value;
           if (report.inputsStamp !== undefined) inputsStamp = report.inputsStamp;
           const notice = inactiveNotice(report);
@@ -394,7 +399,14 @@ export class ServeEngine implements PanGlossEngine {
           this.#lexiconSent = undefined;
           const error = asError(e);
           this.#opts.onLog?.(`lexicon not resent after start: ${error.message}`);
-          this.#opts.onLexiconResent?.(refusalNotice(error));
+          const loc =
+            error.line !== undefined
+              ? {
+                  line: error.line,
+                  ...(error.column !== undefined ? { column: error.column } : {}),
+                }
+              : undefined;
+          this.#opts.onLexiconResent?.(refusalNotice(error), loc);
         }
         if (this.#client !== client)
           return fail("disposed", "the engine was disposed during the load");
