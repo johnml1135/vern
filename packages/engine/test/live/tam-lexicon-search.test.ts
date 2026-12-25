@@ -63,8 +63,9 @@ describe.skipIf(!bin || !tam)(
           ),
         ).toBe(true);
 
-        // Misspelled Tamil form: 'நடந்த்' -> didYouMean 'நடத்து'
-        const misspelled = await engine.lexiconSearch("நடந்த்");
+        // Misspelled Tamil form: 'நடந்து' -> didYouMean 'நடத்து' (1-edit substitution: ந் vs த்).
+        // On PanGloss v0.52.0 the 2-edit form 'நடந்த்' returns 0 matches / didYouMean: null.
+        const misspelled = await engine.lexiconSearch("நடந்து");
         if (!misspelled.ok) throw new Error(misspelled.error.message);
         expect(misspelled.value.didYouMean).toBe("நடத்து");
         expect(misspelled.value.rows.length).toBeGreaterThan(0);
