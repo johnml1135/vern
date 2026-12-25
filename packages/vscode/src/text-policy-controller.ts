@@ -422,9 +422,11 @@ export class TextPolicyController {
         `Vern: PanGloss did not take ${what}: ${own.map((r) => r.message).join(" ")} ${
           put ? how : `${name} changed meanwhile, so Vern left it as it is.`
         }`,
-        !put || file.before !== undefined
+        !put
           ? { path, ...(firstLoc ? { location: firstLoc } : {}) }
-          : undefined,
+          : file.before !== undefined
+            ? { path }
+            : undefined,
       );
     }
     if (refused.length === 0 && this.#dedupe.toldCount === 0 && this.#refusedByTag.size === 0)
@@ -445,7 +447,8 @@ export class TextPolicyController {
     for (const r of refused) {
       const tag = inForce.get(r.document);
       if (!tag || r.document === undefined) continue;
-      const loc = refusalLocation(r);
+      const prev = this.#refusedByTag.get(tag);
+      const loc = refusalLocation(r) ?? (prev?.document === r.document ? prev.location : undefined);
       this.#refusedByTag.set(tag, {
         document: r.document,
         message: r.message,

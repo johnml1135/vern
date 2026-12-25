@@ -563,7 +563,8 @@ export function activate(context: vscode.ExtensionContext): VernApi {
         },
         names.among(roots.map((n) => n.project)),
       );
-      if (file) await openRefusedFile(file, refusedLocationOf(file, roots, lists));
+      if (file)
+        await openRefusedFile(file, refusedLocationOf(file, rootsRefusals(), openRefusals()));
     }),
   );
   const render = () => {
@@ -597,11 +598,24 @@ export function activate(context: vscode.ExtensionContext): VernApi {
   const listRefusals = new WordListRefusals(
     (message, path, location) => {
       const open = "Open File";
-      void vscode.window.showWarningMessage(message, open).then(async (picked) => {
-        if (picked !== open) return;
-        const current = openRefusals().find((l) => samePath(l.path) === samePath(path));
-        await openRefusedFile(path, refusalLocation(current) ?? location);
-      });
+      void vscode.window.showWarningMessage(message, open).then(
+        async (picked) => {
+          if (picked !== open) return;
+          const current = openRefusals().find((l) => samePath(l.path) === samePath(path));
+          try {
+            await openRefusedFile(path, current ? refusalLocation(current) : location);
+          } catch (e) {
+            output.appendLine(
+              `Vern: could not open refused word list: ${e instanceof Error ? e.message : String(e)}`,
+            );
+          }
+        },
+        (e: unknown) => {
+          output.appendLine(
+            `Vern: warning action failed: ${e instanceof Error ? e.message : String(e)}`,
+          );
+        },
+      );
     },
     {
       open: () => registry.catalog().map((c) => c.project),

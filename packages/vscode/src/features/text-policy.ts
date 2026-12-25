@@ -74,9 +74,23 @@ export function register(context: vscode.ExtensionContext, deps: TextPolicyDeps)
         return;
       }
       const open = "Open File";
-      void vscode.window.showWarningMessage(message, open).then(async (picked) => {
-        if (picked === open) await openRefusedFile(target.path, target.location);
-      });
+      void vscode.window.showWarningMessage(message, open).then(
+        async (picked) => {
+          if (picked !== open) return;
+          try {
+            await openRefusedFile(target.path, target.location);
+          } catch (e) {
+            deps.log(
+              `Vern text policy: could not open ${target.path}: ${e instanceof Error ? e.message : String(e)}`,
+            );
+          }
+        },
+        (e: unknown) => {
+          deps.log(
+            `Vern text policy: warning action failed: ${e instanceof Error ? e.message : String(e)}`,
+          );
+        },
+      );
     },
     log: deps.log,
     inputs: deps.inputs,

@@ -342,4 +342,37 @@ describe("TextPolicyController", () => {
     writeFileSync(path, policy("swh", "\n[non_word_rules]\nemails = true\n"));
     expect((await ctrl.readFileState(root, "swh")).problemLocation).toBeUndefined();
   });
+
+  it("omits stale location on rolled-back write and preserves existing location when re-refusal omits it", async () => {
+    const root = tmp();
+    mkdirSync(join(root, ".pangloss"), { recursive: true });
+    const path = textPolicyPath(root, "swh");
+    writeFileSync(path, policy("swh", "\n[non_word_rules]\nemails = true\n"));
+    const engine = new RefusingEngine("joiners");
+    await engine.loadProject("/p");
+    const warnings: {
+      message: string;
+      target?: { path: string; location?: { line: number; column?: number } };
+    }[] = [];
+    const ctrl = new TextPolicyController({
+      workspaceFolder: () => root,
+      loadedEngines: () => [{ project: "/p", engine, vernacular: ["swh"], defaultTag: "swh" }],
+      requestsFor: (tags, def) => textPolicyRequests(root, tags, def, () => {}),
+      warn: (message, target) => warnings.push({ message, ...(target ? { target } : {}) }),
+      log: () => {},
+    });
+    const hooks = { setBusy: vi.fn(), show: vi.fn(async () => {}) };
+    await ctrl.applyList(root, "swh", { list: "joiners", op: "add", value: "'" }, hooks);
+    // Rolled back to existing file -> target has path, no stale location from the refused write.
+    expect(warnings[0]?.target).toEqual({ path });
+
+    // Direct settle: first refusal has line/col, second refusal for same doc omits them -> preserves first location.
+    const doc = policy("swh", "\n[non_word_rules]\nemails = true\n");
+    await ctrl.settle([{ document: doc, message: "bad", line: 3, column: 2 }]);
+    await ctrl.settle([{ document: doc, message: "bad" }]);
+    expect((await ctrl.readFileState(root, "swh")).problemLocation).toEqual({
+      line: 3,
+      column: 2,
+    });
+  });
 });
