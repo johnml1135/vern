@@ -248,5 +248,97 @@ describe("usfm #491: unfinished milestones", () => {
     expect(
       usfmExtractor.extract('\\v 1 baka \\zfoo-s |bar="baz"\\*word\\zfoo-e\\*').diagnostics,
     ).toEqual([]);
+    expect(usfmExtractor.extract('\\v 1 baka \\qt-s |sid="q"\\*tolu\\*').diagnostics).toEqual([]);
+    expect(usfmExtractor.extract("\\v 1 baka \\qt-s\\*tolu\\*").diagnostics).toEqual([]);
+  });
+
+  it("keeps exact UTF-16 offsets when an unclosed stylesheet milestone is followed by \\t, \\n, \\r\\n, or NBSP", () => {
+    for (const [sep, expectedDiag] of [
+      ["\t", "\\qt-s"],
+      ["\n", "\\qt-s"],
+      ["\r\n", "\\qt-s"],
+      ["\u00a0", "\\qt-s"],
+    ] as const) {
+      const raw = `\\v 1 baka \\qt-s${sep}tolu`;
+      const { spans, diagnostics } = usfmExtractor.extract(raw);
+      expect(spans, JSON.stringify(sep)).toHaveLength(1);
+      const s = spans[0] as NonNullable<(typeof spans)[0]>;
+      expect(s.raw[1]).toBeLessThanOrEqual(raw.length);
+      const at = s.text.indexOf("tolu");
+      expect(raw.slice(...s.map.rangeToRaw([at, at + 4])), JSON.stringify(sep)).toBe("tolu");
+      expect(diagnostics).toHaveLength(1);
+      expect(raw.slice(...(diagnostics[0]?.raw ?? [0, 0])), JSON.stringify(sep)).toBe(expectedDiag);
+    }
+
+    const tabAttrPara = '\\v 1 baka \\qt-s\t|sid="q" tolu\n\\p two';
+    const r1 = usfmExtractor.extract(tabAttrPara);
+    expect(texts(r1.spans)).toEqual(["baka tolu", "two"]);
+    const s1 = r1.spans[0] as NonNullable<(typeof r1.spans)[0]>;
+    const t1 = s1.text.indexOf("tolu");
+    expect(tabAttrPara.slice(...s1.map.rangeToRaw([t1, t1 + 4]))).toBe("tolu");
+    expect(tabAttrPara.slice(...(r1.diagnostics[0]?.raw ?? [0, 0]))).toBe('\\qt-s\t|sid="q"');
+
+    const tabAttrWord = '\\v 1 baka \\qt-s\t|sid="q" tolu \\w word\\w*';
+    const r2 = usfmExtractor.extract(tabAttrWord);
+    expect(texts(r2.spans)).toEqual(["baka tolu word"]);
+    const s2 = r2.spans[0] as NonNullable<(typeof r2.spans)[0]>;
+    const t2 = s2.text.indexOf("tolu");
+    const w2 = s2.text.indexOf("word");
+    expect(tabAttrWord.slice(...s2.map.rangeToRaw([t2, t2 + 4]))).toBe("tolu");
+    expect(tabAttrWord.slice(...s2.map.rangeToRaw([w2, w2 + 4]))).toBe("word");
+  });
+
+  it("never matches attribute pairs across line breaks on an unclosed quote", () => {
+    for (const raw of [
+      '\\v 1 baka \\qt-s |sid="q\nHe said "hello" tolu',
+      '\\v 1 baka \\k-s |sid="k\nHe said "hello" tolu',
+      '\\v 1 baka \\qt-s |sid="q\r\nHe said "hello" tolu',
+    ]) {
+      const { spans, diagnostics } = usfmExtractor.extract(raw);
+      expect(spans, raw).toHaveLength(1);
+      const s = spans[0] as NonNullable<(typeof spans)[0]>;
+      expect(s.text, raw).toContain('He said "hello" tolu');
+      const at = s.text.indexOf("He said");
+      expect(raw.slice(...s.map.rangeToRaw([at, at + 7])), raw).toBe("He said");
+      expect(
+        diagnostics.map((d) => d.code),
+        raw,
+      ).toEqual(["usfm.unclosed-marker"]);
+    }
+  });
+
+  it("strips unparsed attributes and warns when a Milestone token has prose before a stray \\*", () => {
+    for (const [raw, expectedDiag] of [
+      ['\\v 1 baka \\qt-s |sid="q" tolu\\*', '\\qt-s |sid="q"'],
+      ['\\v 1 baka \\qt-e |eid="q" tolu\\*', '\\qt-e |eid="q"'],
+      ['\\v 1 baka \\qt-s\t|sid="q" tolu\\*', '\\qt-s\t|sid="q"'],
+      ["\\v 1 baka \\qt-s tolu\\*", "\\qt-s"],
+    ] as const) {
+      const { spans, diagnostics } = usfmExtractor.extract(raw);
+      expect(texts(spans), raw).toEqual(["baka tolu"]);
+      const s = spans[0] as NonNullable<(typeof spans)[0]>;
+      const at = s.text.indexOf("tolu");
+      expect(raw.slice(...s.map.rangeToRaw([at, at + 4])), raw).toBe("tolu");
+      expect(
+        diagnostics.map((d) => d.code),
+        raw,
+      ).toEqual(["usfm.unclosed-marker"]);
+      expect(raw.slice(...(diagnostics[0]?.raw ?? [0, 0])), raw).toBe(expectedDiag);
+    }
+  });
+
+  it("clears skipLine when a closed milestone inside \\rem spans a newline", () => {
+    for (const raw of [
+      '\\rem note \\k-s |sid="k"\n\\* after',
+      '\\rem note \\k-s |sid="k"\ntolu\\* after',
+      '\\rem note \\qt-s |sid="q"\n\\* after',
+      '\\rem note \\k-s |sid="k"\\* still rem\n\\p after',
+    ]) {
+      const { spans, diagnostics } = usfmExtractor.extract(raw);
+      expect(texts(spans), raw).toEqual(["after"]);
+      expect(diagnostics, raw).toEqual([]);
+      const s = spans[0] as NonNullable<(typeof spans)[0]>;
+      expect(raw.slice(...s.map.rangeToRaw([0, 5])), raw).toBe("after");
+    }
   });
 });
