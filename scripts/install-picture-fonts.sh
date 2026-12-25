@@ -9,7 +9,7 @@ commit=ffebf8c1ee449e544955a7e813c54f9b73848eac
 dest="${VERN_PICTURE_FONTS:-$HOME/.cache/vern-picture-fonts}"
 mkdir -p "$dest"
 while read -r sum dir name; do
-  curl -fsSL -o "$dest/$name" "https://github.com/googlefonts/noto-fonts/raw/$commit/hinted/ttf/$dir/$name"
+  curl -fsSL --retry 4 --retry-delay 2 --retry-all-errors -o "$dest/$name" "https://github.com/googlefonts/noto-fonts/raw/$commit/hinted/ttf/$dir/$name"
   echo "$sum  $dest/$name" | sha256sum -c -
 done <<'LIST'
 6532db33b8b264abe3a098a40619feb489b5ddf5ab1d2b46e72b51eeb548001b NotoSansTamil NotoSansTamil-Regular.ttf
