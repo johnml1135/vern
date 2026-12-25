@@ -21,8 +21,8 @@ const groupsNow = (): TabGroupView[] =>
 /**
  * The one answer to "is this document shown", for spell and the language lens: a document in the
  * active tab of an editor group, held by a text editor or a diff, or in a visible Rich editor. A text or Rich editor
- * has ranges to read first (`views`); only a text editor has decorations to paint (`textEditors`). A document shown
- * without either is read whole.
+ * has ranges to read first (`views`); `textEditors` returns only plain text editors (Rich editors receive live
+ * decorations through `editors.setLiveDecorations` on FWMD 0.8.0+). A document shown without either is read whole.
  */
 export class ShownDocuments implements vscode.Disposable {
   readonly #shownChanged = new vscode.EventEmitter<void>();

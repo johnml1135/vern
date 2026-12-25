@@ -1592,6 +1592,10 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
     }),
     {
       dispose: () => {
+        for (const key of [...outlined]) {
+          outlined.delete(key);
+          deps.shown.editors.setLiveDecorations(vscode.Uri.parse(key), "vern.marks", []);
+        }
         spellEngines.clear();
         controller.dispose();
       },

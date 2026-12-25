@@ -648,7 +648,20 @@ async function setup(
   const feature = register(ctx as never, deps);
   feature.onAccepted((e) => shares.push(e));
   ctx.subscriptions.push(feature.watchLists());
-  return { feature, engineChanged, langChanged, asks, shares, openDocs, wordLists, logs, editors };
+  return {
+    feature,
+    engineChanged,
+    langChanged,
+    asks,
+    shares,
+    openDocs,
+    wordLists,
+    logs,
+    editors,
+    dispose: () => {
+      for (const s of ctx.subscriptions) s.dispose();
+    },
+  };
 }
 
 describe("features/spellcheck lifecycle", () => {
@@ -931,7 +944,7 @@ describe("features/spellcheck severity, ignore, hold-back, degradation, and fix-
 
   it("sends vern.marks box decorations to FWMD 0.8.0 Rich editors, hides while typing, redraws on caret exit, and clears on close", async () => {
     const text = "ok ab\u0436d";
-    const { editors } = await setup((w) =>
+    const { editors, dispose } = await setup((w) =>
       w === "ok"
         ? { status: "accepted" }
         : {
@@ -1031,7 +1044,7 @@ describe("features/spellcheck severity, ignore, hold-back, degradation, and fix-
     expect(cleared?.uri).toBe(d.uri.toString());
     expect(cleared?.ranges).toEqual([]);
 
-    // Re-mark and delete via renameFiles (clearMarked with doc undefined uses Uri.parse).
+    // Re-mark and delete via renameFiles clears vern.marks.
     const d2 = mkDoc("deleted-marks.fw.md", 1, text, "markdown");
     liveEditor.document = d2;
     liveEditor.documentVersion = 1;
@@ -1041,6 +1054,18 @@ describe("features/spellcheck severity, ignore, hold-back, degradation, and fix-
     const clearedOnDelete = liveCalls.filter((c) => c.owner === "vern.marks").at(-1);
     expect(clearedOnDelete?.uri).toBe(d2.uri.toString());
     expect(clearedOnDelete?.ranges).toEqual([]);
+
+    // Re-mark and dispose (reload/deactivate) clears vern.marks via Uri.parse.
+    const d3 = mkDoc("dispose-marks.fw.md", 1, text, "markdown");
+    liveEditor.document = d3;
+    liveEditor.documentVersion = 1;
+    await shown(d3);
+    expect(liveCalls.filter((c) => c.owner === "vern.marks").at(-1)?.ranges).toHaveLength(1);
+    liveCalls.length = 0;
+    dispose();
+    const clearedOnDispose = liveCalls.filter((c) => c.owner === "vern.marks").at(-1);
+    expect(clearedOnDispose?.uri).toBe(d3.uri.toString());
+    expect(clearedOnDispose?.ranges).toEqual([]);
   });
 
   it.each([

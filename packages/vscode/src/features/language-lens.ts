@@ -639,6 +639,10 @@ export function register(
     { dispose: () => lenses?.dispose() },
     {
       dispose: () => {
+        for (const key of [...liveOutlined]) {
+          liveOutlined.delete(key);
+          deps.shown.editors.setLiveDecorations(key, "vern.lens", []);
+        }
         for (const t of types.values()) t.dispose();
         painter.dispose();
       },

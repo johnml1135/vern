@@ -863,7 +863,56 @@ describe("features/language-lens (Step 3)", () => {
     liveCalls.length = 0;
     h.close.fire(doc);
     expect(liveCalls.filter((c) => c.owner === "vern.lens").at(-1)?.ranges).toEqual([]);
+
+    // Reopen via multi-block doc side-by-side with a plain text editor, scroll Rich editor, and dispose.
+    const pad = "\n".repeat(45);
+    const splitDoc = new MockTextDocument(
+      "/split.fw.md",
+      `[vanakkam]{lang=ta}\n\n${pad}[hello]{lang=en}`,
+      "markdown",
+    );
+    const lastLine = splitDoc.lineCount - 1;
+    const plain = new FakeEditor(splitDoc, [
+      new vscode.Range(new vscode.Position(0, 0), new vscode.Position(0, 19)),
+    ]);
+    liveEditor.document = splitDoc;
+    liveEditor.visibleRanges = [
+      new vscode.Range(new vscode.Position(0, 0), new vscode.Position(0, 19)),
+    ];
+    h.documents = [splitDoc];
+    h.visibleEditors = [plain];
+    liveCalls.length = 0;
+    t.openDocs.open(splitDoc as never);
+    h.open.fire(splitDoc);
+    await vi.advanceTimersByTimeAsync(10);
+    expect(uniqueDecoratedLines(plain)).toEqual([0]);
+    expect(
+      liveCalls
+        .filter((c) => c.owner === "vern.lens")
+        .at(-1)
+        ?.ranges.map((r) => [r.range.start.line, r.color]),
+    ).toEqual([[0, "charts.blue"]]);
+
+    // Scroll Rich editor to the second block -> repaints live underlines to line 46.
+    liveCalls.length = 0;
+    liveEditor.visibleRanges = [
+      new vscode.Range(new vscode.Position(lastLine, 0), new vscode.Position(lastLine, 16)),
+    ];
+    for (const fn of rangeListeners) fn(liveEditor);
+    await vi.advanceTimersByTimeAsync(10);
+    expect(
+      liveCalls
+        .filter((c) => c.owner === "vern.lens")
+        .at(-1)
+        ?.ranges.map((r) => [r.range.start.line, r.color]),
+    ).toEqual([[lastLine, "charts.orange"]]);
+
+    // Disposing the feature clears vern.lens for every tracked live-decorated document.
+    liveCalls.length = 0;
     t.dispose();
+    const clearedOnDispose = liveCalls.filter((c) => c.owner === "vern.lens").at(-1);
+    expect(clearedOnDispose?.uri).toBe(splitDoc.uri.toString());
+    expect(clearedOnDispose?.ranges).toEqual([]);
   });
 
   it("ignores FWMD 0.7 without setDecorations when drawing lens on a Rich editor", async () => {
