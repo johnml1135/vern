@@ -233,7 +233,11 @@ export class WordListStore {
       "skip",
       fresh.length,
     );
-    return { ...r, kept, words: fresh.map((w) => w.normalize("NFC")) };
+    return {
+      ...r,
+      kept,
+      words: r.added === 0 ? [] : fresh.map((w) => w.normalize("NFC")),
+    };
   }
 
   async #applyPatch(
@@ -256,8 +260,11 @@ export class WordListStore {
       throw new Error(r.error.message);
     }
     const text = r.value.patchedDocument;
-    if (text === undefined || (!r.value.documentChanged && hasDoc)) {
+    if (!r.value.documentChanged && hasDoc) {
       return { path, added: 0, text: undefined };
+    }
+    if (text === undefined) {
+      throw new Error("PanGloss returned no patchedDocument for the word list patch.");
     }
     const lists = parseWordListsToml(text);
     await mkdir(dirname(path), { recursive: true });

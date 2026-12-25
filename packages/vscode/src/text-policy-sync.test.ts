@@ -137,6 +137,30 @@ describe("writePolicyPatch", () => {
     ).rejects.toThrow("No PanGloss engine is available.");
     expect(existsSync(textPolicyPath(root, "swh"))).toBe(false);
   });
+
+  it("refuses a malformed reply lacking patchedDocument when removed is false, keeping the existing file", async () => {
+    const root = tmp();
+    mkdirSync(join(root, ".pangloss"));
+    const path = textPolicyPath(root, "swh");
+    const initial = doc("urls = true\n");
+    writeFileSync(path, initial);
+    await expect(
+      writePolicyPatch(
+        root,
+        "swh",
+        [{ op: "setNonWordRule", key: "urls", value: false }],
+        async () => ({
+          ok: true,
+          value: {
+            changed: false,
+            documentChanged: true,
+            removed: false,
+          } as never,
+        }),
+      ),
+    ).rejects.toThrow("no patchedDocument");
+    expect(readFileSync(path, "utf8")).toBe(initial);
+  });
 });
 
 describe("syncTextPolicy", () => {

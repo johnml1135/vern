@@ -204,6 +204,9 @@ export async function writePolicyPatch(
     if (r.error.code === "bad_request") throw new TextPolicyError(r.error.message, loc);
     throw new Error(r.error.message);
   }
+  if (!r.value.removed && r.value.patchedDocument === undefined) {
+    throw new Error("PanGloss returned no patchedDocument for a non-removed text policy patch.");
+  }
   const after = r.value.removed ? undefined : r.value.patchedDocument;
   if (
     after === before ||

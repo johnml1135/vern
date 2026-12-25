@@ -152,17 +152,8 @@ describe.skipIf(!bin || !tam)("textPolicy language check on the tam sample gramm
           },
         ],
       });
-      if (dup.ok) {
-        const refused = await engine.textPolicy({
-          mode: "set",
-          document: dup.value.patchedDocument as string,
-        });
-        expect(refused).toMatchObject({ ok: false, error: { code: "bad_request" } });
-        expect(!refused.ok && refused.error.message).toMatch(/saltillo|duplicate/i);
-      } else {
-        expect(dup.error.code).toBe("bad_request");
-        expect(dup.error.message).toMatch(/saltillo|duplicate/i);
-      }
+      expect(dup).toMatchObject({ ok: false, error: { code: "bad_request" } });
+      expect(!dup.ok && dup.error.message).toMatch(/saltillo|duplicate/i);
     } finally {
       await engine.dispose?.();
     }

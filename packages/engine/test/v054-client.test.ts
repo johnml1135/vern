@@ -464,5 +464,36 @@ describe("CachingEngine non-invalidation & FakeEngine patch parity", () => {
       ok: false,
       error: { code: "bad_request", line: expect.any(Number), column: expect.any(Number) },
     });
+
+    const dupAdd = await f.patchTextPolicy({
+      document:
+        'format = "pangloss-text-policy/v1"\nlanguage = "ta"\n\n[normalization.equivalences]\nadd = [\n  { id = "saltillo", from = "ʼ", to = "\'" },\n]\n',
+      edits: [{ op: "equivalenceAdd", rule: { id: "saltillo", from: "x", to: "y" } }],
+    });
+    expect(dupAdd).toMatchObject({
+      ok: false,
+      error: { code: "bad_request", message: expect.stringMatching(/duplicate equivalence id/) },
+    });
+
+    const dupBase = await f.patchTextPolicy({
+      document:
+        'format = "pangloss-text-policy/v1"\nlanguage = "ta"\n\n[normalization]\nequivalences = [{ id = "saltillo", from = "ʼ", to = "\'" }]\n',
+      edits: [{ op: "equivalenceAdd", rule: { id: "saltillo", from: "x", to: "y" } }],
+    });
+    expect(dupBase).toMatchObject({
+      ok: false,
+      error: { code: "bad_request", message: expect.stringMatching(/duplicate equivalence id/) },
+    });
+
+    const updRemoved = await f.patchTextPolicy({
+      document:
+        'format = "pangloss-text-policy/v1"\nlanguage = "ta"\n\n[normalization.equivalences]\nremove = ["saltillo"]\n',
+      edits: [{ op: "equivalenceUpdate", rule: { id: "saltillo", from: "ʼ", to: "ʔ" } }],
+    });
+    expect(updRemoved.ok).toBe(true);
+    if (updRemoved.ok) {
+      expect(updRemoved.value.patchedDocument).toContain('remove = ["saltillo"]');
+      expect(updRemoved.value.patchedDocument).toContain('id = "saltillo", from = "ʼ", to = "ʔ"');
+    }
   });
 });

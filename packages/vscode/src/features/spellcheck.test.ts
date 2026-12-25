@@ -230,6 +230,8 @@ const memLists = vi.hoisted(() => ({
   refuseWrite: undefined as string | undefined,
   /** A thrown message for the next write (a disk that will not take it). */
   failWrite: undefined as string | undefined,
+  /** The patcher passed by `registerSpell` into `WordListStore`. */
+  patch: undefined as ((req: unknown) => Promise<unknown>) | undefined,
 }));
 
 // What `pangloss import-fieldworks-words` merged into the lists, without a binary.
@@ -282,6 +284,9 @@ vi.mock("../spell-ignore.ts", () => ({
     ];
   },
   WordListStore: class {
+    constructor(patch?: (req: unknown) => Promise<unknown>) {
+      memLists.patch = patch;
+    }
     /** What `load` last gave, until the file is invalidated: a reading of the lists as held in memory. */
     cache = new Map<string, { language: string; accepted: string[]; ignored: string[] }>();
     async load(_root: string, lang?: string) {
@@ -2406,5 +2411,78 @@ describe("features/spellcheck window for big documents (#283)", () => {
       h.state.commands.get("vern.spell.nextMisspelling") as () => Promise<unknown>
     )();
     expect(next).toMatchObject({ start: 2 });
+  });
+
+  it("patchWordLists skips an errored loaded engine and falls back to ready, loading, or quietEngine", async () => {
+    const calls: string[] = [];
+    const makeEngine = (name: string, kind: "error" | "ready" | "loading") =>
+      ({
+        state: { kind },
+        onStateChange: () => () => {},
+        patchWordLists: async () => {
+          calls.push(name);
+          return {
+            ok: true as const,
+            value: {
+              language: "en",
+              sourceSha256: "0".repeat(64),
+              accepted: 1,
+              ignored: 0,
+              changed: false,
+              documentChanged: true,
+              patchedDocument:
+                'format = "pangloss-word-lists/v2"\nlanguage = "en"\naccepted = ["a"]\nignored = []\n',
+            },
+          };
+        },
+      }) as unknown as PanGlossEngine;
+
+    let loaded = [
+      { project: "/err", engine: makeEngine("err", "error"), vernacular: ["en"] },
+      { project: "/loading", engine: makeEngine("loading", "loading"), vernacular: ["en"] },
+      { project: "/ready", engine: makeEngine("ready", "ready"), vernacular: ["en"] },
+    ];
+    register(
+      { subscriptions: [], extensionPath: "/ext" } as never,
+      {
+        shown: {
+          textEditors: () => [],
+          views: () => [],
+          editors: {
+            active: () => undefined,
+            onDidChangeSelection: () => ({ dispose: () => {} }),
+            onDidChangeVisibleRanges: () => ({ dispose: () => {} }),
+            onDidChangeVisible: () => ({ dispose: () => {} }),
+          },
+        },
+        analysis: () => undefined,
+        languages: { resolve: () => ({ ok: true, value: { spans: [] } }) },
+        routing: async () => ({ catalog: [] }),
+        quietEngine: async () => makeEngine("quiet", "ready"),
+        hasProject: () => true,
+        openDocs: {
+          onInvalidate: () => () => {},
+          onClose: () => () => {},
+        },
+        onLanguagesChange: () => ({ dispose: () => {} }),
+        onEngineChange: () => ({ dispose: () => {} }),
+        loadedEngines: () => loaded,
+        log: () => {},
+      } as never,
+    );
+    const req = { language: "en", edits: [{ op: "add", list: "accepted", words: ["a"] }] };
+    await memLists.patch?.(req);
+    expect(calls).toEqual(["ready"]);
+
+    loaded = [
+      { project: "/err", engine: makeEngine("err", "error"), vernacular: ["en"] },
+      { project: "/loading", engine: makeEngine("loading", "loading"), vernacular: ["en"] },
+    ];
+    await memLists.patch?.(req);
+    expect(calls).toEqual(["ready", "loading"]);
+
+    loaded = [{ project: "/err", engine: makeEngine("err", "error"), vernacular: ["en"] }];
+    await memLists.patch?.(req);
+    expect(calls).toEqual(["ready", "loading", "quiet"]);
   });
 });

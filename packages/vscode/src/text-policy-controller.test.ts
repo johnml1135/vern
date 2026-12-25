@@ -384,4 +384,29 @@ describe("TextPolicyController", () => {
       column: 2,
     });
   });
+
+  it("passes TextPolicyError path and line/column location to warn when patchPolicy returns bad_request", async () => {
+    const root = tmp();
+    const path = textPolicyPath(root, "swh");
+    const warnings: {
+      message: string;
+      target?: { path: string; location?: { line: number; column?: number } };
+    }[] = [];
+    const ctrl = new TextPolicyController({
+      workspaceFolder: () => root,
+      loadedEngines: () => [],
+      requestsFor: () => [],
+      patchPolicy: async () => ({
+        ok: false,
+        error: { code: "bad_request", message: "unclosed array", line: 3, column: 5 },
+      }),
+      warn: (message, target) => warnings.push({ message, ...(target ? { target } : {}) }),
+      log: () => {},
+    });
+    const hooks = { setBusy: vi.fn(), show: vi.fn(async () => {}) };
+    await ctrl.applyRule(root, "swh", "urls", true, hooks);
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0]?.message).toContain("unclosed array");
+    expect(warnings[0]?.target).toEqual({ path, location: { line: 3, column: 5 } });
+  });
 });

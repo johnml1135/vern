@@ -343,12 +343,10 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
   const patchWordLists = async (
     request: WordListsPatchRequest,
   ): Promise<Result<WordListsReport>> => {
-    const ready = deps
-      .loadedEngines?.()
-      .find((e) => e.engine.state.kind === "ready" && e.engine.patchWordLists);
+    const candidates = (deps.loadedEngines?.() ?? []).filter((e) => e.engine.patchWordLists);
     const engine =
-      ready?.engine ??
-      deps.loadedEngines?.().find((e) => e.engine.patchWordLists)?.engine ??
+      candidates.find((e) => e.engine.state.kind === "ready")?.engine ??
+      candidates.find((e) => e.engine.state.kind === "loading")?.engine ??
       (await deps.quietEngine());
     if (!engine) {
       return {

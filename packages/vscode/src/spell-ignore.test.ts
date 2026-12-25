@@ -263,6 +263,47 @@ describe("WordListStore", () => {
     expect(again).toMatchObject({ added: 0, kept: 1, text: undefined });
   });
 
+  it("fails cleanly on missing patchedDocument and returns empty words when merge adds nothing", async () => {
+    const root = tmp();
+    const initial = toml("sw", ["kitabu"], []);
+    put(root, "sw", initial);
+
+    const missingDoc = new WordListStore(async () => ({
+      ok: true,
+      value: {
+        language: "sw",
+        sourceSha256: "0".repeat(64),
+        accepted: 2,
+        ignored: 0,
+        changed: false,
+        documentChanged: true,
+      },
+    }));
+    await expect(missingDoc.add(root, "sw", "accepted", "mtu")).rejects.toThrow(
+      "no patchedDocument",
+    );
+    expect(readFileSync(wordListsFilePath(root, "sw"), "utf8")).toBe(initial);
+
+    const unchanged = new WordListStore(async () => ({
+      ok: true,
+      value: {
+        language: "sw",
+        sourceSha256: "0".repeat(64),
+        accepted: 1,
+        ignored: 0,
+        changed: false,
+        documentChanged: false,
+        patchedDocument: initial,
+      },
+    }));
+    expect(await unchanged.mergeAccepted(root, "sw", ["mtu"])).toMatchObject({
+      added: 0,
+      kept: 0,
+      words: [],
+      text: undefined,
+    });
+  });
+
   it("names the words whose place changed between two readings: added, dropped, moved; nothing for an unreadable one", () => {
     const l = (accepted: string[], ignored: string[]) => ({ language: "sw", accepted, ignored });
     expect(

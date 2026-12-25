@@ -575,11 +575,15 @@ export class TextPolicyController {
       } catch (e) {
         this.#deps.log(`Vern text policy: ${(e as Error).message}`);
         const fix = `Fix .pangloss/text-policy.${tag}.toml, then try again.`;
-        this.#deps.warn(
-          e instanceof TextPolicyError
-            ? `Vern: ${e.message}. ${fix}`
-            : `Vern: could not write the text policy: ${(e as Error).message}`,
-        );
+        if (e instanceof TextPolicyError) {
+          const location = refusalLocation(e);
+          this.#deps.warn(`Vern: ${e.message}. ${fix}`, {
+            path: textPolicyPath(root, tag),
+            ...(location ? { location } : {}),
+          });
+        } else {
+          this.#deps.warn(`Vern: could not write the text policy: ${(e as Error).message}`);
+        }
       } finally {
         hooks.setBusy(false);
       }

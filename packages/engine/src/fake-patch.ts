@@ -634,7 +634,13 @@ export function fakePatchTextPolicy(
           body = setSectionKey(body, "normalization", "equivalences", undefined, eol);
         } else if (baseEqs !== undefined) {
           if (edit.op === "equivalenceAdd") {
-            baseEqs.push(cleanRule(edit.rule));
+            const cleaned = cleanRule(edit.rule);
+            if (baseEqs.some((r) => r.id === cleaned.id)) {
+              throw new TextPolicyError(
+                `text policy: duplicate equivalence id ${JSON.stringify(cleaned.id)}`,
+              );
+            }
+            baseEqs.push(cleaned);
           } else if (edit.op === "equivalenceUpdate") {
             const cleaned = cleanRule(edit.rule);
             const idx = baseEqs.findIndex((r) => r.id === cleaned.id);
@@ -674,14 +680,36 @@ export function fakePatchTextPolicy(
               eqTable.remove = rem;
               body = setSectionKey(body, section, "remove", formatStrings(rem), eol);
             }
+          } else if (edit.op === "equivalenceAdd") {
+            const cleaned = cleanRule(edit.rule);
+            const added = Array.isArray(eqTable.add)
+              ? [...(eqTable.add as Array<Record<string, unknown>>)]
+              : [];
+            if (added.some((r) => r.id === cleaned.id)) {
+              throw new TextPolicyError(
+                `text policy: duplicate equivalence id ${JSON.stringify(cleaned.id)}`,
+              );
+            }
+            added.push(cleaned);
+            eqTable.add = added;
+            body = setSectionKey(body, section, "add", formatRulesBlock(added), eol);
           } else {
             const cleaned = cleanRule(edit.rule);
             const added = Array.isArray(eqTable.add)
               ? [...(eqTable.add as Array<Record<string, unknown>>)]
               : [];
             const idx = added.findIndex((r) => r.id === cleaned.id);
-            if (idx >= 0) added[idx] = cleaned;
-            else added.push(cleaned);
+            if (idx >= 0) {
+              added[idx] = cleaned;
+            } else {
+              const rem = Array.isArray(eqTable.remove) ? [...(eqTable.remove as string[])] : [];
+              if (!rem.includes(cleaned.id)) {
+                rem.push(cleaned.id);
+                eqTable.remove = rem;
+                body = setSectionKey(body, section, "remove", formatStrings(rem), eol);
+              }
+              added.push(cleaned);
+            }
             eqTable.add = added;
             body = setSectionKey(body, section, "add", formatRulesBlock(added), eol);
           }
