@@ -826,6 +826,7 @@ describe("updating, removing, and restoring added stems (#714)", () => {
       signatures: [sig(NOUN, "Noun")],
     });
     expect(missing).toMatchObject({ ok: false, error: { code: "not_found" } });
+    if (!missing.ok) expect(missing.error.message).not.toContain("pgl_");
     const entry = base.entries[0];
     if (!entry) throw new Error("no entry");
     const empty = updateRoot(base, entry.id, {
@@ -848,10 +849,9 @@ describe("updating, removing, and restoring added stems (#714)", () => {
       restoreRoot(removed.document, removed.removed, removed.removedSignatures),
     );
     expect(restored.document).toEqual(base);
-    expect(removeRoot(removed.document, entry.id)).toMatchObject({
-      ok: false,
-      error: { code: "not_found" },
-    });
+    const missing = removeRoot(removed.document, entry.id);
+    expect(missing).toMatchObject({ ok: false, error: { code: "not_found" } });
+    if (!missing.ok) expect(missing.error.message).not.toContain("pgl_");
   });
 
   test("updateRootInFile, removeRootInFile, and restoreRootInFile write only the workspace roots file", () => {
@@ -867,13 +867,29 @@ describe("updating, removing, and restoring added stems (#714)", () => {
     if (!entry) throw new Error("no entry");
     must(writeRoots(ws, "id", base, MISSING));
     const verb = sig(VERB, "Verb");
+    const staleRev = revOf(ws, "id");
 
     const updated = must(
-      updateRootInFile(target, entry.id, { stem: "zog", gloss: "tree", class: verb }),
+      updateRootInFile(
+        target,
+        entry.id,
+        { stem: "zog", gloss: "tree", signatures: [verb] },
+        { expectedRevision: staleRev },
+      ),
     );
     expect(updated.entry.id).toBe(entry.id);
     expect(updated.entry.stem).toBe("zog");
     expect(must(readRoots(ws, "id"))?.entries[0]?.gloss).toBe("tree");
+
+    // A write with the stale revision is refused as revision_conflict.
+    expect(
+      updateRootInFile(
+        target,
+        entry.id,
+        { stem: "clobber", gloss: "bad", signatures: [verb] },
+        { expectedRevision: staleRev },
+      ),
+    ).toMatchObject({ ok: false, error: { code: "revision_conflict" } });
 
     const removed = must(removeRootInFile(target, entry.id));
     expect(must(readRoots(ws, "id"))?.entries).toEqual([]);

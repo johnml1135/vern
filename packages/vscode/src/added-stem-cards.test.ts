@@ -8,12 +8,16 @@ import {
   type PanGlossEngine,
   posSignature,
   readRoots,
+  rootsRevision,
+  updateRoot,
   type WordAnalysis,
+  writeRoots,
 } from "@vern/engine";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   addedStemCards,
   addedStemState,
+  editStem,
   removeStem,
   restoreStem,
   runEditStemForm,
@@ -215,5 +219,115 @@ describe("editing, removing, and restoring an Added stem (#714)", () => {
     });
     expect(t.lexicon).toHaveBeenCalledTimes(2);
     expect(t.lexicon.mock.calls[1]?.[0].entries[0]?.id).toBe(t.id);
+  });
+
+  it("refuses to clobber an external edit made while the Edit form prompts are open", async () => {
+    const t = setupWs();
+    const out = await runEditStemForm(t.deps, "proj", t.id, {
+      pickClass: async (choices) => choices[0],
+      askStem: async () => {
+        // Simulate a linguist editing the roots file while the Writer's dialog is open.
+        const rev = rootsRevision(t.ws, "id");
+        const doc = readRoots(t.ws, "id");
+        if (!rev.ok || !doc.ok || !doc.value) throw new Error("expected roots doc");
+        const changed = updateRoot(doc.value, t.id, {
+          stem: "zog",
+          gloss: "bush",
+          signatures: [NOUN],
+        });
+        if (!changed.ok) throw new Error(changed.error.message);
+        writeRoots(t.ws, "id", changed.value.document, { expectedRevision: rev.value });
+        return "zoga";
+      },
+      askGloss: async ({ value }) => value,
+    });
+    expect(out).toMatchObject({ ok: false, error: { code: "revision_conflict" } });
+    expect(readRoots(t.ws, "id")).toMatchObject({
+      ok: true,
+      value: { entries: [{ id: t.id, stem: "zog", gloss: "bush" }] },
+    });
+    expect(t.lexicon).not.toHaveBeenCalled();
+  });
+
+  it("preserves extra classes on a multi-signature stem when editing", async () => {
+    const t = setupWs();
+    const rev = rootsRevision(t.ws, "id");
+    const doc = readRoots(t.ws, "id");
+    if (!rev.ok || !doc.ok || !doc.value) throw new Error("expected roots doc");
+    const multi = updateRoot(doc.value, t.id, {
+      stem: "zog",
+      gloss: "tree",
+      signatures: [NOUN, VERB],
+    });
+    if (!multi.ok) throw new Error(multi.error.message);
+    writeRoots(t.ws, "id", multi.value.document, { expectedRevision: rev.value });
+
+    // Keeping all defaults reports unchanged and preserves both classes.
+    const unchanged = await runEditStemForm(t.deps, "proj", t.id, {
+      pickClass: async (choices) => choices[0],
+      askStem: async ({ value }) => value,
+      askGloss: async ({ value }) => value,
+    });
+    expect(unchanged).toEqual({ ok: true, value: { cancelled: false, unchanged: true } });
+
+    // Changing only gloss preserves both classes.
+    const edited = await runEditStemForm(t.deps, "proj", t.id, {
+      pickClass: async (choices) => choices[0],
+      askStem: async ({ value }) => value,
+      askGloss: async () => "forest",
+    });
+    expect(edited.ok && !edited.value.cancelled && !edited.value.unchanged).toBe(true);
+    const read = readRoots(t.ws, "id");
+    expect(read.ok && read.value?.entries[0]?.signatures).toEqual([NOUN.id, VERB.id].sort());
+  });
+
+  it("refuses editStem/removeStem/restoreStem if the project closes or workspace changes across engineFor", async () => {
+    const t = setupWs();
+    let open = true;
+    let folder = t.ws;
+    const racingDeps = {
+      store: () =>
+        open
+          ? { ok: true as const, value: { ...t.target, workspaceDir: folder } }
+          : {
+              ok: false as const,
+              error: { code: "no_language", message: "no default vernacular language" },
+            },
+      engineFor: async () => {
+        open = false;
+        return {
+          ok: true as const,
+          value: { lexicon: t.lexicon, inventory: t.inventory } as never,
+        };
+      },
+    };
+    const closed = await removeStem(racingDeps, "proj", t.id);
+    expect(closed).toMatchObject({ ok: false, error: { code: "project_closed" } });
+
+    open = true;
+    const switchedDeps = {
+      ...racingDeps,
+      engineFor: async () => {
+        folder = mkWs();
+        return {
+          ok: true as const,
+          value: { lexicon: t.lexicon, inventory: t.inventory } as never,
+        };
+      },
+    };
+    const switched = await editStem(switchedDeps, "proj", t.id, {
+      stem: "zoga",
+      gloss: "tree",
+      signatures: [NOUN],
+    });
+    expect(switched).toMatchObject({ ok: false, error: { code: "project_closed" } });
+
+    open = true;
+    folder = t.ws;
+    const doc = readRoots(t.ws, "id");
+    if (!doc.ok || !doc.value?.entries[0]) throw new Error("expected entry");
+    const restored = await restoreStem(racingDeps, "proj", doc.value.entries[0], [NOUN]);
+    expect(restored).toMatchObject({ ok: false, error: { code: "project_closed" } });
+    expect(t.lexicon).not.toHaveBeenCalled();
   });
 });

@@ -546,7 +546,7 @@ export function updateRoot(
   opts: { now?: string } = {},
 ): RootsResult<{ document: LexiconDocument; entry: SuppliedEntry }> {
   const existing = doc.entries.find((e) => e.id === id);
-  if (!existing) return fail("not_found", `added stem ${id} was not found`);
+  if (!existing) return fail("not_found", "This added stem is no longer in the added words file.");
   const stem = root.stem.trim();
   if (stem === "") return fail("invalid_stem", "a stem cannot be empty");
   if (root.signatures.length === 0) return fail("invalid_signatures", "pick at least one class");
@@ -581,7 +581,7 @@ export function removeRoot(
   removedSignatures: ClassSignature[];
 }> {
   const removed = doc.entries.find((e) => e.id === id);
-  if (!removed) return fail("not_found", `added stem ${id} was not found`);
+  if (!removed) return fail("not_found", "This added stem is no longer in the added words file.");
   const removedSignatures = doc.signatures.filter((s) => removed.signatures.includes(s.id));
   const next = validateLexiconDocument({
     ...doc,

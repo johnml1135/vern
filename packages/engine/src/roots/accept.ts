@@ -112,10 +112,20 @@ export function recordFingerprint(
 export function updateRootInFile(
   target: AcceptTarget,
   id: string,
-  item: AcceptItem,
+  item: { stem: string; gloss: string; signatures: ClassSignature[] },
+  opts: { expectedRevision?: string } = {},
 ): RootsResult<{ document: LexiconDocument; entry: SuppliedEntry; path: string }> {
   const revision = rootsRevision(target.workspaceDir, target.lang);
   if (!revision.ok) return revision;
+  if (opts.expectedRevision !== undefined && revision.value !== opts.expectedRevision) {
+    return {
+      ok: false,
+      error: {
+        code: "revision_conflict",
+        message: "The added words file changed since you opened this stem; try again.",
+      },
+    };
+  }
   const read = readRoots(target.workspaceDir, target.lang);
   if (!read.ok) return read;
   if (!read.value) {
@@ -124,11 +134,11 @@ export function updateRootInFile(
   const updated = updateRoot(read.value, id, {
     stem: item.stem.trim().normalize("NFC"),
     gloss: item.gloss,
-    signatures: [item.class],
+    signatures: item.signatures,
   });
   if (!updated.ok) return updated;
   const written = writeRoots(target.workspaceDir, target.lang, updated.value.document, {
-    expectedRevision: revision.value,
+    expectedRevision: opts.expectedRevision ?? revision.value,
     ...(target.projectPath ? { projectPath: target.projectPath } : {}),
   });
   if (!written.ok) return written;

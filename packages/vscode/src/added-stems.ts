@@ -16,6 +16,7 @@ import {
   refusalNotice,
   removeRootInFile,
   restoreRootInFile,
+  rootsRevision,
   type SuppliedEntry,
   updateRootInFile,
   type WordAnalysis,
@@ -186,17 +187,75 @@ export async function saveStems(
   return { ok: true, value: { written: written.value, ...synced } };
 }
 
+function recheckTarget(
+  deps: SaveDeps,
+  project: string,
+  expected: Pick<AcceptTarget, "workspaceDir" | "lang" | "projectPath">,
+): Result<AcceptTarget> {
+  const after = deps.store(project);
+  if (!after.ok) {
+    return {
+      ok: false,
+      error: {
+        code: "project_closed",
+        message: "The project was closed or reloaded before the change could be saved.",
+      },
+    };
+  }
+  if (
+    after.value.workspaceDir !== expected.workspaceDir ||
+    after.value.lang !== expected.lang ||
+    after.value.projectPath !== expected.projectPath
+  ) {
+    return {
+      ok: false,
+      error: {
+        code: "project_closed",
+        message: "The project or workspace folder changed before the change could be saved.",
+      },
+    };
+  }
+  return after;
+}
+
+export interface EditStemOptions {
+  expectedRevision?: string;
+  expectedTarget?: Pick<AcceptTarget, "workspaceDir" | "lang" | "projectPath">;
+}
+
 /** Updates one Added stem in place (keeping its `id`), then hands the new lexicon to PanGloss. */
 export async function editStem(
   deps: SaveDeps,
   project: string,
   id: string,
-  item: AcceptItem,
+  item: { stem: string; gloss: string; signatures: ClassSignature[] },
+  opts: EditStemOptions = {},
 ): Promise<Result<MutatedStem>> {
-  const target = deps.store(project);
-  if (!target.ok) return target;
+  const initial = deps.store(project);
+  if (!initial.ok) return initial;
+  const expected = opts.expectedTarget ?? initial.value;
+  if (
+    initial.value.workspaceDir !== expected.workspaceDir ||
+    initial.value.lang !== expected.lang ||
+    initial.value.projectPath !== expected.projectPath
+  ) {
+    return {
+      ok: false,
+      error: {
+        code: "project_closed",
+        message: "The project or workspace folder changed before the change could be saved.",
+      },
+    };
+  }
   const engine = await deps.engineFor(project);
-  const written = updateRootInFile(target.value, id, item);
+  const target = recheckTarget(deps, project, expected);
+  if (!target.ok) return target;
+  const written = updateRootInFile(
+    target.value,
+    id,
+    item,
+    opts.expectedRevision !== undefined ? { expectedRevision: opts.expectedRevision } : undefined,
+  );
   if (!written.ok) return written;
   const synced = await applyAndRecord(target.value, engine, written.value.document);
   return {
@@ -216,9 +275,11 @@ export async function removeStem(
   project: string,
   id: string,
 ): Promise<Result<RemovedStem>> {
-  const target = deps.store(project);
-  if (!target.ok) return target;
+  const before = deps.store(project);
+  if (!before.ok) return before;
   const engine = await deps.engineFor(project);
+  const target = recheckTarget(deps, project, before.value);
+  if (!target.ok) return target;
   const written = removeRootInFile(target.value, id);
   if (!written.ok) return written;
   const synced = await applyAndRecord(target.value, engine, written.value.document);
@@ -241,9 +302,11 @@ export async function restoreStem(
   entry: SuppliedEntry,
   signatures: readonly ClassSignature[],
 ): Promise<Result<MutatedStem>> {
-  const target = deps.store(project);
-  if (!target.ok) return target;
+  const before = deps.store(project);
+  if (!before.ok) return before;
   const engine = await deps.engineFor(project);
+  const target = recheckTarget(deps, project, before.value);
+  if (!target.ok) return target;
   const written = restoreRootInFile(target.value, entry, signatures);
   if (!written.ok) return written;
   const synced = await applyAndRecord(target.value, engine, written.value.document);
@@ -261,16 +324,22 @@ export async function restoreStem(
 /**
  * Runs the Writer-friendly stem edit flow for an existing Added stem: picks word class (current class first),
  * asks for stem and gloss pre-populated with current values, and updates the entry in place on submit.
+ * Preserves extra classes on a multi-signature stem and detects external edits made while prompts are open.
  * Cancelling (Escape) at any step leaves the roots file untouched.
  */
 export async function runEditStemForm(
-  deps: SaveDeps & { read?: typeof readRoots },
+  deps: SaveDeps & { read?: typeof readRoots; revision?: typeof rootsRevision },
   project: string,
   id: string,
   ui: StemEditUi,
 ): Promise<Result<EditStemOutcome>> {
   const target = deps.store(project);
   if (!target.ok) return target;
+  const expectedRevision = (deps.revision ?? rootsRevision)(
+    target.value.workspaceDir,
+    target.value.lang,
+  );
+  if (!expectedRevision.ok) return expectedRevision;
   const read = (deps.read ?? readRoots)(target.value.workspaceDir, target.value.lang);
   if (!read.ok) return read;
   const entry = read.value?.entries.find((e) => e.id === id);
@@ -325,19 +394,25 @@ export async function runEditStemForm(
   const rawGloss = await ui.askGloss({ value: entry.gloss });
   if (rawGloss === undefined) return { ok: true, value: { cancelled: true } };
   const gloss = rawGloss.trim();
-  if (
-    stem === entry.stem &&
-    gloss === entry.gloss &&
-    entry.signatures.length === 1 &&
-    entry.signatures[0] === picked.signature.id
-  ) {
+  const keptExisting = currentSet.has(picked.signature.id);
+  if (stem === entry.stem && gloss === entry.gloss && keptExisting) {
     return { ok: true, value: { cancelled: false, unchanged: true } };
   }
-  const saved = await editStem(deps, project, id, {
-    stem,
-    gloss,
-    class: picked.signature,
-  });
+  const nextSignatures = keptExisting ? currentSigs : [picked.signature, ...currentSigs.slice(1)];
+  const saved = await editStem(
+    deps,
+    project,
+    id,
+    { stem, gloss, signatures: nextSignatures },
+    {
+      expectedRevision: expectedRevision.value,
+      expectedTarget: {
+        workspaceDir: target.value.workspaceDir,
+        lang: target.value.lang,
+        ...(target.value.projectPath ? { projectPath: target.value.projectPath } : {}),
+      },
+    },
+  );
   if (!saved.ok) return saved;
   return { ok: true, value: { cancelled: false, unchanged: false, saved: saved.value } };
 }

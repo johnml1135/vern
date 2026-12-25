@@ -1127,8 +1127,11 @@ export function activate(context: vscode.ExtensionContext): VernApi {
         return;
       }
       if (result.value.cancelled || result.value.unchanged) return;
-      await rootsTaken(true);
-      if (!result.value.saved.applied.ok) analysis?.rootsChanged([cached]);
+      if (result.value.saved.applied.ok) lexiconNotices.set(cached, undefined);
+      if (grammarOf(cached)) {
+        await rootsTaken(true);
+        analysis?.rootsChanged([cached]);
+      }
       const notice = saveNotice(result.value.saved.applied, result.value.saved.fingerprint);
       if (notice) {
         output.appendLine(`Vern: ${notice}`);
@@ -1144,30 +1147,44 @@ export function activate(context: vscode.ExtensionContext): VernApi {
         return;
       }
       const { entry, removedSignatures, applied, fingerprint } = result.value;
-      await rootsTaken(true);
-      if (!applied.ok) analysis?.rootsChanged([cached]);
+      if (applied.ok) lexiconNotices.set(cached, undefined);
+      if (grammarOf(cached)) {
+        await rootsTaken(true);
+        analysis?.rootsChanged([cached]);
+      }
       const notice = saveNotice(applied, fingerprint);
       if (notice) {
         output.appendLine(`Vern: ${notice}`);
         void vscode.window.showWarningMessage(`Vern: ${notice}`);
       }
+      const logUndoError = (err: unknown) =>
+        output.appendLine(
+          `Vern: could not undo removed added word: ${err instanceof Error ? err.message : String(err)}`,
+        );
       void vscode.window
         .showInformationMessage(`Vern: removed added word "${entry.stem}".`, "Undo")
         .then(async (choice) => {
           if (choice !== "Undo") return;
-          const back = await restoreStem(stemSaveDeps, cached, entry, removedSignatures);
-          if (!back.ok) {
-            void vscode.window.showWarningMessage(`Vern: ${back.error.message}`);
-            return;
+          try {
+            const back = await restoreStem(stemSaveDeps, cached, entry, removedSignatures);
+            if (!back.ok) {
+              void vscode.window.showWarningMessage(`Vern: ${back.error.message}`);
+              return;
+            }
+            if (back.value.applied.ok) lexiconNotices.set(cached, undefined);
+            if (grammarOf(cached)) {
+              await rootsTaken(true);
+              analysis?.rootsChanged([cached]);
+            }
+            const undoNotice = saveNotice(back.value.applied, back.value.fingerprint);
+            if (undoNotice) {
+              output.appendLine(`Vern: ${undoNotice}`);
+              void vscode.window.showWarningMessage(`Vern: ${undoNotice}`);
+            }
+          } catch (err) {
+            logUndoError(err);
           }
-          await rootsTaken(true);
-          if (!back.value.applied.ok) analysis?.rootsChanged([cached]);
-          const undoNotice = saveNotice(back.value.applied, back.value.fingerprint);
-          if (undoNotice) {
-            output.appendLine(`Vern: ${undoNotice}`);
-            void vscode.window.showWarningMessage(`Vern: ${undoNotice}`);
-          }
-        });
+        }, logUndoError);
     },
     log: (line) => output.appendLine(line),
     session,
@@ -1196,6 +1213,7 @@ export function activate(context: vscode.ExtensionContext): VernApi {
       spell.clearCaches();
       spellDictionaries?.dictionaries.store.refresh();
       for (const g of engineSession.loaded()) await engineSession.release(g.project);
+      analysis?.invalidate();
       void spell.refreshAll();
     })();
   };

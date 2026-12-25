@@ -215,7 +215,7 @@ function StemCard({
   const vern = defaultVern(state.ws);
   const overridden = state.headwords?.[morph.entryId];
   const openFile = onEditStems ? (
-    <Button variant="secondary" icon="edit" onClick={onEditStems}>
+    <Button variant="secondary" icon="go-to-file" onClick={onEditStems}>
       Edit the words added (for linguists)
     </Button>
   ) : null;

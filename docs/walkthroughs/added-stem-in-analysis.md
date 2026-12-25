@@ -16,6 +16,8 @@ Put the cursor in the word and run **Vern: Show Analysis**. Click your stem in t
 
 - The rows show your stem and your gloss.
 - A card marked **Added stem**, with the stem, its gloss, its word class and the file that holds it.
+- **Edit** opens a form pre-populated with the stem's word class, spelling, and gloss, and updates that entry in place in the roots file (keeping its id). Press Escape at any step to cancel without changing the file.
+- **Remove** deletes that added stem from the roots file right away and shows an **Undo** notification to put it back.
 - **Edit the words added (for linguists)** opens that file, which is in JSON. When you save it while PanGloss is running, the word is analyzed again and the card follows. PanGloss stops after a while with nothing to do; the panel then changes when you next open the word.
 - A list of selected words that was analyzed before the change says so above the list. Select the words again to refresh it.
 
@@ -59,7 +61,7 @@ The file of added words can say a stem is used instead of an entry of the dictio
 Ana adds a name as a stem and checks a word built on it: she sees her stem and gloss, its class, and the file she will hand to Motif. In the hover, the added stem is marked **(added)** in **Lex. Entries** so she can tell it from dictionary entries without opening the panel. A stem that replaces an entry names that entry in both the card and the cell tooltip.
 
 ### Writer
-Mwajuma adds a word through a spelling fix and later clicks it in a parsed word or hovers it in her draft. The card and hover both tell her it is one she added. The edit button says it is for linguists, because the file is JSON ([#714](https://github.com/johnml1135/vern/issues/714)).
+Mwajuma adds a word through a spelling fix and later clicks it in a parsed word or hovers it in her draft. The card and hover both tell her it is one she added. From the card she can **Edit** its spelling, word class, or gloss, or **Remove** it (with **Undo**) without opening JSON ([#714](https://github.com/johnml1135/vern/issues/714)). The **Edit the words added (for linguists)** button stays below for editing the JSON file directly.
 
 ### Translator
 She adds names as stems and sees them in the words built on them, with the word class in the panel so a wrong class shows, and **(added)** beside the stem in the hover so she can tell added names from dictionary entries while checking a chapter.
