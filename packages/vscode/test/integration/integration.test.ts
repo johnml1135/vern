@@ -1520,11 +1520,11 @@ suite("vern integration on the tam sample", () => {
         "the fixable word has all planted places",
       );
       const before = new Map(
-        fixPlaces.map(
-          (p) =>
+        m.wrongScript.files.map(
+          (f) =>
             [
-              resolve(m.workspace, p.path),
-              readFileSync(resolve(m.workspace, p.path), "utf8"),
+              resolve(m.workspace, f.file),
+              readFileSync(resolve(m.workspace, f.file), "utf8"),
             ] as const,
         ),
       );
