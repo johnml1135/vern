@@ -70,6 +70,8 @@ import {
   EDIT_ADDED_TITLE,
   MARKUP_NO_FIX_REASON,
   MARKUP_NO_FIX_TITLE,
+  MARKUP_SOME_FIXES_OMITTED_REASON,
+  MARKUP_SOME_FIXES_OMITTED_TITLE,
   OPEN_A_FOLDER,
   STILL_LOOKING_TITLE,
   showDetailsTitle,
@@ -804,6 +806,17 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
     return why;
   }
 
+  /** The disabled line that says why some suggestions were left out beside markup or a coded letter (#693). */
+  function partialFixNoteAction(d: vscode.Diagnostic): vscode.CodeAction {
+    const why = new vscode.CodeAction(
+      MARKUP_SOME_FIXES_OMITTED_TITLE,
+      vscode.CodeActionKind.QuickFix,
+    );
+    why.diagnostics = [d];
+    why.disabled = { reason: MARKUP_SOME_FIXES_OMITTED_REASON };
+    return why;
+  }
+
   /**
    * A word with markup inside it (#472): the file's text is not the word, so a replacement would delete the markup or
    * a note. "This word is fine" and the details change no text and are offered; the menu says why there is no fix.
@@ -888,19 +901,24 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
             actions.push(...markupActions(doc, d, root));
             continue;
           }
-          let refused = r.fixes.length > 0;
+          let offered = 0;
+          let dropped = 0;
           for (const fix of r.fixes) {
             const to =
               word === shown ? fix.replacement : writer?.write(range, word, fix.replacement);
-            if (to === undefined) continue;
-            refused = false;
+            if (to === undefined) {
+              dropped++;
+              continue;
+            }
+            offered++;
             const a = new vscode.CodeAction(fix.title, vscode.CodeActionKind.QuickFix);
             a.diagnostics = [d];
             a.edit = new vscode.WorkspaceEdit();
             a.edit.replace(doc.uri, d.range, to);
             actions.push(a);
           }
-          if (refused) actions.push(noFixAction(d));
+          if (offered === 0 && dropped > 0) actions.push(noFixAction(d));
+          else if (offered > 0 && dropped > 0) actions.push(partialFixNoteAction(d));
           if (r.stillLooking) {
             const a = new vscode.CodeAction(STILL_LOOKING_TITLE, vscode.CodeActionKind.QuickFix);
             a.diagnostics = [d];

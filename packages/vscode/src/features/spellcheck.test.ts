@@ -1076,7 +1076,35 @@ describe("features/spellcheck severity, ignore, hold-back, degradation, and fix-
         { onCancellationRequested: () => {} },
       )) as Act[];
       expect(acts.some((a) => a.edit)).toBe(false);
-      expect(acts.some((a) => a.disabled)).toBe(true);
+      expect(acts.find((a) => a.disabled)?.title).toBe(
+        "Fix to... (not offered here: change this word by hand)",
+      );
+    });
+
+    it("adds a disabled note when some suggestions apply beside bold and others are dropped (#693)", async () => {
+      const joined = "\u0b85\u0bb5\u0ba9\u0bcd-\u0b90\u0b95\u0bcd";
+      const keepable = "\u0b85\u0bb5\u0ba9\u0bcd-\u0b92\u0b95\u0bcd";
+      await setup((w) => ({ status: w === joined ? "misspelled" : "accepted" }), {
+        suggestions: [keepable, "x"],
+        choices: [],
+      });
+      const d = mkDoc("h2.md", 1, text.replace(".**", "-**"), "markdown");
+      const diags = (await shown(d)) as unknown as { range: vscode.Range }[];
+      const acts = (await h.state.provider?.provideCodeActions(
+        d,
+        undefined,
+        { diagnostics: diags, only: undefined },
+        { onCancellationRequested: () => {} },
+      )) as (Act & { disabled?: { reason: string } })[];
+      const fixes = acts.filter((a) => a.edit);
+      expect(fixes).toHaveLength(1);
+      expect(applied(d, fixes[0]?.edit?.edits[0] as [vscode.Range, string])).toBe(
+        "**\u0b85\u0bb5\u0ba9\u0bcd-**&#2962;\u0b95\u0bcd",
+      );
+      const note = acts.find((a) => a.disabled);
+      expect(note?.title).toBe("Other suggestions are not offered here (change this word by hand)");
+      expect(note?.disabled?.reason).toContain("markup or coded letter");
+      expect(jargonIn(note?.title ?? "")).toEqual([]);
     });
 
     it("fixes a hyphenated word whose bold ends inside it (#686)", async () => {

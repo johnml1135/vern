@@ -8,6 +8,8 @@ import {
   FOR_LINGUISTS,
   jargonIn,
   LINGUIST_TERMS,
+  MARKUP_NO_FIX_TITLE,
+  MARKUP_SOME_FIXES_OMITTED_TITLE,
   showDetailsTitle,
   wordIsFineNoFolderTitle,
   wordIsFineTitle,
@@ -73,6 +75,8 @@ describe("spell Quick Fix titles for a Writer (#279)", () => {
     expect(titles.addStem).toContain(FOR_LINGUISTS);
     expect(usesTerm(titles.fine)).toEqual([]);
     expect(usesTerm(titles.fineNoFolder)).toEqual([]);
+    expect(jargonIn(MARKUP_NO_FIX_TITLE)).toEqual([]);
+    expect(jargonIn(MARKUP_SOME_FIXES_OMITTED_TITLE)).toEqual([]);
   });
 });
 

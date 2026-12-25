@@ -56,6 +56,14 @@ export const MARKUP_NO_FIX_TITLE = "Fix to... (not offered here: change this wor
 export const MARKUP_NO_FIX_REASON =
   "Vern cannot replace this word without risking the markup or note inside it, or has not finished reading the paragraph.";
 /**
+ * Shown disabled in the menu of a word whose file text is not the word (#693) when some suggestions can be written
+ * over the markup or coded letter and others cannot.
+ */
+export const MARKUP_SOME_FIXES_OMITTED_TITLE =
+  "Other suggestions are not offered here (change this word by hand)";
+export const MARKUP_SOME_FIXES_OMITTED_REASON =
+  "Vern cannot apply those suggestions without risking the markup or coded letter inside this word.";
+/**
  * The entry that comes with PanGloss's first answer while it is still looking (#447). VS Code cannot refresh a menu
  * that is open, so the entry says what to do: choosing it waits for the final answer and opens the menu again.
  */
