@@ -92,7 +92,7 @@ suite("vern roots", () => {
       // The class picker opens (no class is passed): take the first part of speech, then press Enter on optional gloss.
       await new Promise((r) => setTimeout(r, 1500));
       await vscode.commands.executeCommand("workbench.action.acceptSelectedQuickOpenItem");
-      await new Promise((r) => setTimeout(r, 500));
+      await new Promise((r) => setTimeout(r, 1000));
       await vscode.commands.executeCommand("workbench.action.acceptSelectedQuickOpenItem");
       await added;
       assert.deepStrictEqual(

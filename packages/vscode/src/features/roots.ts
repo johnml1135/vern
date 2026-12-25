@@ -22,13 +22,12 @@ import {
   addManySummary,
   addOneMessage,
   entryOf,
+  executeUndoBatch,
   leftOutNotes,
   lineOfFirstAddedEntry,
-  removeRootsById,
   shouldPromptGloss,
   stopReason,
   type UnknownRow,
-  undoRootsMessage,
   wordsOfProject,
 } from "../words-add-roots.ts";
 
@@ -152,13 +151,19 @@ export function register(context: vscode.ExtensionContext, deps: RootsDeps): Roo
   }
 
   async function openRootsFile(filePath: string, ids: readonly string[]): Promise<void> {
-    const uri = vscode.Uri.file(filePath);
-    const doc = await vscode.workspace.openTextDocument(uri);
-    const line = lineOfFirstAddedEntry(doc.getText(), ids);
-    const pos = new vscode.Position(line, 0);
-    const range = new vscode.Range(pos, pos);
-    const editor = await vscode.window.showTextDocument(doc, { selection: range });
-    editor.revealRange(range, vscode.TextEditorRevealType.InCenterIfOutsideViewport);
+    try {
+      const uri = vscode.Uri.file(filePath);
+      const doc = await vscode.workspace.openTextDocument(uri);
+      const line = lineOfFirstAddedEntry(doc.getText(), ids);
+      const pos = new vscode.Position(line, 0);
+      const range = new vscode.Range(pos, pos);
+      const editor = await vscode.window.showTextDocument(doc, { selection: range });
+      editor.revealRange(range, vscode.TextEditorRevealType.InCenterIfOutsideViewport);
+    } catch (e) {
+      const message = `Vern: could not open roots file: ${e instanceof Error ? e.message : String(e)}`;
+      report.appendLine(message);
+      void vscode.window.showWarningMessage(message);
+    }
   }
 
   async function undoBatch(
@@ -167,36 +172,16 @@ export function register(context: vscode.ExtensionContext, deps: RootsDeps): Roo
     addedIds: readonly string[],
     classLabel: string,
   ): Promise<void> {
-    const removed = removeRootsById(target, addedIds);
-    if (!removed.ok) {
-      void vscode.window.showWarningMessage(
-        `Vern: could not undo added roots: ${removed.error.message}`,
-      );
-      return;
-    }
-    const stillSame =
-      deps.cachedPath() !== undefined && samePath(deps.cachedPath() ?? "") === samePath(cached);
-    let syncedNote = "";
-    if (removed.value.removed.length > 0 && stillSame) {
-      const engine = await deps.stems.engineFor(cached);
-      if (engine.ok) {
-        const applied = await engine.value.lexicon(removed.value.document);
-        if (applied.ok) deps.lexiconTaken(cached);
-        else syncedNote = ` PanGloss could not be updated: ${applied.error.message}`;
-      } else {
-        syncedNote = ` PanGloss could not be updated: ${engine.error.message}`;
-      }
-      await deps.accepted();
-    } else if (removed.value.removed.length > 0 && !stillSame) {
-      syncedNote = " PanGloss will read the updated roots file when that project is opened.";
-    }
-    const message = undoRootsMessage(removed.value, classLabel, syncedNote);
-    report.appendLine(message);
-    void (
-      removed.value.missing.length > 0 || syncedNote !== ""
-        ? vscode.window.showWarningMessage
-        : vscode.window.showInformationMessage
-    )(message);
+    const result = await executeUndoBatch(cached, target, addedIds, classLabel, {
+      currentProject: () => deps.cachedPath(),
+      engineFor: (p) => deps.stems.engineFor(p),
+      lexiconTaken: (p) => deps.lexiconTaken(p),
+      accepted: () => deps.accepted(),
+    });
+    report.appendLine(result.message);
+    void (result.warn ? vscode.window.showWarningMessage : vscode.window.showInformationMessage)(
+      result.message,
+    );
   }
 
   const show = (outcome: AddManyOutcome, message: string) => {
@@ -226,6 +211,16 @@ export function register(context: vscode.ExtensionContext, deps: RootsDeps): Roo
     if (!choice) return undefined;
     const ticked = await confirmWords(words, choice.label, leftOutNotes(elsewhere, leftOut));
     if (!ticked || ticked.length === 0) return undefined;
+    const preStop = stopReason(false, cached, deps.cachedPath());
+    if (preStop) {
+      const message =
+        preStop === "project-closed"
+          ? "Vern: nothing was added because the active project was closed."
+          : "Vern: nothing was added because the active project was switched.";
+      report.appendLine(message);
+      void vscode.window.showWarningMessage(message);
+      return undefined;
+    }
     const capturedTarget = storeTarget(deps.stems, cached);
     if (!capturedTarget.ok) {
       void vscode.window.showErrorMessage(
@@ -261,13 +256,20 @@ export function register(context: vscode.ExtensionContext, deps: RootsDeps): Roo
       outcome.refused.length > 0 || outcome.stopped !== undefined
         ? vscode.window.showWarningMessage
         : vscode.window.showInformationMessage;
-    void notify(message, ...buttons).then((picked) => {
-      if (picked === OPEN_ROOTS_BUTTON && rootsFilePath) {
-        void openRootsFile(rootsFilePath, outcome.addedIds);
-      } else if (picked === UNDO_BUTTON) {
-        void undoBatch(cached, capturedTarget.value, outcome.addedIds, choice.label);
-      }
-    });
+    void notify(message, ...buttons).then(
+      (picked) => {
+        if (picked === OPEN_ROOTS_BUTTON && rootsFilePath) {
+          void openRootsFile(rootsFilePath, outcome.addedIds);
+        } else if (picked === UNDO_BUTTON) {
+          void undoBatch(cached, capturedTarget.value, outcome.addedIds, choice.label);
+        }
+      },
+      (e) => {
+        const err = `Vern: could not run notification action: ${e instanceof Error ? e.message : String(e)}`;
+        report.appendLine(err);
+        void vscode.window.showWarningMessage(err);
+      },
+    );
     if (stillSame) await deps.accepted();
     return outcome;
   }
@@ -333,6 +335,16 @@ export function register(context: vscode.ExtensionContext, deps: RootsDeps): Roo
         : (arg?.gloss ?? "");
       if (glossInput === undefined) return undefined;
       const gloss = glossInput.trim();
+      const preStop = stopReason(false, cached, deps.cachedPath());
+      if (preStop) {
+        const message =
+          preStop === "project-closed"
+            ? "Vern: nothing was added because the active project was closed."
+            : "Vern: nothing was added because the active project was switched.";
+        report.appendLine(message);
+        void vscode.window.showWarningMessage(message);
+        return undefined;
+      }
       const target = storeTarget(deps.stems, cached);
       if (!target.ok) {
         void vscode.window.showErrorMessage(`Vern: nothing was added: ${target.error.message}`);

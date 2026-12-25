@@ -289,7 +289,7 @@ export function copyReasonList(
       cell(r.word),
       bucketName(bucketText(r.verdict)),
       r.verdict.futureBucket ?? r.verdict.bucket,
-      r.verdict.ruleId ?? "",
+      cell(r.verdict.ruleId ?? ""),
       String(r.count),
     ];
     if (includePlaces) base.push(cell(r.places ?? ""));

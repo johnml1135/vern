@@ -204,7 +204,9 @@ export function groupDescription(
   if (buckets.length === 1 && g.key && buckets[0]?.label === PLAIN_GROUP_BUCKET[g.key]) {
     return base;
   }
-  const sorted = [...buckets].sort((a, b) => b.words - a.words || (a.label < b.label ? -1 : 1));
+  const sorted = [...buckets].sort(
+    (a, b) => b.words - a.words || (a.label < b.label ? -1 : a.label > b.label ? 1 : 0),
+  );
   const MAX_SHOWN = 2;
   const shown = sorted.slice(0, MAX_SHOWN).map((b) => `${bucketName(b.label)} ${b.words}`);
   const rest = sorted.length - shown.length;

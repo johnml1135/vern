@@ -205,13 +205,91 @@ export function undoRootsMessage(
   return `${head}${missing}${note}`;
 }
 
+/** Result of running Undo on a batch of added roots (#572). */
+export interface UndoBatchResult {
+  message: string;
+  warn: boolean;
+}
+
+export interface UndoBatchDeps {
+  currentProject(): string | undefined;
+  engineFor(
+    project: string,
+  ): Promise<Result<{ lexicon(doc: LexiconDocument): Promise<Result<unknown>> }>>;
+  lexiconTaken(project: string): void;
+  accepted(): Promise<void>;
+  normalize?(p: string): string;
+}
+
+/**
+ * Removes the exact ids of a batch from its captured `target` and re-syncs PanGloss only while
+ * `startedProject` remains the active project — re-checked after every await (#572).
+ */
+export async function executeUndoBatch(
+  startedProject: string,
+  target: AcceptTarget,
+  addedIds: readonly string[],
+  classLabel: string,
+  deps: UndoBatchDeps,
+): Promise<UndoBatchResult> {
+  const norm = deps.normalize ?? samePath;
+  const stillSame = () => {
+    const current = deps.currentProject();
+    return current !== undefined && norm(current) === norm(startedProject);
+  };
+  let removed: Result<RemovedRoots>;
+  try {
+    removed = removeRootsById(target, addedIds);
+  } catch (e) {
+    return {
+      message: `Vern: could not undo added roots: ${e instanceof Error ? e.message : String(e)}`,
+      warn: true,
+    };
+  }
+  if (!removed.ok) {
+    return {
+      message: `Vern: could not undo added roots: ${removed.error.message}`,
+      warn: true,
+    };
+  }
+  let syncedNote = "";
+  if (removed.value.removed.length > 0) {
+    if (!stillSame()) {
+      syncedNote = " PanGloss will read the updated roots file when that project is opened.";
+    } else {
+      try {
+        const engine = await deps.engineFor(startedProject);
+        if (!stillSame()) {
+          syncedNote = " PanGloss will read the updated roots file when that project is opened.";
+        } else if (!engine.ok) {
+          syncedNote = ` PanGloss could not be updated: ${engine.error.message}`;
+          await deps.accepted();
+        } else {
+          const applied = await engine.value.lexicon(removed.value.document);
+          if (!stillSame()) {
+            syncedNote = " PanGloss will read the updated roots file when that project is opened.";
+          } else {
+            if (applied.ok) deps.lexiconTaken(startedProject);
+            else syncedNote = ` PanGloss could not be updated: ${applied.error.message}`;
+            await deps.accepted();
+          }
+        }
+      } catch (e) {
+        syncedNote = ` PanGloss could not be updated: ${e instanceof Error ? e.message : String(e)}`;
+      }
+    }
+  }
+  const message = undoRootsMessage(removed.value, classLabel, syncedNote);
+  return { message, warn: removed.value.missing.length > 0 || syncedNote !== "" };
+}
+
 /** The 0-based line of the first newly added entry id in a serialized roots file, or 0 if not found (#571). */
 export function lineOfFirstAddedEntry(text: string, ids: readonly string[]): number {
   if (ids.length === 0) return 0;
   const lines = text.split(/\r?\n/);
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i] ?? "";
-    if (ids.some((id) => line.includes(`"${id}"`))) return i;
+    if (ids.some((id) => line.includes(`"id": "${id}"`))) return i;
   }
   return 0;
 }

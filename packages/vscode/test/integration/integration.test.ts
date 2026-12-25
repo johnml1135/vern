@@ -28,6 +28,8 @@ import {
 } from "@vern/engine";
 import * as vscode from "vscode";
 import type { VernApi } from "../../src/extension.ts";
+import { removeRootsById } from "../../src/words-add-roots.ts";
+import { groupDescription } from "../../src/words-controller.ts";
 import { scriptFixOf } from "../../src/words-fix.ts";
 import { bucketName, bucketText } from "../../src/words-why.ts";
 import { ensureTamSample } from "../fixtures/tam-sample.ts";
@@ -1375,6 +1377,20 @@ suite("vern integration on the tam sample", () => {
       group?.words.filter((r) => r.verdict.bucket === "other-script").length,
       "the group's count for a bucket is its rows in that bucket",
     );
+    assert.ok(
+      group && groupDescription(group).includes("Another script"),
+      `group row description includes reason count (#557): ${group ? groupDescription(group) : "missing"}`,
+    );
+    // Copy Shown Words works without a reason filter too (#557).
+    await vscode.env.clipboard.writeText("");
+    await vscode.commands.executeCommand("vern.words.copyReason", { includePlaces: false });
+    const unfilteredCopy = (await vscode.env.clipboard.readText()).split("\n");
+    assert.strictEqual(unfilteredCopy[0], "word\treason\tbucket\trule id\ttokens");
+    assert.strictEqual(
+      unfilteredCopy.length - 1,
+      allRows.length,
+      "unfiltered copy includes every shown word",
+    );
     const countedTotal = api
       .wordsView()
       .languages.flatMap((l) => l.groups.flatMap((g) => g.buckets))
@@ -1437,9 +1453,15 @@ suite("vern integration on the tam sample", () => {
       "the copied TSV with places includes the places header",
     );
     assert.strictEqual(copiedWithPlaces.length, copiedList.length);
+    const firstPlaces = copiedWithPlaces[1]?.split("\t")[5] ?? "";
     assert.ok(
-      (copiedWithPlaces[1]?.split("\t")[5] ?? "").length > 0,
-      "each row carries at least one place",
+      firstPlaces.length > 0 &&
+        firstPlaces.split("; ").every((p) => /^.+:\d+$/.test(p) || !p.includes(":")),
+      `places column should contain file:line entries: ${firstPlaces}`,
+    );
+    assert.ok(
+      /:\d+/.test(firstPlaces),
+      `at least one place should include a 1-based line number: ${firstPlaces}`,
     );
     // One action to fix a wrong-script word (vern#538), only from PanGloss's `evidence.fix`. The public tam sample may have no
     // such word; then the assertion is that nothing is offered for any row and the command changes nothing. The recorded-reply
@@ -3379,11 +3401,11 @@ suite("vern integration on the tam sample", () => {
 
       // What a right-click on a selected row passes: the row, and every selected row.
       const rows = words.map((w) => nodeOf(w));
-      const adding = vscode.commands.executeCommand<{ added: string[]; refused: unknown[] }>(
-        "vern.words.addRoot",
-        rows[0],
-        rows,
-      );
+      const adding = vscode.commands.executeCommand<{
+        added: string[];
+        addedIds: string[];
+        refused: unknown[];
+      }>("vern.words.addRoot", rows[0], rows);
       await takeScreenshot("words-add-roots-class", { theme: "both", settleMs: 1500 });
       await chooseNoun();
       await sleep(1000);
@@ -3393,6 +3415,7 @@ suite("vern integration on the tam sample", () => {
       const outcome = await adding;
       assert.deepStrictEqual(outcome?.refused, []);
       assert.deepStrictEqual([...(outcome?.added ?? [])].sort(), [...words].sort());
+      assert.strictEqual(outcome?.addedIds.length, words.length);
       assert.deepStrictEqual(stems(), [...words].sort());
       await until(
         () => api.wordsView().status === "done" && words.every((w) => nodeOf(w) === undefined),
@@ -3420,10 +3443,21 @@ suite("vern integration on the tam sample", () => {
       assert.strictEqual(await dropped, undefined);
       assert.deepStrictEqual(stems(), [...words].sort());
 
+      // Escape at the optional gloss prompt cancels Add Root and writes nothing (#571).
+      const glossCancelled = vscode.commands.executeCommand("vern.words.addRoot", a, [a]);
+      await sleep(1000);
+      await chooseNoun();
+      await sleep(1000);
+      await vscode.commands.executeCommand("workbench.action.closeQuickOpen");
+      assert.strictEqual(await glossCancelled, undefined);
+      assert.deepStrictEqual(stems(), [...words].sort());
+
       // One selected word takes Add Root's own path, with a row as the Words view made it (its project is the cached copy).
       const single = vscode.commands.executeCommand("vern.words.addRoot", a, [a]);
       await sleep(1000);
       await chooseNoun();
+      await sleep(1000);
+      await vscode.commands.executeCommand("workbench.action.acceptSelectedQuickOpenItem");
       await single;
       assert.deepStrictEqual(stems(), [...words, a.row.word].sort());
       // PanGloss was asked, so the word leaves Unknown; saying the same stem again writes nothing more.
@@ -3435,8 +3469,19 @@ suite("vern integration on the tam sample", () => {
       const twice = vscode.commands.executeCommand("vern.words.addRoot", a, [a]);
       await sleep(1000);
       await chooseNoun();
+      await sleep(1000);
+      await vscode.commands.executeCommand("workbench.action.acceptSelectedQuickOpenItem");
       await twice;
       assert.deepStrictEqual(stems(), [...words, a.row.word].sort());
+
+      // Undo helper removes only the batch's exact entry ids and leaves the single word intact (#572).
+      const undone = removeRootsById(
+        { workspaceDir: m.workspace, lang: "ta", grammarName: "tam", glossLanguage: "en" },
+        outcome?.addedIds ?? [],
+      );
+      assert.strictEqual(undone.ok, true);
+      if (undone.ok) assert.strictEqual(undone.value.removed.length, words.length);
+      assert.deepStrictEqual(stems(), [a.row.word]);
     } finally {
       await vscode.commands.executeCommand("workbench.action.closeQuickOpen");
       rmSync(dir, { recursive: true, force: true });

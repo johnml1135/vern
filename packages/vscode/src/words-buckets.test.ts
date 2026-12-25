@@ -149,6 +149,17 @@ describe("copy shown words with header and places (#545, #556, #557)", () => {
     expect(lines[4]).toBe("xyz\tAnother script\tother-script\t\t2\tc.md:2");
   });
 
+  it("passes ruleId through formula/tab sanitization", () => {
+    const tsv = copyReasonList([
+      {
+        word: "foo",
+        count: 1,
+        verdict: { class: "undecided", bucket: "non-word", ruleId: "=bad\trule" },
+      },
+    ]);
+    expect(tsv.split("\n")[1]).toBe("foo\tNot a word (a policy rule)\tnon-word\t'=bad rule\t1");
+  });
+
   it("formats deduplicated 1-based file:line places and falls back to perFile paths", () => {
     const formatted = formatPlaces({
       occurrences: [

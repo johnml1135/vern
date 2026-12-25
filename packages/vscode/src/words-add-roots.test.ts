@@ -8,6 +8,7 @@ import {
   addEach,
   addManySummary,
   addOneMessage,
+  executeUndoBatch,
   leftOutNotes,
   lineOfFirstAddedEntry,
   removeRootsById,
@@ -222,14 +223,14 @@ describe("Add Root for several words", () => {
     const json = JSON.stringify(
       {
         entries: [
-          { id: "old-1", stem: "alpha" },
+          { id: "old-1", stem: "new-1" },
           { id: "new-1", stem: "beta" },
         ],
       },
       null,
       2,
     );
-    const expectedLine = json.split("\n").findIndex((l) => l.includes('"new-1"'));
+    const expectedLine = json.split("\n").findIndex((l) => l.includes('"id": "new-1"'));
     expect(lineOfFirstAddedEntry(json, ["new-1"])).toBe(expectedLine);
     expect(lineOfFirstAddedEntry(json, ["missing"])).toBe(0);
     expect(lineOfFirstAddedEntry(json, [])).toBe(0);
@@ -323,5 +324,96 @@ describe("Add Root for several words", () => {
     expect(undoRootsMessage(again.value, "Noun")).toBe(
       "Vern: none of those Noun roots are still in the roots file; nothing changed. 2 entries had already been removed.",
     );
+  });
+
+  it("re-checks the active project after awaits and catches rejections during Undo (#572)", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "vern-undo-race-"));
+    dirs.push(dir);
+    const fake = new FakeEngine({ analyses: {}, known: [], stems: {} });
+    await fake.loadProject("/p");
+    const target = { workspaceDir: dir, lang: "sw", grammarName: "g", glossLanguage: "en" };
+    const save = (item: { stem: string; gloss: string; class: ClassSignature }) =>
+      saveStems(
+        {
+          engineFor: async () => ({ ok: true, value: fake }),
+          store: () => ({ ok: true, value: target }),
+        },
+        "/p",
+        [item],
+      );
+
+    // Switch project while awaiting engineFor: lexicon, lexiconTaken, and accepted must not fire.
+    const batch1 = await addEach(["alpha"], NOUN, save);
+    let current1: string | undefined = "/p";
+    let lexiconCalls1 = 0;
+    let taken1 = 0;
+    let accepted1 = 0;
+    const res1 = await executeUndoBatch("/p", target, batch1.addedIds, "Noun", {
+      currentProject: () => current1,
+      engineFor: async () => {
+        current1 = "/other";
+        return {
+          ok: true,
+          value: {
+            lexicon: async () => {
+              lexiconCalls1++;
+              return { ok: true, value: {} };
+            },
+          },
+        };
+      },
+      lexiconTaken: () => {
+        taken1++;
+      },
+      accepted: async () => {
+        accepted1++;
+      },
+    });
+    expect(lexiconCalls1).toBe(0);
+    expect(taken1).toBe(0);
+    expect(accepted1).toBe(0);
+    expect(res1.warn).toBe(true);
+    expect(res1.message).toContain("when that project is opened");
+
+    // Switch project while awaiting lexicon: lexiconTaken and accepted must not fire.
+    const batch2 = await addEach(["beta"], NOUN, save);
+    let current2: string | undefined = "/p";
+    let taken2 = 0;
+    let accepted2 = 0;
+    const res2 = await executeUndoBatch("/p", target, batch2.addedIds, "Noun", {
+      currentProject: () => current2,
+      engineFor: async () => ({
+        ok: true,
+        value: {
+          lexicon: async () => {
+            current2 = "/other";
+            return { ok: true, value: {} };
+          },
+        },
+      }),
+      lexiconTaken: () => {
+        taken2++;
+      },
+      accepted: async () => {
+        accepted2++;
+      },
+    });
+    expect(taken2).toBe(0);
+    expect(accepted2).toBe(0);
+    expect(res2.warn).toBe(true);
+    expect(res2.message).toContain("when that project is opened");
+
+    // Rejecting engineFor is caught and reported as a warning instead of rejecting unhandled.
+    const batch3 = await addEach(["gamma"], NOUN, save);
+    const res3 = await executeUndoBatch("/p", target, batch3.addedIds, "Noun", {
+      currentProject: () => "/p",
+      engineFor: async () => {
+        throw new Error("engine boom");
+      },
+      lexiconTaken: () => {},
+      accepted: async () => {},
+    });
+    expect(res3.warn).toBe(true);
+    expect(res3.message).toContain("PanGloss could not be updated: engine boom");
   });
 });

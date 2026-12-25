@@ -41,13 +41,13 @@ Letters a, h, e, d are in the Latin script
 
 ## 3. Count by reason and show one
 
-Point at a group (**Unknown**, **Other language**...) to see its words and tokens per reason in the tooltip, for example `Another script: 12 words, 40 tokens; Characters the grammar lacks: 3 words, 5 tokens`. The list-filter button in the view's title bar (**Vern: Filter Words by Reason**) lists every reason with its word and token counts; choose one and the view shows only those words, and the line under the title names the reason. Groups with no word of that reason are hidden while the filter is on. Choose **Every reason**, or press **Clear Words Filter**, to see all again. While PanGloss is still checking, the picker says its counts are so far. It works together with the text filter.
+Point at a group (**Unknown**, **Other language**...) to see its words and tokens per reason in the tooltip, for example `Another script: 12 words, 40 tokens; Characters the grammar lacks: 3 words, 5 tokens`. When no reason filter is on, the group row itself also shows the top reason counts briefly after the word and token counts (for example `12 words, 40 tokens · Another script 12`). The list-filter button in the view's title bar (**Vern: Filter Words by Reason**) lists every reason with its word and token counts; choose one and the view shows only those words, and the line under the title names the reason. Groups with no word of that reason are hidden while the filter is on. Choose **Every reason**, or press **Clear Words Filter**, to see all again. While PanGloss is still checking, the picker says its counts are so far. It works together with the text filter.
 
 ![The reason picker in the light theme: one line per reason with its word and token counts](img/words-bucket-picker.light.png)
 
 ![The reason picker in the dark theme: one line per reason with its word and token counts](img/words-bucket-picker.dark.png)
 
-![The Words view narrowed to one reason, light theme: only that reason's words, the line under the title naming it, and the Copy Words of This Reason button in the title bar](img/words-bucket-filter.light.png)
+![The Words view narrowed to one reason, light theme: only that reason's words, the line under the title naming it, and the Copy Shown Words button in the title bar](img/words-bucket-filter.light.png)
 
 ![The Words view narrowed to one reason, dark theme](img/words-bucket-filter.dark.png)
 
@@ -56,15 +56,16 @@ Point at a group (**Unknown**, **Other language**...) to see its words and token
 - The picker lists only reasons that have words after the text filter and the language choice.
 - A reason is shown in the words of the row (`another script`), the same words as after the word's name in the tree, with a capital.
 
-### Copy the words of one reason
+### Copy the shown words
 
-While a reason filter is on, a second button appears in the title bar (**Vern: Copy Words of This Reason**, the clipboard icon). It copies every word the view shows, one line per word, tab-separated so a spreadsheet takes the columns: the word, the reason, PanGloss's bucket id, the rule id (empty when there is none) and the tokens.
+Whether or not a reason filter is on, **Vern: Copy Shown Words** (the clipboard icon in the title bar, or inline/right-click on any group row) lets you copy **Words and counts** or **Words, counts, and places** as tab-separated text with a header row matching the word report's column names:
 
 ```
+word	reason	bucket	rule id	tokens
 ahead	Another script	other-script		3
 ```
 
-A word that starts with `=`, `+`, `-` or `@` gets a leading apostrophe, as in the TSV, so a spreadsheet does not run it as a formula. The list is exactly the shown words: the text filter and the language choice apply, and the order is the tree's (most tokens first). Without a reason filter the command says to choose a reason first.
+Choosing **Words, counts, and places** adds a `places` column with deduplicated 1-based `file:line` entries (up to 20 per word, falling back to a file path when no occurrence line was kept). Cells that start with `=`, `+`, `-` or `@` get a leading apostrophe, as in the TSV, so a spreadsheet does not run them as formulas. The list is exactly the shown words (or the clicked group's shown words): the text filter, reason filter and language choice apply, and the order is the tree's (most tokens first).
 
 ## Share or sort by reason: the word report
 
@@ -76,7 +77,7 @@ Point at a word in **Unknown** or **Not decided**:
 
 - **This word is fine** adds it to the accepted words (the same choice as in the editor).
 - **Ignore Word** puts it on the ignored words.
-- **Add Root** asks only for the part of speech, then saves the word as a root in `.pangloss/` and asks PanGloss to take it, the same as **Vern: Add Root**. The message says what PanGloss answered. Adding a stem you already added for that class changes nothing. It works on words of the project you picked; for another project's word Vern tells you to pick that project first.
+- **Add Root** asks for the part of speech and then an optional gloss (press Enter to leave it blank, or Escape to cancel without saving), then saves the word as a root in `.pangloss/` and asks PanGloss to take it, the same as **Vern: Add Root**. The message says what PanGloss answered. Adding a stem you already added for that class changes nothing. It works on words of the project you picked; for another project's word Vern tells you to pick that project first.
 
 ### Decide on many words at once
 
@@ -108,7 +109,8 @@ Then Vern lists the words, all ticked, and its title says how many it will add a
 
 **What you should see**
 
-- One message when it is done: how many words were added and to which class. A word PanGloss cannot use is named with PanGloss's reason. When the message is long, the whole of it is in **Output > Vern Roots**.
+- While the batch runs, the progress notification has a **Cancel** button; cancelling stops cleanly before the next word and reports which words were not added. If the active project is switched or closed mid-batch, Vern stops before the next word and names the project switch or close.
+- One message when it is done: how many words were added and to which class, with **Open roots file** (positioned at the first newly added entry) and **Undo** (removes only the exact entries written by this batch and re-syncs PanGloss when the same project is still active). A word PanGloss cannot use is named with PanGloss's reason. When the message is long, the whole of it is in **Output > Vern Roots**.
 - The added words leave **Unknown** once the view has checked the words again. It checks once, after the last word.
 
 ![The message after adding, and the words gone from Unknown](img/words-add-roots-done.light.png)
@@ -173,14 +175,14 @@ At the keyboard: counting and citing. She copies a word's reason and evidence, s
 2. ~~A wrong-script word has no one-click fix in the Words view~~ Done (vern#538). Still open: the preview lists places one per line, not grouped by file, and has no "change the first N" or "this file only"; a word with more than 100 places needs the action run twice; a person must save each file herself, so the Words view stays unchanged until she does.
 3. ~~Copy a word's reason~~ Done (vern#539): the copy action.
 4. ~~Counts per bucket and a filter~~ Done (vern#540).
-5. ~~**Add Root** asks for the class once per word~~ Done (vern#541): select several words. There is still no gloss field here.
-6. The counts under a group are in its tooltip and the picker, not a visible row. A visible count row wants a design decision. (Tokens per reason: done, vern#544.)
+5. ~~**Add Root** asks for the class once per word~~ Done (vern#541, vern#571): select several words, with **Open roots file** on the finished message; adding one word also prompts for an optional gloss.
+6. ~~The counts under a group are in its tooltip and the picker, not a visible row.~~ Done (vern#557): concise per-reason counts appear on the group row when no reason filter is on (full counts with tokens stay in the tooltip and picker).
 7. ~~The word report and its TSV have no reason column or per-reason count~~ Done (vern#544).
-8. ~~Copy is one word at a time~~ Done (vern#545): Copy Words of This Reason.
-9. The copied list has no header row and no word list of the files; a consultant who wants places must use the word report. The list is tab-separated only; there is no "copy as Markdown" or file save.
+8. ~~Copy is one word at a time~~ Done (vern#545): Copy Shown Words.
+9. ~~The copied list has no header row and no word list of the files~~ Done (vern#556): TSV header matching the word report columns, plus an option to include `file:line` places. Still tab-separated only; no "copy as Markdown" or file save.
 10. ~~The word report's Markdown lists reasons over all languages together; a per-language reason table is not there (the TSV has the language column).~~ Done (vern#555): multi-language word reports keep the total `## Reasons` table and add one `### <Language>` table per language (a single-language report is unchanged).
-11. The copy button appears only with a reason filter on; a linguist who has not found the filter will not find it. Gap 6's count row would also help here.
+11. ~~The copy button appears only with a reason filter on~~ Done (vern#557): available in the title bar and on every group row, filtered or unfiltered.
 12. ~~**This word is fine** and **Ignore Word** act on one row even when several are selected~~ Done (vern#570): select several words and untick any to leave out.
-13. Adding many words cannot be cancelled once the list is confirmed.
-14. If another project is picked while words are being added, the remaining words are not added and the reason given is wrong.
-15. There is no way in the Words view to take a batch back; the roots file is edited by hand.
+13. ~~Adding many words cannot be cancelled once the list is confirmed.~~ Done (vern#572): the progress notification includes Cancel.
+14. ~~If another project is picked while words are being added, the remaining words are not added and the reason given is wrong.~~ Done (vern#572): stops cleanly and names the project switch or close.
+15. ~~There is no way in the Words view to take a batch back; the roots file is edited by hand.~~ Done (vern#572): **Undo** on the finished message removes the exact entries added by that batch.
