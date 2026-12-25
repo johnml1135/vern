@@ -30,6 +30,8 @@ function App() {
       loadEntry={(id) => rpc.call("entry.get", { id })}
       onCopyLink={async (link) => void (await rpc.call("link.copy", { link }))}
       onEditStems={() => void rpc.call("stems.edit", undefined)}
+      onUpdateStem={(id) => void rpc.call("stems.update", { id })}
+      onRemoveStem={(id) => void rpc.call("stems.remove", { id })}
       onShowWord={(word, project) =>
         void rpc.call("analysis.show", { word, ...(project ? { project } : {}) })
       }

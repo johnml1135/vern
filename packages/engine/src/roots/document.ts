@@ -534,3 +534,76 @@ export function addRoot(
   if (!next.ok) return next;
   return { ok: true, value: { document: next.value, entry } };
 }
+
+/**
+ * Update an existing root in place, preserving its `id`, `dateCreated`, and `authority`.
+ * Unreferenced signatures are pruned by normalization.
+ */
+export function updateRoot(
+  doc: LexiconDocument,
+  id: string,
+  root: Omit<NewRoot, "id">,
+  opts: { now?: string } = {},
+): RootsResult<{ document: LexiconDocument; entry: SuppliedEntry }> {
+  const existing = doc.entries.find((e) => e.id === id);
+  if (!existing) return fail("not_found", `added stem ${id} was not found`);
+  const stem = root.stem.trim();
+  if (stem === "") return fail("invalid_stem", "a stem cannot be empty");
+  if (root.signatures.length === 0) return fail("invalid_signatures", "pick at least one class");
+  const entry: SuppliedEntry = {
+    id: existing.id,
+    stem,
+    gloss: root.gloss.trim(),
+    signatures: [...new Set(root.signatures.map((s) => s.id))].sort(),
+    dateCreated: existing.dateCreated,
+    dateModified: opts.now ?? nowDate(),
+    authority: existing.authority,
+    state: "active",
+  };
+  const mappings = new Map(doc.signatures.map((s) => [s.id, s]));
+  for (const s of root.signatures) mappings.set(s.id, s);
+  const next = validateLexiconDocument({
+    ...doc,
+    signatures: [...mappings.values()],
+    entries: doc.entries.map((e) => (e.id === id ? entry : e)),
+  });
+  if (!next.ok) return next;
+  return { ok: true, value: { document: next.value, entry } };
+}
+
+/** Remove an existing root by id; unreferenced signatures are pruned by normalization. */
+export function removeRoot(
+  doc: LexiconDocument,
+  id: string,
+): RootsResult<{
+  document: LexiconDocument;
+  removed: SuppliedEntry;
+  removedSignatures: ClassSignature[];
+}> {
+  const removed = doc.entries.find((e) => e.id === id);
+  if (!removed) return fail("not_found", `added stem ${id} was not found`);
+  const removedSignatures = doc.signatures.filter((s) => removed.signatures.includes(s.id));
+  const next = validateLexiconDocument({
+    ...doc,
+    entries: doc.entries.filter((e) => e.id !== id),
+  });
+  if (!next.ok) return next;
+  return { ok: true, value: { document: next.value, removed, removedSignatures } };
+}
+
+/** Restore a previously removed root entry with its exact id, authority, state, dates, and signatures. */
+export function restoreRoot(
+  doc: LexiconDocument,
+  entry: SuppliedEntry,
+  signatures: readonly ClassSignature[],
+): RootsResult<{ document: LexiconDocument; entry: SuppliedEntry }> {
+  const mappings = new Map(doc.signatures.map((s) => [s.id, s]));
+  for (const s of signatures) mappings.set(s.id, s);
+  const next = validateLexiconDocument({
+    ...doc,
+    signatures: [...mappings.values()],
+    entries: [...doc.entries, entry],
+  });
+  if (!next.ok) return next;
+  return { ok: true, value: { document: next.value, entry } };
+}

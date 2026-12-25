@@ -1,4 +1,4 @@
-import { addRoot, emptyDocument } from "./document.ts";
+import { addRoot, emptyDocument, removeRoot, restoreRoot, updateRoot } from "./document.ts";
 import { readRoots, rootsRevision, writeRoots } from "./store.ts";
 import type { ClassSignature, LexiconDocument, RootsResult, SuppliedEntry } from "./types.ts";
 
@@ -106,4 +106,88 @@ export function recordFingerprint(
   );
   if (!written.ok) return written;
   return { ok: true, value: { from, stored: true } };
+}
+
+/** Updates one Added stem in place in `.pangloss/roots.<lang>.json`, keeping its `id`. */
+export function updateRootInFile(
+  target: AcceptTarget,
+  id: string,
+  item: AcceptItem,
+): RootsResult<{ document: LexiconDocument; entry: SuppliedEntry; path: string }> {
+  const revision = rootsRevision(target.workspaceDir, target.lang);
+  if (!revision.ok) return revision;
+  const read = readRoots(target.workspaceDir, target.lang);
+  if (!read.ok) return read;
+  if (!read.value) {
+    return { ok: false, error: { code: "not_found", message: "no added words file exists yet" } };
+  }
+  const updated = updateRoot(read.value, id, {
+    stem: item.stem.trim().normalize("NFC"),
+    gloss: item.gloss,
+    signatures: [item.class],
+  });
+  if (!updated.ok) return updated;
+  const written = writeRoots(target.workspaceDir, target.lang, updated.value.document, {
+    expectedRevision: revision.value,
+    ...(target.projectPath ? { projectPath: target.projectPath } : {}),
+  });
+  if (!written.ok) return written;
+  return {
+    ok: true,
+    value: { document: updated.value.document, entry: updated.value.entry, path: written.value },
+  };
+}
+
+/** Removes one Added stem by `id` from `.pangloss/roots.<lang>.json`. */
+export function removeRootInFile(
+  target: AcceptTarget,
+  id: string,
+): RootsResult<{
+  document: LexiconDocument;
+  removed: SuppliedEntry;
+  removedSignatures: ClassSignature[];
+  path: string;
+}> {
+  const revision = rootsRevision(target.workspaceDir, target.lang);
+  if (!revision.ok) return revision;
+  const read = readRoots(target.workspaceDir, target.lang);
+  if (!read.ok) return read;
+  if (!read.value) {
+    return { ok: false, error: { code: "not_found", message: "no added words file exists yet" } };
+  }
+  const removed = removeRoot(read.value, id);
+  if (!removed.ok) return removed;
+  const written = writeRoots(target.workspaceDir, target.lang, removed.value.document, {
+    expectedRevision: revision.value,
+    ...(target.projectPath ? { projectPath: target.projectPath } : {}),
+  });
+  if (!written.ok) return written;
+  return {
+    ok: true,
+    value: { ...removed.value, path: written.value },
+  };
+}
+
+/** Restores a previously removed Added stem to `.pangloss/roots.<lang>.json`. */
+export function restoreRootInFile(
+  target: AcceptTarget,
+  entry: SuppliedEntry,
+  signatures: readonly ClassSignature[],
+): RootsResult<{ document: LexiconDocument; entry: SuppliedEntry; path: string }> {
+  const revision = rootsRevision(target.workspaceDir, target.lang);
+  if (!revision.ok) return revision;
+  const read = readRoots(target.workspaceDir, target.lang);
+  if (!read.ok) return read;
+  const doc = read.value ?? emptyDocument(target.grammarName, "", target.glossLanguage);
+  const restored = restoreRoot(doc, entry, signatures);
+  if (!restored.ok) return restored;
+  const written = writeRoots(target.workspaceDir, target.lang, restored.value.document, {
+    expectedRevision: revision.value,
+    ...(target.projectPath ? { projectPath: target.projectPath } : {}),
+  });
+  if (!written.ok) return written;
+  return {
+    ok: true,
+    value: { document: restored.value.document, entry: restored.value.entry, path: written.value },
+  };
 }

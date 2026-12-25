@@ -3,14 +3,21 @@ import {
   type AcceptItem,
   type AcceptTarget,
   acceptRoots,
+  type ClassChoice,
+  type ClassSignature,
   classPickerFromCatalog,
   inactiveNotice,
   type LexiconDocument,
   type LexiconReport,
   type PanGlossEngine,
   type Result,
+  readRoots,
   recordFingerprint,
   refusalNotice,
+  removeRootInFile,
+  restoreRootInFile,
+  type SuppliedEntry,
+  updateRootInFile,
   type WordAnalysis,
 } from "@vern/engine";
 import type { ProjectIndex } from "@vern/fieldworks";
@@ -85,6 +92,57 @@ export interface Saved {
   fingerprint?: FingerprintOutcome;
 }
 
+export interface MutatedStem {
+  entry: SuppliedEntry;
+  document: LexiconDocument;
+  path: string;
+  applied: Result<LexiconReport>;
+  fingerprint?: FingerprintOutcome;
+}
+
+export interface RemovedStem extends MutatedStem {
+  removedSignatures: ClassSignature[];
+}
+
+export interface StemEditUi {
+  pickClass(
+    choices: readonly ClassChoice[],
+    currentIds: readonly string[],
+  ): Promise<ClassChoice | undefined>;
+  askStem(opts: {
+    value: string;
+    validate(s: string): string | undefined;
+  }): Promise<string | undefined>;
+  askGloss(opts: { value: string }): Promise<string | undefined>;
+}
+
+export type EditStemOutcome =
+  | { cancelled: true }
+  | { cancelled: false; unchanged: true }
+  | { cancelled: false; unchanged: false; saved: MutatedStem };
+
+async function applyAndRecord(
+  target: AcceptTarget,
+  engine: Result<PanGlossEngine>,
+  document: LexiconDocument,
+): Promise<{ applied: Result<LexiconReport>; fingerprint?: FingerprintOutcome }> {
+  // With no engine the roots are saved all the same: that is an answer about the lexicon, not a failed save.
+  const applied = engine.ok ? await engine.value.lexicon(document) : engine;
+  if (!applied.ok) return { applied };
+  // The roots file carries the grammar's own fingerprint from now on (PanGloss #1129), so a reload is exact. A
+  // PanGloss that sends none leaves the file as it is.
+  if (!applied.value.grammarFingerprint) return { applied, fingerprint: { kind: "current" } };
+  const recorded = recordFingerprint(target, applied.value.grammarFingerprint);
+  const fingerprint: FingerprintOutcome = !recorded.ok
+    ? { kind: "failed", message: recorded.error.message }
+    : !recorded.value.stored
+      ? { kind: "current" }
+      : recorded.value.from === ""
+        ? { kind: "stored" }
+        : { kind: "grammar-changed" };
+  return { applied, fingerprint };
+}
+
 /**
  * What to tell the person about a save: the stems PanGloss cannot use or the refusal with its reason, and a
  * fingerprint that could not be recorded or that showed the grammar changed since the roots were last saved. A first
@@ -107,13 +165,15 @@ export function saveNotice(
   return text === "" ? undefined : text;
 }
 
+type SaveDeps = Pick<StemStoreDeps, "engineFor"> & { store(project: string): Result<AcceptTarget> };
+
 /**
  * Writes the items as Added stems, hands PanGloss the new lexicon (`lexicon`), then stores the grammar's fingerprint
  * from its answer in the roots file (`recordFingerprint`). A write that fails is the error; a lexicon that did not apply (no
  * engine included) is in `applied`, the roots being saved.
  */
 export async function saveStems(
-  deps: Pick<StemStoreDeps, "engineFor"> & { store(project: string): Result<AcceptTarget> },
+  deps: SaveDeps,
   project: string,
   items: readonly AcceptItem[],
 ): Promise<Result<Saved>> {
@@ -122,25 +182,164 @@ export async function saveStems(
   const engine = await deps.engineFor(project);
   const written = acceptRoots(target.value, items);
   if (!written.ok) return written;
-  // With no engine the roots are saved all the same: that is an answer about the lexicon, not a failed save.
-  const applied = engine.ok ? await engine.value.lexicon(written.value.document) : engine;
-  if (!applied.ok) return { ok: true, value: { written: written.value, applied } };
-  // The roots file carries the grammar's own fingerprint from now on (PanGloss #1129), so a reload is exact. A
-  // PanGloss that sends none leaves the file as it is.
-  if (!applied.value.grammarFingerprint)
+  const synced = await applyAndRecord(target.value, engine, written.value.document);
+  return { ok: true, value: { written: written.value, ...synced } };
+}
+
+/** Updates one Added stem in place (keeping its `id`), then hands the new lexicon to PanGloss. */
+export async function editStem(
+  deps: SaveDeps,
+  project: string,
+  id: string,
+  item: AcceptItem,
+): Promise<Result<MutatedStem>> {
+  const target = deps.store(project);
+  if (!target.ok) return target;
+  const engine = await deps.engineFor(project);
+  const written = updateRootInFile(target.value, id, item);
+  if (!written.ok) return written;
+  const synced = await applyAndRecord(target.value, engine, written.value.document);
+  return {
+    ok: true,
+    value: {
+      entry: written.value.entry,
+      document: written.value.document,
+      path: written.value.path,
+      ...synced,
+    },
+  };
+}
+
+/** Removes one Added stem by `id`, then hands the new lexicon to PanGloss. */
+export async function removeStem(
+  deps: SaveDeps,
+  project: string,
+  id: string,
+): Promise<Result<RemovedStem>> {
+  const target = deps.store(project);
+  if (!target.ok) return target;
+  const engine = await deps.engineFor(project);
+  const written = removeRootInFile(target.value, id);
+  if (!written.ok) return written;
+  const synced = await applyAndRecord(target.value, engine, written.value.document);
+  return {
+    ok: true,
+    value: {
+      entry: written.value.removed,
+      removedSignatures: written.value.removedSignatures,
+      document: written.value.document,
+      path: written.value.path,
+      ...synced,
+    },
+  };
+}
+
+/** Restores a previously removed Added stem (preserving its `id` and metadata), then syncs PanGloss. */
+export async function restoreStem(
+  deps: SaveDeps,
+  project: string,
+  entry: SuppliedEntry,
+  signatures: readonly ClassSignature[],
+): Promise<Result<MutatedStem>> {
+  const target = deps.store(project);
+  if (!target.ok) return target;
+  const engine = await deps.engineFor(project);
+  const written = restoreRootInFile(target.value, entry, signatures);
+  if (!written.ok) return written;
+  const synced = await applyAndRecord(target.value, engine, written.value.document);
+  return {
+    ok: true,
+    value: {
+      entry: written.value.entry,
+      document: written.value.document,
+      path: written.value.path,
+      ...synced,
+    },
+  };
+}
+
+/**
+ * Runs the Writer-friendly stem edit flow for an existing Added stem: picks word class (current class first),
+ * asks for stem and gloss pre-populated with current values, and updates the entry in place on submit.
+ * Cancelling (Escape) at any step leaves the roots file untouched.
+ */
+export async function runEditStemForm(
+  deps: SaveDeps & { read?: typeof readRoots },
+  project: string,
+  id: string,
+  ui: StemEditUi,
+): Promise<Result<EditStemOutcome>> {
+  const target = deps.store(project);
+  if (!target.ok) return target;
+  const read = (deps.read ?? readRoots)(target.value.workspaceDir, target.value.lang);
+  if (!read.ok) return read;
+  const entry = read.value?.entries.find((e) => e.id === id);
+  if (!read.value || !entry) {
     return {
-      ok: true,
-      value: { written: written.value, applied, fingerprint: { kind: "current" } },
+      ok: false,
+      error: {
+        code: "not_found",
+        message: "This added stem is no longer in the added words file.",
+      },
     };
-  const recorded = recordFingerprint(target.value, applied.value.grammarFingerprint);
-  const fingerprint: FingerprintOutcome = !recorded.ok
-    ? { kind: "failed", message: recorded.error.message }
-    : !recorded.value.stored
-      ? { kind: "current" }
-      : recorded.value.from === ""
-        ? { kind: "stored" }
-        : { kind: "grammar-changed" };
-  return { ok: true, value: { written: written.value, applied, fingerprint } };
+  }
+  const currentSigs = read.value.signatures.filter((s) => entry.signatures.includes(s.id));
+  let choices: ClassChoice[] = [];
+  const engine = await deps.engineFor(project);
+  if (engine.ok) {
+    const inv = await engine.value.inventory();
+    if (inv.ok && inv.value.stemClasses && inv.value.stemClasses.length > 0) {
+      const info = Object.fromEntries(inv.value.stemClasses.map((c) => [c.id, c.info]));
+      const sigs: ClassSignature[] = inv.value.stemClasses.map(
+        ({ id: sigId, pos, features, mpr, canonicalEncoding, entryCount }) => ({
+          id: sigId,
+          pos,
+          features,
+          mpr,
+          canonicalEncoding,
+          entryCount,
+        }),
+      );
+      choices = classPickerFromCatalog(sigs, info);
+    }
+  }
+  if (choices.length === 0) choices = classPickerFromCatalog(currentSigs);
+  // Keep any class the stem already has at the top of the picker so keeping it is one Enter press.
+  const currentSet = new Set(entry.signatures);
+  const haveIds = new Set(choices.map((c) => c.signature.id));
+  const missingCurrent = classPickerFromCatalog(currentSigs.filter((s) => !haveIds.has(s.id)));
+  choices = [...missingCurrent, ...choices].sort(
+    (a, b) => Number(currentSet.has(b.signature.id)) - Number(currentSet.has(a.signature.id)),
+  );
+  const picked = await ui.pickClass(choices, entry.signatures);
+  if (!picked) return { ok: true, value: { cancelled: true } };
+  const rawStem = await ui.askStem({
+    value: entry.stem,
+    validate: (s) => (s.trim() === "" ? "A stem is needed." : undefined),
+  });
+  if (rawStem === undefined) return { ok: true, value: { cancelled: true } };
+  const stem = rawStem.trim().normalize("NFC");
+  if (stem === "") {
+    return { ok: false, error: { code: "invalid_stem", message: "a stem cannot be empty" } };
+  }
+  const rawGloss = await ui.askGloss({ value: entry.gloss });
+  if (rawGloss === undefined) return { ok: true, value: { cancelled: true } };
+  const gloss = rawGloss.trim();
+  if (
+    stem === entry.stem &&
+    gloss === entry.gloss &&
+    entry.signatures.length === 1 &&
+    entry.signatures[0] === picked.signature.id
+  ) {
+    return { ok: true, value: { cancelled: false, unchanged: true } };
+  }
+  const saved = await editStem(deps, project, id, {
+    stem,
+    gloss,
+    class: picked.signature,
+  });
+  if (!saved.ok) return saved;
+  return { ok: true, value: { cancelled: false, unchanged: false, saved: saved.value } };
 }
 
 /** What the roots document says of each Added stem the analysis is built on, by id; a removed one is absent. */

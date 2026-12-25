@@ -19,6 +19,10 @@ export interface AnalysisPanelProps {
   onCopyLink?: (link: string) => void | Promise<void>;
   /** Opens the file of the added words. */
   onEditStems?: () => void;
+  /** Opens the stem form pre-populated for one added stem. */
+  onUpdateStem?: (id: string) => void;
+  /** Removes one added stem from the roots file. */
+  onRemoveStem?: (id: string) => void;
 }
 
 function StatusChip({ view }: { view: StatusView }) {
@@ -197,19 +201,40 @@ function StemCard({
   morph,
   state,
   onEditStems,
+  onUpdateStem,
+  onRemoveStem,
 }: {
   morph: Morph;
   state: PanelState;
   onEditStems?: (() => void) | undefined;
+  onUpdateStem?: ((id: string) => void) | undefined;
+  onRemoveStem?: ((id: string) => void) | undefined;
 }) {
-  const stem = state.addedStems?.[morph.suppliedEntry ?? ""];
+  const id = morph.suppliedEntry ?? "";
+  const stem = state.addedStems?.[id];
   const vern = defaultVern(state.ws);
   const overridden = state.headwords?.[morph.entryId];
-  const edit = onEditStems ? (
+  const openFile = onEditStems ? (
     <Button variant="secondary" icon="edit" onClick={onEditStems}>
       Edit the words added (for linguists)
     </Button>
   ) : null;
+  const actions =
+    onUpdateStem || onRemoveStem || onEditStems ? (
+      <div className="vern-stem-actions">
+        {onUpdateStem && id ? (
+          <Button variant="secondary" icon="edit" onClick={() => onUpdateStem(id)}>
+            Edit
+          </Button>
+        ) : null}
+        {onRemoveStem && id ? (
+          <Button variant="secondary" icon="trash" onClick={() => onRemoveStem(id)}>
+            Remove
+          </Button>
+        ) : null}
+        {openFile}
+      </div>
+    ) : null;
   return (
     <section className="vern-entry" aria-label="Added stem">
       {stem ? (
@@ -235,7 +260,7 @@ function StemCard({
               Used instead of the FieldWorks entry{overridden ? ` ${overridden}` : ""}.
             </p>
           ) : null}
-          {edit}
+          {actions}
         </>
       ) : (
         <>
@@ -244,7 +269,7 @@ function StemCard({
               ? `The file of added words, ${state.addedStemsUnreadable}, cannot be read.`
               : "This added stem is no longer among the words added to the grammar."}
           </p>
-          {state.addedStemsUnreadable ? edit : null}
+          {state.addedStemsUnreadable ? openFile : null}
         </>
       )}
     </section>
@@ -257,12 +282,16 @@ function Detail({
   loadEntry,
   onCopyLink,
   onEditStems,
+  onUpdateStem,
+  onRemoveStem,
 }: {
   analysis: WordAnalysis;
   state: PanelState;
   loadEntry: AnalysisPanelProps["loadEntry"];
   onCopyLink?: ((link: string) => void | Promise<void>) | undefined;
   onEditStems?: (() => void) | undefined;
+  onUpdateStem?: ((id: string) => void) | undefined;
+  onRemoveStem?: ((id: string) => void) | undefined;
 }) {
   const tabs = useId();
   const [tab, setTab] = useState(0);
@@ -362,7 +391,15 @@ function Detail({
           {...(onCopyLink ? { onCopyLink } : {})}
         />
       ) : null}
-      {added ? <StemCard morph={added} state={state} onEditStems={onEditStems} /> : null}
+      {added ? (
+        <StemCard
+          morph={added}
+          state={state}
+          onEditStems={onEditStems}
+          onUpdateStem={onUpdateStem}
+          onRemoveStem={onRemoveStem}
+        />
+      ) : null}
       {failed ? <p role="alert">Could not load this entry.</p> : null}
       {missing ? <p className="vern-panel-note">This entry is not in the project.</p> : null}
       {analysis.grammarId ? (
@@ -381,6 +418,8 @@ export function AnalysisPanel({
   onShowWord,
   onCopyLink,
   onEditStems,
+  onUpdateStem,
+  onRemoveStem,
 }: AnalysisPanelProps) {
   return (
     <div className="vern-panel">
@@ -392,6 +431,8 @@ export function AnalysisPanel({
           loadEntry={loadEntry}
           onCopyLink={onCopyLink}
           onEditStems={onEditStems}
+          onUpdateStem={onUpdateStem}
+          onRemoveStem={onRemoveStem}
         />
       ) : !state.message ? (
         <p className="vern-panel-note">

@@ -13,6 +13,7 @@ import {
   rootsPath,
   type TextPolicyRequest,
   textPolicyRequests,
+  UNCHECKED_NOTE,
   type WordAnalysis,
   type WordListsRequest,
   type WorkspaceDeps,
@@ -38,7 +39,14 @@ import {
   addsEntry,
   type ProjectListSetting,
 } from "./added-projects.ts";
-import type { StemStoreDeps } from "./added-stems.ts";
+import {
+  removeStem,
+  restoreStem,
+  runEditStemForm,
+  type StemStoreDeps,
+  saveNotice,
+  storeTarget,
+} from "./added-stems.ts";
 import {
   anyInside,
   listUnpackedBackups,
@@ -1052,6 +1060,17 @@ export function activate(context: vscode.ExtensionContext): VernApi {
 
   const editors = new Editors();
   context.subscriptions.push(editors);
+  const stemStore: StemStoreDeps = {
+    workspaceFolder: () => vscode.workspace.workspaceFolders?.[0]?.uri.fsPath,
+    nameOf: (p) => grammarOf(p)?.name ?? basename(p, ".fwdata"),
+    indexOf: (p) => grammarOf(p)?.index,
+    sourceOf,
+    engineFor: (p) => engineFor(p),
+  };
+  const stemSaveDeps = {
+    engineFor: stemStore.engineFor,
+    store: (p: string) => storeTarget(stemStore, p),
+  };
   analysis = registerAnalysis(context, {
     editors,
     ensureEngine,
@@ -1072,6 +1091,83 @@ export function activate(context: vscode.ExtensionContext): VernApi {
     editAddedWords: async (p) => {
       const cached = p ?? cachedPath();
       if (cached) await vscode.commands.executeCommand(EDIT_ADDED_COMMAND, cached);
+    },
+    updateAddedStem: async (id, p) => {
+      const cached = p ?? cachedPath();
+      if (!cached) return;
+      const result = await runEditStemForm(stemSaveDeps, cached, id, {
+        async pickClass(choices, currentIds) {
+          const pick = await vscode.window.showQuickPick(
+            choices.map((c) => {
+              const isCurrent = currentIds.includes(c.signature.id);
+              const sample = c.sampleRoots.length > 0 ? `e.g. ${c.sampleRoots.join(", ")}; ` : "";
+              return {
+                label: c.label,
+                description: `${isCurrent ? "(current) " : ""}${sample}${c.entryCount} entries${c.checkedAgainstGrammar ? "" : `, ${UNCHECKED_NOTE}`}`,
+                choice: c,
+              };
+            }),
+            { placeHolder: "Word class of the added word" },
+          );
+          return pick?.choice;
+        },
+        askStem: ({ value, validate }) =>
+          Promise.resolve(
+            vscode.window.showInputBox({
+              prompt: "Stem",
+              value,
+              validateInput: (s) => validate(s) ?? null,
+            }),
+          ),
+        askGloss: ({ value }) =>
+          Promise.resolve(vscode.window.showInputBox({ prompt: "Gloss (optional)", value })),
+      });
+      if (!result.ok) {
+        void vscode.window.showWarningMessage(`Vern: ${result.error.message}`);
+        return;
+      }
+      if (result.value.cancelled || result.value.unchanged) return;
+      await rootsTaken(true);
+      if (!result.value.saved.applied.ok) analysis?.rootsChanged([cached]);
+      const notice = saveNotice(result.value.saved.applied, result.value.saved.fingerprint);
+      if (notice) {
+        output.appendLine(`Vern: ${notice}`);
+        void vscode.window.showWarningMessage(`Vern: ${notice}`);
+      }
+    },
+    removeAddedStem: async (id, p) => {
+      const cached = p ?? cachedPath();
+      if (!cached) return;
+      const result = await removeStem(stemSaveDeps, cached, id);
+      if (!result.ok) {
+        void vscode.window.showWarningMessage(`Vern: ${result.error.message}`);
+        return;
+      }
+      const { entry, removedSignatures, applied, fingerprint } = result.value;
+      await rootsTaken(true);
+      if (!applied.ok) analysis?.rootsChanged([cached]);
+      const notice = saveNotice(applied, fingerprint);
+      if (notice) {
+        output.appendLine(`Vern: ${notice}`);
+        void vscode.window.showWarningMessage(`Vern: ${notice}`);
+      }
+      void vscode.window
+        .showInformationMessage(`Vern: removed added word "${entry.stem}".`, "Undo")
+        .then(async (choice) => {
+          if (choice !== "Undo") return;
+          const back = await restoreStem(stemSaveDeps, cached, entry, removedSignatures);
+          if (!back.ok) {
+            void vscode.window.showWarningMessage(`Vern: ${back.error.message}`);
+            return;
+          }
+          await rootsTaken(true);
+          if (!back.value.applied.ok) analysis?.rootsChanged([cached]);
+          const undoNotice = saveNotice(back.value.applied, back.value.fingerprint);
+          if (undoNotice) {
+            output.appendLine(`Vern: ${undoNotice}`);
+            void vscode.window.showWarningMessage(`Vern: ${undoNotice}`);
+          }
+        });
     },
     log: (line) => output.appendLine(line),
     session,
@@ -1137,13 +1233,6 @@ export function activate(context: vscode.ExtensionContext): VernApi {
     inputs: workspaceInputs,
     log: (line) => output.appendLine(line),
   });
-  const stemStore: StemStoreDeps = {
-    workspaceFolder: () => vscode.workspace.workspaceFolders?.[0]?.uri.fsPath,
-    nameOf: (p) => grammarOf(p)?.name ?? basename(p, ".fwdata"),
-    indexOf: (p) => grammarOf(p)?.index,
-    sourceOf,
-    engineFor: (p) => engineFor(p),
-  };
   const spell = registerSpell(context, {
     listRefusals,
     inputs: workspaceInputs,

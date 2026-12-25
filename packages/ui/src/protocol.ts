@@ -82,6 +82,10 @@ export interface Api {
   "link.copy": { params: { link: string }; result: null };
   /** Open the roots file that holds the added words, for the shown word's project. */
   "stems.edit": { params: undefined; result: null };
+  /** Edit one added stem in place through the stem form, for the shown word's project (#714). */
+  "stems.update": { params: { id: string }; result: null };
+  /** Remove one added stem from the roots file (with Undo), for the shown word's project (#714). */
+  "stems.remove": { params: { id: string }; result: null };
   /** Show one word of a selection in full. */
   "analysis.show": { params: { word: string; project?: string }; result: null };
   /** What the search view shows now. */

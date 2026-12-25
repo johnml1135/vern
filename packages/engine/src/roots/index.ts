@@ -4,6 +4,9 @@ export {
   type AcceptTarget,
   acceptRoots,
   recordFingerprint,
+  removeRootInFile,
+  restoreRootInFile,
+  updateRootInFile,
 } from "./accept.ts";
 export {
   candidateKey,
@@ -27,8 +30,11 @@ export {
   parseLexiconDocument,
   posFeature,
   posSignature,
+  removeRoot,
+  restoreRoot,
   serializeLexiconDocument,
   toWire,
+  updateRoot,
   validateLexiconDocument,
 } from "./document.ts";
 export {

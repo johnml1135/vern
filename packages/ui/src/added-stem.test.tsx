@@ -54,12 +54,26 @@ describe("clicking an Added stem (#710)", () => {
   it("shows the stem's card: form, gloss, word class, file and the way to edit it", () => {
     const loadEntry = vi.fn(none);
     const edit = vi.fn();
-    render(<AnalysisPanel state={state(morph({}))} loadEntry={loadEntry} onEditStems={edit} />);
+    const update = vi.fn();
+    const remove = vi.fn();
+    render(
+      <AnalysisPanel
+        state={state(morph({}))}
+        loadEntry={loadEntry}
+        onEditStems={edit}
+        onUpdateStem={update}
+        onRemoveStem={remove}
+      />,
+    );
     expect(card()).toBeNull();
     click();
     const text = card()?.textContent ?? "";
     for (const part of ["zog", "tree", "Noun", ".pangloss/roots.id.json", "Added stem"])
       expect(text).toContain(part);
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+    expect(update).toHaveBeenCalledWith("pgl_one");
+    fireEvent.click(screen.getByRole("button", { name: "Remove" }));
+    expect(remove).toHaveBeenCalledWith("pgl_one");
     fireEvent.click(screen.getByRole("button", { name: "Edit the words added (for linguists)" }));
     expect(edit).toHaveBeenCalledTimes(1);
     expect(loadEntry).not.toHaveBeenCalled();

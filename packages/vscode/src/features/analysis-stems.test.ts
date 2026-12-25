@@ -262,6 +262,8 @@ function setup() {
     async (p?: string) => engines.get(p ?? session.project.cachedPath)?.engine,
   );
   const editAddedWords = vi.fn(async () => {});
+  const updateAddedStem = vi.fn(async () => {});
+  const removeAddedStem = vi.fn(async () => {});
   const addedWords = vi.fn((p?: string) => {
     const cached = p ?? session.project.cachedPath;
     const got = rootsCache.get(cached);
@@ -291,6 +293,8 @@ function setup() {
       addedWords,
       onRootsChanged,
       editAddedWords,
+      updateAddedStem,
+      removeAddedStem,
       onProjectEvent: (l: (e: ProjectEvent) => void) => {
         projectListener = l;
         return { dispose() {} };
@@ -335,6 +339,8 @@ function setup() {
     engineB,
     ensureEngine,
     editAddedWords,
+    updateAddedStem,
+    removeAddedStem,
     addedWords,
     onRootsChanged,
     rootsCache,
@@ -359,6 +365,23 @@ describe("analysis host wiring for Added stems (#718)", () => {
     await t.show({ word: "zog", project: PROJ_B });
     await rpc.call("stems.edit", undefined);
     expect(t.editAddedWords).toHaveBeenLastCalledWith(PROJ_B);
+    rpc.dispose();
+  });
+
+  it("stems.update and stems.remove forward id and controller.state.analysisProject (#714)", async () => {
+    const t = setup();
+    await t.show({ word: "zog" });
+    const rpc = t.client();
+    await rpc.call("stems.update", { id: "pgl_a" });
+    expect(t.updateAddedStem).toHaveBeenLastCalledWith("pgl_a", undefined);
+    await rpc.call("stems.remove", { id: "pgl_a" });
+    expect(t.removeAddedStem).toHaveBeenLastCalledWith("pgl_a", undefined);
+
+    await t.show({ word: "zog", project: PROJ_B });
+    await rpc.call("stems.update", { id: "pgl_b" });
+    expect(t.updateAddedStem).toHaveBeenLastCalledWith("pgl_b", PROJ_B);
+    await rpc.call("stems.remove", { id: "pgl_b" });
+    expect(t.removeAddedStem).toHaveBeenLastCalledWith("pgl_b", PROJ_B);
     rpc.dispose();
   });
 

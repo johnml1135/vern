@@ -36,10 +36,16 @@ import {
   posSignature,
   readRoots,
   reconcile,
+  removeRoot,
+  removeRootInFile,
+  restoreRoot,
+  restoreRootInFile,
   rootsPath,
   rootsRevision,
   serializeLexiconDocument,
   toWire,
+  updateRoot,
+  updateRootInFile,
   validateLexiconDocument,
   writeRoots,
 } from "../src/roots/index.ts";
@@ -780,5 +786,104 @@ describe("toWire and the strict document", () => {
     raw.entries[0].selected = true;
     const r = parseLexiconDocument(JSON.stringify(raw));
     expect(r).toMatchObject({ ok: false, error: { code: "invalid_document" } });
+  });
+});
+
+describe("updating, removing, and restoring added stems (#714)", () => {
+  test("updateRoot updates stem, gloss, and class in place while preserving id and dateCreated", () => {
+    const base = doc();
+    const original = base.entries[0];
+    if (!original) throw new Error("no entry");
+    const verb = sig(VERB, "Verb");
+    const updated = must(
+      updateRoot(
+        base,
+        original.id,
+        { stem: "  makan  ", gloss: "eat", signatures: [verb] },
+        { now: "2026-12-25 12:00:00.000" },
+      ),
+    );
+    expect(updated.entry).toEqual({
+      id: original.id,
+      stem: "makan",
+      gloss: "eat",
+      signatures: [verb.id],
+      dateCreated: original.dateCreated,
+      dateModified: "2026-12-25 12:00:00.000",
+      authority: original.authority,
+      state: "active",
+    });
+    expect(updated.document.entries).toHaveLength(1);
+    // Unreferenced Noun signature is pruned automatically.
+    expect(updated.document.signatures.map((s) => s.id)).toEqual([verb.id]);
+  });
+
+  test("updateRoot refuses a missing id or empty stem", () => {
+    const base = doc();
+    const missing = updateRoot(base, newEntryId(), {
+      stem: "x",
+      gloss: "",
+      signatures: [sig(NOUN, "Noun")],
+    });
+    expect(missing).toMatchObject({ ok: false, error: { code: "not_found" } });
+    const entry = base.entries[0];
+    if (!entry) throw new Error("no entry");
+    const empty = updateRoot(base, entry.id, {
+      stem: "   ",
+      gloss: "",
+      signatures: [sig(NOUN, "Noun")],
+    });
+    expect(empty).toMatchObject({ ok: false, error: { code: "invalid_stem" } });
+  });
+
+  test("removeRoot and restoreRoot round-trip an entry and its signatures exactly", () => {
+    const base = doc();
+    const entry = base.entries[0];
+    if (!entry) throw new Error("no entry");
+    const removed = must(removeRoot(base, entry.id));
+    expect(removed.document.entries).toEqual([]);
+    expect(removed.document.signatures).toEqual([]);
+    expect(removed.removed).toEqual(entry);
+    const restored = must(
+      restoreRoot(removed.document, removed.removed, removed.removedSignatures),
+    );
+    expect(restored.document).toEqual(base);
+    expect(removeRoot(removed.document, entry.id)).toMatchObject({
+      ok: false,
+      error: { code: "not_found" },
+    });
+  });
+
+  test("updateRootInFile, removeRootInFile, and restoreRootInFile write only the workspace roots file", () => {
+    const ws = tmp();
+    const target = {
+      workspaceDir: ws,
+      lang: "id",
+      grammarName: "Demo",
+      glossLanguage: "en",
+    };
+    const base = doc();
+    const entry = base.entries[0];
+    if (!entry) throw new Error("no entry");
+    must(writeRoots(ws, "id", base, MISSING));
+    const verb = sig(VERB, "Verb");
+
+    const updated = must(
+      updateRootInFile(target, entry.id, { stem: "zog", gloss: "tree", class: verb }),
+    );
+    expect(updated.entry.id).toBe(entry.id);
+    expect(updated.entry.stem).toBe("zog");
+    expect(must(readRoots(ws, "id"))?.entries[0]?.gloss).toBe("tree");
+
+    const removed = must(removeRootInFile(target, entry.id));
+    expect(must(readRoots(ws, "id"))?.entries).toEqual([]);
+
+    must(restoreRootInFile(target, removed.removed, removed.removedSignatures));
+    expect(must(readRoots(ws, "id"))?.entries[0]).toMatchObject({
+      id: entry.id,
+      stem: "zog",
+      gloss: "tree",
+      signatures: [verb.id],
+    });
   });
 });

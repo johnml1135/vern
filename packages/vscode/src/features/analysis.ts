@@ -59,6 +59,10 @@ export interface AnalysisDeps {
   onRootsChanged?: (project?: string) => void;
   /** Opens the file of the added words of a project (the open one when none is named). */
   editAddedWords(project?: string): Promise<void>;
+  /** Opens the stem form pre-populated for one added stem and updates it in place (#714). */
+  updateAddedStem?(id: string, project?: string): Promise<void>;
+  /** Removes one added stem from the roots file with an Undo toast (#714). */
+  removeAddedStem?(id: string, project?: string): Promise<void>;
   /** A line for the Vern output channel. */
   log(line: string): void;
   /** Webview method names in call order, for the integration test. */
@@ -334,6 +338,14 @@ export function register(context: vscode.ExtensionContext, deps: AnalysisDeps): 
       },
       "stems.edit": async () => {
         await deps.editAddedWords(controller.state.analysisProject);
+        return null;
+      },
+      "stems.update": async ({ id }) => {
+        await deps.updateAddedStem?.(id, controller.state.analysisProject);
+        return null;
+      },
+      "stems.remove": async ({ id }) => {
+        await deps.removeAddedStem?.(id, controller.state.analysisProject);
         return null;
       },
       "analysis.show": async ({ word, project }) => {
