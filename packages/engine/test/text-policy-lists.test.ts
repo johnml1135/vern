@@ -51,19 +51,92 @@ describe("editPolicyList: joiners", () => {
     );
   });
 
-  it("refuses a list written another way, and invalid or foreign files, writing nothing", () => {
-    const full = `${head}[segmentation]\njoiners = ["'"]\n`;
+  it("refuses a list written in an uneditable form, and invalid or foreign files, writing nothing", () => {
     const op = { list: "joiners", op: "add", value: "-" } as const;
-    expect(() => editPolicyList(full, "ta", op)).toThrow(TextPolicyError);
-    expect(() => editPolicyList(full, "ta", op)).toThrow(/does not edit/);
     expect(() =>
       editPolicyList(`${head}[segmentation]\njoiners = { add = ["'"] }\n`, "ta", op),
     ).toThrow(/does not edit/);
     expect(() =>
-      editPolicyList(`${head}[segmentation.joiners]\nreplace = ["'"]\n`, "ta", op),
+      editPolicyList(`${head}[segmentation]\njoiners = { replace = ["'"] }\n`, "ta", op),
+    ).toThrow(/does not edit/);
+    expect(() =>
+      editPolicyList(`${head}[segmentation.joiners]\nadd = ["'"]\nreplace = ["-"]\n`, "ta", op),
     ).toThrow(/does not edit/);
     expect(() => editPolicyList("not toml = =", "ta", op)).toThrow(TextPolicyError);
     expect(() => editPolicyList('format = "other"\n', "ta", op)).toThrow(TextPolicyError);
+  });
+
+  it("edits a full-array joiners list in place and keeps full-array form (#553)", () => {
+    const full = `${head}[segmentation]\njoiners = ["'"] # keep\n`;
+    const added = editPolicyList(full, "ta", { list: "joiners", op: "add", value: "-" });
+    expect(added).toBe(`${head}[segmentation]\njoiners = ["'", "-"] # keep\n`);
+    expect(parseListDeltas(added).joiners).toEqual({
+      add: [],
+      remove: [],
+      replace: ["'", "-"],
+      form: "array",
+    });
+    // Removing down to empty keeps `joiners = []` (does NOT delete the override).
+    const one = editPolicyList(added, "ta", { list: "joiners", op: "remove", value: "'" });
+    const empty = editPolicyList(one, "ta", { list: "joiners", op: "remove", value: "-" });
+    expect(empty).toBe(`${head}[segmentation]\njoiners = [] # keep\n`);
+    // Reset removes the key and empty section (and the bare file).
+    expect(editPolicyList(empty, "ta", { list: "joiners", op: "reset" })).toBeUndefined();
+  });
+
+  it("edits a dotted-key full array and a multiline full array in place (#553)", () => {
+    const dotted = `${FORMAT}\nlanguage = "ta"\ncontact_languages.ordered = ["en", "fr"]\n`;
+    const updated = editPolicyList(dotted, "ta", {
+      list: "contactLanguages",
+      op: "replace",
+      values: ["fr", "en"],
+    });
+    expect(updated).toBe(`${FORMAT}\nlanguage = "ta"\ncontact_languages.ordered = ["fr", "en"]\n`);
+    expect(
+      editPolicyList(updated, "ta", { list: "contactLanguages", op: "reset" }),
+    ).toBeUndefined();
+
+    const multi = `${head}[contact_languages]\n# spoken locally\nordered = [\n  "en", # English\n  "ta",\n]\n`;
+    const reordered = editPolicyList(multi, "ta", {
+      list: "contactLanguages",
+      op: "replace",
+      values: ["ta", "en"],
+    });
+    expect(reordered).toBe(
+      `${head}[contact_languages]\n# spoken locally\nordered = ["ta", "en"]\n`,
+    );
+    expect(parseListDeltas(reordered).contactLanguages).toEqual({
+      add: [],
+      remove: [],
+      replace: ["ta", "en"],
+      form: "array",
+    });
+  });
+
+  it("preserves sibling keys when resetting a full-array list in a shared section (#553)", () => {
+    const text = `${head}[segmentation]\njoiners = ["'"]\nstrippable_edge_chars = ["\\""]\n`;
+    expect(editPolicyList(text, "ta", { list: "joiners", op: "reset" })).toBe(
+      `${head}[segmentation]\nstrippable_edge_chars = ["\\""]\n`,
+    );
+  });
+
+  it("handles brackets and quotes inside string literals when rewriting a full array (#553)", () => {
+    const tricky = `${head}[segmentation]\njoiners = ["]", "'"] # [comment]\n`;
+    const next = editPolicyList(tricky, "ta", { list: "joiners", op: "add", value: "-" });
+    expect(next).toBe(`${head}[segmentation]\njoiners = ["]", "'", "-"] # [comment]\n`);
+  });
+
+  it("edits a [segmentation.joiners] replace table in place (#553)", () => {
+    const rep = `${head}[segmentation.joiners]\n# explicit\nreplace = ["'"]\n`;
+    const added = editPolicyList(rep, "ta", { list: "joiners", op: "add", value: "-" });
+    expect(added).toBe(`${head}[segmentation.joiners]\n# explicit\nreplace = ["'", "-"]\n`);
+    expect(parseListDeltas(added).joiners.form).toBe("replace");
+    const empty = editPolicyList(
+      editPolicyList(added, "ta", { list: "joiners", op: "remove", value: "'" }),
+      "ta",
+      { list: "joiners", op: "remove", value: "-" },
+    );
+    expect(empty).toBe(`${head}[segmentation.joiners]\n# explicit\nreplace = []\n`);
   });
 });
 
@@ -73,6 +146,46 @@ describe("editPolicyList: other languages mixed in", () => {
     expect(a).toBe(`${head}[contact_languages.ordered]\nadd = ["en"]\n`);
     const b = editPolicyList(a, "ta", { list: "contactLanguages", op: "remove", value: "fr" });
     expect(b).toBe(`${head}[contact_languages.ordered]\nadd = ["en"]\nremove = ["fr"]\n`);
+  });
+
+  it("writes [contact_languages.ordered] replace when reordering from none or delta (#551)", () => {
+    const fresh = editPolicyList(undefined, "ta", {
+      list: "contactLanguages",
+      op: "replace",
+      values: ["fr", "en"],
+    });
+    expect(fresh).toBe(`${head}[contact_languages.ordered]\nreplace = ["fr", "en"]\n`);
+    expect(parseListDeltas(fresh).contactLanguages).toEqual({
+      add: [],
+      remove: [],
+      replace: ["fr", "en"],
+      form: "replace",
+    });
+    const delta = `${head}[contact_languages.ordered]\n# team order\nadd = ["en"]\n`;
+    const reordered = editPolicyList(delta, "ta", {
+      list: "contactLanguages",
+      op: "replace",
+      values: ["en", "fr"],
+    });
+    expect(reordered).toBe(
+      `${head}[contact_languages.ordered]\n# team order\nreplace = ["en", "fr"]\n`,
+    );
+  });
+
+  it("keeps full-array form when reordering [contact_languages].ordered (#551, #553)", () => {
+    const full = `${head}[contact_languages]\nordered = ["en", "ta", "fr"]\n`;
+    const reordered = editPolicyList(full, "ta", {
+      list: "contactLanguages",
+      op: "replace",
+      values: ["ta", "en", "fr"],
+    });
+    expect(reordered).toBe(`${head}[contact_languages]\nordered = ["ta", "en", "fr"]\n`);
+    expect(parseListDeltas(reordered).contactLanguages).toEqual({
+      add: [],
+      remove: [],
+      replace: ["ta", "en", "fr"],
+      form: "array",
+    });
   });
 });
 
@@ -112,12 +225,127 @@ describe("editPolicyList: equivalent spellings", () => {
     expect(parseListDeltas(d).equivalences).toEqual({ add: [], remove: ["old"] });
   });
 
-  it("refuses a full rule array", () => {
-    const text = `${head}[[normalization.equivalences]]\nid = "a"\nfrom = "x"\nto = "y"\n`;
-    expect(parseListDeltas(text).equivalences.byHand).toBe(true);
-    expect(() => editPolicyList(text, "ta", { list: "equivalences", op: "add", rule })).toThrow(
-      /does not edit/,
+  it("updates an equivalence in one write: remove+add for a lower-layer rule, in place for this file's add (#552)", () => {
+    // Lower-layer rule (not in this file): writes remove + add with the same id in one write.
+    const fromPack = editPolicyList(undefined, "ta", {
+      list: "equivalences",
+      op: "update",
+      rule: { id: "saltillo", from: "ʼ", to: "ʔ", note: "updated" },
+    });
+    expect(fromPack).toBe(
+      `${head}[normalization.equivalences]\nadd = [\n  { id = "saltillo", from = "ʼ", to = "ʔ", note = "updated" },\n]\nremove = ["saltillo"]\n`,
     );
+    expect(parseListDeltas(fromPack).equivalences).toEqual({
+      add: [{ id: "saltillo", from: "ʼ", to: "ʔ", note: "updated" }],
+      remove: ["saltillo"],
+    });
+
+    // Updating it again replaces the entry in `add` in place while keeping `remove`.
+    const again = editPolicyList(fromPack, "ta", {
+      list: "equivalences",
+      op: "update",
+      rule: { id: "saltillo", from: "ʼ", to: "'", note: "" },
+    });
+    expect(parseListDeltas(again).equivalences).toEqual({
+      add: [{ id: "saltillo", from: "ʼ", to: "'" }],
+      remove: ["saltillo"],
+    });
+
+    // Updating a rule added only in this file replaces it in place without adding to `remove`.
+    const own = editPolicyList(undefined, "ta", { list: "equivalences", op: "add", rule });
+    const ownEdited = editPolicyList(own, "ta", {
+      list: "equivalences",
+      op: "update",
+      rule: { id: "saltillo", from: "ʼ", to: "ʔ" },
+    });
+    expect(parseListDeltas(ownEdited).equivalences).toEqual({
+      add: [{ id: "saltillo", from: "ʼ", to: "ʔ" }],
+      remove: [],
+    });
+  });
+
+  it("edits [[normalization.equivalences]] blocks in place, keeping comments and form (#552, #553)", () => {
+    const text = `${head}[[normalization.equivalences]]\n# keep this note\nid = "a"\nfrom = "x"\nto = "y"\n\n[[normalization.equivalences]]\nid = "b"\nfrom = "p"\nto = "q"\n`;
+    expect(parseListDeltas(text).equivalences).toEqual({
+      add: [],
+      remove: [],
+      replace: [
+        { id: "a", from: "x", to: "y" },
+        { id: "b", from: "p", to: "q" },
+      ],
+      form: "tables",
+    });
+
+    const edited = editPolicyList(text, "ta", {
+      list: "equivalences",
+      op: "update",
+      rule: { id: "a", from: "x", to: "z", note: "changed" },
+    });
+    expect(edited).toContain('# keep this note\nid = "a"\nfrom = "x"\nto = "z"\nnote = "changed"');
+    expect(edited).toContain('[[normalization.equivalences]]\nid = "b"\nfrom = "p"\nto = "q"');
+
+    const added = editPolicyList(edited, "ta", { list: "equivalences", op: "add", rule });
+    expect(parseListDeltas(added).equivalences.form).toBe("tables");
+    expect(parseListDeltas(added).equivalences.replace).toHaveLength(3);
+
+    const dropped = editPolicyList(added, "ta", { list: "equivalences", op: "remove", id: "b" });
+    expect(parseListDeltas(dropped).equivalences.replace?.map((r) => r.id)).toEqual([
+      "a",
+      "saltillo",
+    ]);
+
+    // Removing all rules writes `equivalences = []` (valid empty full list in TOML).
+    const oneLeft = editPolicyList(dropped, "ta", {
+      list: "equivalences",
+      op: "remove",
+      id: "saltillo",
+    });
+    const emptied = editPolicyList(oneLeft, "ta", { list: "equivalences", op: "remove", id: "a" });
+    expect(emptied).toBe(`${head}[normalization]\nequivalences = []\n`);
+    expect(parseListDeltas(emptied).equivalences).toEqual({
+      add: [],
+      remove: [],
+      replace: [],
+      form: "array",
+    });
+    expect(editPolicyList(emptied, "ta", { list: "equivalences", op: "reset" })).toBeUndefined();
+  });
+
+  it("writes equivalences = [] inside existing [normalization] section without duplicating header (#553)", () => {
+    const text = `${head}[normalization]\nunicode = "nfc"\n\n[[normalization.equivalences]]\nid = "a"\nfrom = "x"\nto = "y"\n`;
+    const emptied = editPolicyList(text, "ta", { list: "equivalences", op: "remove", id: "a" });
+    expect(emptied).toBe(`${head}[normalization]\nunicode = "nfc"\nequivalences = []\n`);
+  });
+
+  it("edits [normalization].equivalences inline array and replace table in place (#552, #553)", () => {
+    const arr = `${head}[normalization]\nequivalences = [{ id = "a", from = "x", to = "y" }]\n`;
+    const updated = editPolicyList(arr, "ta", {
+      list: "equivalences",
+      op: "update",
+      rule: { id: "a", from: "x", to: "z" },
+    });
+    expect(parseListDeltas(updated).equivalences).toEqual({
+      add: [],
+      remove: [],
+      replace: [{ id: "a", from: "x", to: "z" }],
+      form: "array",
+    });
+    const added = editPolicyList(updated, "ta", { list: "equivalences", op: "add", rule });
+    expect(parseListDeltas(added).equivalences.form).toBe("array");
+    expect(parseListDeltas(added).equivalences.replace).toHaveLength(2);
+
+    const rep = `${head}[normalization.equivalences]\nreplace = [\n  { id = "a", from = "x", to = "y" },\n]\n`;
+    const repUpdated = editPolicyList(rep, "ta", {
+      list: "equivalences",
+      op: "update",
+      rule: { id: "a", from: "x", to: "z", note: "n" },
+    });
+    expect(parseListDeltas(repUpdated).equivalences).toEqual({
+      add: [],
+      remove: [],
+      replace: [{ id: "a", from: "x", to: "z", note: "n" }],
+      form: "replace",
+    });
   });
 });
 
@@ -139,11 +367,12 @@ describe("comments and odd values", () => {
 });
 
 describe("parseListDeltas", () => {
-  it("reads every delta and says which are written by hand", () => {
-    const text = `${head}[segmentation.joiners]\nadd = ["'"]\n\n[contact_languages]\nordered = ["en"]\n`;
+  it("reads deltas, full arrays, replace tables, and marks uneditable forms by hand", () => {
+    const text = `${head}[segmentation.joiners]\nadd = ["'"]\n\n[contact_languages]\nordered = ["en"]\n\n[normalization]\nequivalences = { add = [] }\n`;
     const d = parseListDeltas(text);
     expect(d.joiners).toEqual({ add: ["'"], remove: [] });
-    expect(d.contactLanguages.byHand).toBe(true);
+    expect(d.contactLanguages).toEqual({ add: [], remove: [], replace: ["en"], form: "array" });
+    expect(d.equivalences.byHand).toBe(true);
     expect(parseListDeltas(undefined).equivalences).toEqual({ add: [], remove: [] });
   });
 });

@@ -7,8 +7,10 @@ import {
   fileSummaryLine,
   infoRows,
   listMenu,
+  listPlaceholder,
   listRowDescription,
   listRows,
+  moveItem,
   ruleRows,
   summaryLine,
 } from "./text-policy-view.ts";
@@ -106,16 +108,18 @@ describe("list rows", () => {
     expect(listRowDescription(rows[0] as never)).toBe("none · from PanGloss's default");
   });
 
-  it("says what a language PanGloss does not hold gets from its file, and marks a list written by hand", () => {
+  it("shows what a language PanGloss does not hold gets from its file, marks full lists, and marks uneditable lists by hand", () => {
     const rows = fileListRows(
       parseListDeltas(
-        'format = "pangloss-text-policy/v1"\n[segmentation.joiners]\nadd = ["\'"]\nremove = ["-"]\n\n[contact_languages]\nordered = ["en"]\n',
+        'format = "pangloss-text-policy/v1"\n[segmentation.joiners]\nadd = ["\'"]\nremove = ["-"]\n\n[contact_languages]\nordered = ["en", "ta"]\n\n[normalization]\nequivalences = { add = [] }\n',
       ),
     );
     expect(rows[0]?.value).toBe("adds ' · removes -");
-    expect(rows[1]?.value).toBe("not set in this file");
-    expect(rows[2]?.byHand).toBe(true);
-    expect(listRowDescription(rows[2] as never)).toContain("written by hand");
+    expect(rows[1]?.byHand).toBe(true);
+    expect(listRowDescription(rows[1] as never)).toContain("written by hand");
+    expect(rows[2]?.value).toBe("en ta");
+    expect(rows[2]?.fullList).toBe(true);
+    expect(listRowDescription(rows[2] as never)).toBe("en ta · full list in this file");
   });
 });
 
@@ -144,10 +148,58 @@ describe("listMenu", () => {
     expect(menu.map((m) => m.action)).toEqual(["back", "add", "edit", "drop", "edit"]);
   });
 
-  it("names a rule as id, spelling, replacement and note, and removes it by id", () => {
+  it("names a rule as id, spelling, replacement and note, removes it by id, and offers an Edit button (#552)", () => {
     const rule = { id: "saltillo", from: "ʼ", to: "'", note: "glottal" };
     expect(equivalenceText(rule)).toBe("saltillo: ʼ → ' (glottal)");
     const menu = listMenu("equivalences", none, [], [rule]);
     expect(menu[2]?.edit).toEqual({ list: "equivalences", op: "remove", id: "saltillo" });
+    expect(menu[2]?.buttons).toEqual([
+      {
+        icon: "edit",
+        tooltip: "Edit equivalent spelling",
+        action: "editRule",
+        rule,
+      },
+    ]);
+  });
+
+  it("adds Move Up / Move Down buttons with boundary clamping and replace-form notice on contactLanguages (#551)", () => {
+    expect(moveItem(["en", "ta", "fr"], 0, -1)).toBeUndefined();
+    expect(moveItem(["en", "ta", "fr"], 2, 1)).toBeUndefined();
+    expect(moveItem(["en", "ta", "fr"], 0, 1)).toEqual(["ta", "en", "fr"]);
+    expect(moveItem(["en", "ta", "fr"], 1, -1)).toEqual(["ta", "en", "fr"]);
+    expect(moveItem(["en"], 0, 1)).toBeUndefined();
+
+    // From effective list while file has delta form: button tooltips say it replaces the pack's list.
+    const deltaMenu = listMenu("contactLanguages", none, ["en", "ta", "fr"]);
+    expect(deltaMenu[2]?.buttons?.map((b) => [b.icon, b.tooltip])).toEqual([
+      ["arrow-down", "Move down (replaces the pack's list)"],
+    ]);
+    expect(deltaMenu[2]?.buttons?.[0]?.edit).toEqual({
+      list: "contactLanguages",
+      op: "replace",
+      values: ["ta", "en", "fr"],
+    });
+    expect(deltaMenu[3]?.buttons?.map((b) => b.icon)).toEqual(["arrow-up", "arrow-down"]);
+    expect(deltaMenu[4]?.buttons?.map((b) => [b.icon, b.tooltip])).toEqual([
+      ["arrow-up", "Move up (replaces the pack's list)"],
+    ]);
+    expect(listPlaceholder("contactLanguages", "ta", none, ["en", "ta"])).toContain(
+      "replaces the pack's list",
+    );
+
+    // Single item: no move buttons.
+    expect(listMenu("contactLanguages", none, ["en"])[2]?.buttons).toBeUndefined();
+
+    // Full-list / replace form without effective list (another language): still shows items, arrows, and reset, and hides drop prompt (#551, #553).
+    const fullDelta = { add: [], remove: [], replace: ["en", "ta"], form: "array" as const };
+    const fullMenu = listMenu("contactLanguages", fullDelta, undefined);
+    expect(fullMenu.map((m) => m.action)).toEqual(["back", "add", "edit", "edit", "edit"]);
+    expect(fullMenu[2]?.buttons?.[0]?.tooltip).toBe("Move down");
+    expect(fullMenu[3]?.buttons?.[0]?.tooltip).toBe("Move up");
+    expect(fullMenu[4]?.edit).toEqual({ list: "contactLanguages", op: "reset" });
+    expect(listPlaceholder("contactLanguages", "ngq", fullDelta, undefined)).toContain(
+      "full list (replaces the pack's list)",
+    );
   });
 });

@@ -169,6 +169,8 @@ export interface ListRow {
   value: string;
   /** Absent for a language PanGloss does not hold: the file says, PanGloss decides. */
   origin?: PolicyOrigin;
+  /** The file writes this list as a full array or `replace` list (replacing the lower layers). */
+  fullList?: boolean;
   /** The file writes this list another way; the row shows it and says to change it in the file. */
   byHand?: boolean;
 }
@@ -207,8 +209,11 @@ export function listRows(o: TextPolicyOutcome, deltas: ListDeltas): ListRow[] {
     part[key] ?? "default";
   const eq = effectiveEquivalences(o);
   return LIST_IDS.map((id): ListRow => {
-    const byHand = deltas[id].byHand;
-    const mark = byHand ? { byHand: true as const } : {};
+    const d = deltas[id];
+    const mark = {
+      ...(d.replace !== undefined ? { fullList: true as const } : {}),
+      ...(d.byHand ? { byHand: true as const } : {}),
+    };
     if (id === "joiners")
       return {
         id,
@@ -247,17 +252,26 @@ const deltaText = (add: readonly string[], remove: readonly string[]): string =>
 export function fileListRows(deltas: ListDeltas): ListRow[] {
   return LIST_IDS.map((id): ListRow => {
     const d = deltas[id];
-    const value =
-      id === "equivalences"
-        ? deltaText(
-            deltas.equivalences.add.map((r) => r.id),
-            deltas.equivalences.remove,
-          )
-        : deltaText(d.add as string[], d.remove);
+    let value: string;
+    if (d.replace !== undefined) {
+      value =
+        id === "equivalences"
+          ? `${d.replace.length} rule${d.replace.length === 1 ? "" : "s"}`
+          : list(d.replace as string[]);
+    } else {
+      value =
+        id === "equivalences"
+          ? deltaText(
+              deltas.equivalences.add.map((r) => r.id),
+              deltas.equivalences.remove,
+            )
+          : deltaText(d.add as string[], d.remove);
+    }
     return {
       id,
       label: LIST_TEXT[id].label,
       value,
+      ...(d.replace !== undefined ? { fullList: true as const } : {}),
       ...(d.byHand ? { byHand: true as const } : {}),
     };
   });
@@ -266,7 +280,32 @@ export function fileListRows(deltas: ListDeltas): ListRow[] {
 /** What a list row says under its name. */
 export function listRowDescription(r: ListRow): string {
   if (r.byHand) return `${r.value} · written by hand in the file: change it there`;
+  if (r.fullList)
+    return r.origin
+      ? `${r.value} · full list · from ${ORIGIN_TEXT[r.origin]}`
+      : `${r.value} · full list in this file`;
   return r.origin ? `${r.value} · from ${ORIGIN_TEXT[r.origin]}` : r.value;
+}
+
+/** Swaps the item at `index` with its neighbour at `index + delta`; returns undefined at boundaries. */
+export function moveItem<T>(items: readonly T[], index: number, delta: -1 | 1): T[] | undefined {
+  const target = index + delta;
+  if (index < 0 || index >= items.length || target < 0 || target >= items.length) return undefined;
+  const next = [...items];
+  const a = next[index] as T;
+  const b = next[target] as T;
+  next[index] = b;
+  next[target] = a;
+  return next;
+}
+
+/** An item button inside a list menu (Move up / Move down on mixed-in languages, Edit on equivalences). */
+export interface ListMenuButton {
+  icon: "arrow-up" | "arrow-down" | "edit";
+  tooltip: string;
+  action: "edit" | "editRule";
+  edit?: ListEdit;
+  rule?: Equivalence;
 }
 
 /** One row of a list's menu; `edit` is what picking it does (absent: it opens a prompt or goes back). */
@@ -277,12 +316,41 @@ export interface ListMenuItem {
   /** `add` and `drop` open the prompt for a value to put in or take out; `back` returns to the list of settings; `info` does nothing. */
   action: "add" | "drop" | "back" | "edit" | "info";
   edit?: ListEdit;
+  buttons?: ListMenuButton[];
+}
+
+/** Placeholder line at the top of a list's menu, noting full-list / replace semantics where relevant. */
+export function listPlaceholder(
+  id: ListId,
+  tag: string,
+  delta: ListDelta | ListDeltas["equivalences"],
+  effective: readonly string[] | undefined,
+): string {
+  const label = LIST_TEXT[id].label;
+  if (id === "contactLanguages") {
+    const ordered = effective ?? (delta as ListDelta).replace;
+    const canReorder = ordered !== undefined && ordered.length > 1;
+    if (delta.replace !== undefined)
+      return `${label} for ${tag}: full list (replaces the pack's list); pick to remove${canReorder ? ", or use arrows to reorder" : ""}`;
+    if (canReorder)
+      return `${label} for ${tag}: pick to remove, or use arrows to reorder (replaces the pack's list)`;
+    return `${label} for ${tag}: pick a value to take it out, or add one`;
+  }
+  if (id === "equivalences") {
+    if (delta.replace !== undefined)
+      return `${label} for ${tag}: full list (replaces the pack's list); pick to remove, or edit to change`;
+    return `${label} for ${tag}: pick to remove, edit to change, or add one`;
+  }
+  if (delta.replace !== undefined)
+    return `${label} for ${tag}: full list (replaces the pack's list); pick a value to take it out, or add one`;
+  return `${label} for ${tag}: pick a value to take it out, or add one`;
 }
 
 /**
  * The menu for one list. With `effective` (the language PanGloss holds) every value now in the list is a row, picking
- * one takes it out. Without it (another language) the file's own additions and removals are the rows, and a removal of a
- * value from the earlier list is typed in. Picking what this file changed undoes that change.
+ * one takes it out. Without it (another language) the file's own full list (if written as one) or additions and
+ * removals are the rows, and a removal of a value from the earlier list is typed in. Picking what this file changed
+ * undoes that change.
  */
 export function listMenu(
   id: ListId,
@@ -301,15 +369,26 @@ export function listMenu(
       : { list: id, op: "remove", value };
   if (id === "equivalences") {
     const d = delta as ListDeltas["equivalences"];
-    const shown = effective ? (rules ?? []) : d.add;
+    const shown = effective ? (rules ?? []) : (d.replace ?? d.add);
     for (const r of shown)
       items.push({
         label: `$(close) ${equivalenceText(r)}`,
-        description: d.add.some((a) => a.id === r.id)
-          ? "added in this file · pick to take it out"
-          : "from before · pick to remove it",
+        description:
+          d.replace !== undefined
+            ? "in this file · pick to remove, or edit to change"
+            : d.add.some((a) => a.id === r.id)
+              ? "added in this file · pick to take it out, or edit to change"
+              : "from before · pick to remove it, or edit to change",
         action: "edit",
         edit: take(r.id),
+        buttons: [
+          {
+            icon: "edit",
+            tooltip: "Edit equivalent spelling",
+            action: "editRule",
+            rule: r,
+          },
+        ],
       });
     for (const id2 of d.remove)
       items.push({
@@ -319,16 +398,46 @@ export function listMenu(
       });
   } else {
     const d = delta as ListDelta;
-    const shown = effective ?? d.add;
-    for (const v of shown)
+    const shown = effective ?? d.replace ?? d.add;
+    const canReorder =
+      id === "contactLanguages" &&
+      (effective !== undefined || d.replace !== undefined) &&
+      shown.length > 1;
+    const replaceNote = d.replace !== undefined ? "" : " (replaces the pack's list)";
+    for (let i = 0; i < shown.length; i++) {
+      const v = shown[i] as string;
+      const buttons: ListMenuButton[] = [];
+      if (canReorder) {
+        const up = moveItem(shown, i, -1);
+        if (up)
+          buttons.push({
+            icon: "arrow-up",
+            tooltip: `Move up${replaceNote}`,
+            action: "edit",
+            edit: { list: "contactLanguages", op: "replace", values: up },
+          });
+        const down = moveItem(shown, i, 1);
+        if (down)
+          buttons.push({
+            icon: "arrow-down",
+            tooltip: `Move down${replaceNote}`,
+            action: "edit",
+            edit: { list: "contactLanguages", op: "replace", values: down },
+          });
+      }
       items.push({
         label: `$(close) ${v}`,
-        description: d.add.includes(v)
-          ? "added in this file · pick to take it out"
-          : "from before · pick to remove it",
+        description:
+          d.replace !== undefined
+            ? "in this file · pick to remove"
+            : d.add.includes(v)
+              ? "added in this file · pick to take it out"
+              : "from before · pick to remove it",
         action: "edit",
         edit: take(v),
+        ...(buttons.length > 0 ? { buttons } : {}),
       });
+    }
     for (const v of d.remove)
       items.push({
         label: `$(circle-slash) ${v}`,
@@ -337,7 +446,7 @@ export function listMenu(
         edit: { list: id, op: "add", value: v },
       });
   }
-  if (!effective)
+  if (!effective && delta.replace === undefined)
     items.push({
       label: `$(close) Remove ${id === "equivalences" ? "a rule" : `a ${text.one}`} of the list from before…`,
       description: "the list from before is PanGloss's: type what to remove",
@@ -353,5 +462,8 @@ export function listMenu(
   return items;
 }
 
-const d0 = (d: { add: readonly unknown[]; remove: readonly unknown[] }): boolean =>
-  d.add.length > 0 || d.remove.length > 0;
+const d0 = (d: {
+  add: readonly unknown[];
+  remove: readonly unknown[];
+  replace?: readonly unknown[];
+}): boolean => d.add.length > 0 || d.remove.length > 0 || d.replace !== undefined;

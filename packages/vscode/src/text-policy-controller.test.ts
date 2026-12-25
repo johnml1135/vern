@@ -112,6 +112,60 @@ describe("TextPolicyPickerState", () => {
     picker.acceptAsk("use", "saltillo");
     expect(edits[2]).toEqual({ list: "equivalences", op: "remove", id: "saltillo" });
   });
+
+  it("handles Edit button on an equivalence with pre-populated to/note and Move button on contactLanguages (#551, #552)", () => {
+    const edits: unknown[] = [];
+    const picker = new TextPolicyPickerState(async (e) => void edits.push(e));
+    const rule = { id: "saltillo", from: "ʼ", to: "'", note: "glottal" };
+
+    picker.openList("equivalences", false);
+    expect(
+      picker.triggerListButton({
+        icon: "edit",
+        tooltip: "Edit equivalent spelling",
+        action: "editRule",
+        rule,
+      }),
+    ).toBe("render");
+    expect(picker.view.kind).toBe("ask");
+    expect(picker.view.kind === "ask" && picker.view.initial).toBe("'");
+    picker.acceptAsk("use", "ʔ");
+    expect(picker.view.kind).toBe("ask");
+    expect(picker.view.kind === "ask" && picker.view.initial).toBe("glottal");
+    picker.acceptAsk("use", "stop");
+    expect(picker.view).toEqual({ kind: "list", id: "equivalences" });
+    expect(edits[0]).toEqual({
+      list: "equivalences",
+      op: "update",
+      rule: { id: "saltillo", from: "ʼ", to: "ʔ", note: "stop" },
+    });
+
+    // Clearing the note omits it from the rule.
+    picker.askEditRule(rule);
+    picker.acceptAsk("use", "ʔ");
+    picker.acceptAsk("use", "");
+    expect(edits[1]).toEqual({
+      list: "equivalences",
+      op: "update",
+      rule: { id: "saltillo", from: "ʼ", to: "ʔ" },
+    });
+
+    // Move button applies the replace edit directly.
+    picker.openList("contactLanguages", false);
+    expect(
+      picker.triggerListButton({
+        icon: "arrow-down",
+        tooltip: "Move down (replaces the pack's list)",
+        action: "edit",
+        edit: { list: "contactLanguages", op: "replace", values: ["ta", "en"] },
+      }),
+    ).toBe("ignore");
+    expect(edits[2]).toEqual({
+      list: "contactLanguages",
+      op: "replace",
+      values: ["ta", "en"],
+    });
+  });
 });
 
 class RefusingEngine extends FakeEngine {

@@ -21,7 +21,12 @@ import {
   writeNonWordRule,
   writePolicyList,
 } from "./text-policy-sync.ts";
-import { LIST_TEXT, type ListId, type ListMenuItem } from "./text-policy-view.ts";
+import {
+  LIST_TEXT,
+  type ListId,
+  type ListMenuButton,
+  type ListMenuItem,
+} from "./text-policy-view.ts";
 import { type InputWatchOptions, RefusalDedupe, WorkspaceInputs } from "./workspace-inputs.ts";
 
 /** A value put in a list by the command's argument, as the picker's prompt does. */
@@ -39,7 +44,14 @@ export interface PolicyFileState {
 export type PolicyPickerView =
   | { kind: "main" }
   | { kind: "list"; id: ListId }
-  | { kind: "ask"; id: ListId; text: string; optional: boolean; then(value: string): void };
+  | {
+      kind: "ask";
+      id: ListId;
+      text: string;
+      optional: boolean;
+      initial?: string;
+      then(value: string): void;
+    };
 
 export interface AskPromptItem {
   kind: "use" | "back";
@@ -146,8 +158,21 @@ export class TextPolicyPickerState {
     return "opened";
   }
 
-  ask(id: ListId, text: string, optional: boolean, then: (value: string) => void): void {
-    this.#view = { kind: "ask", id, text, optional, then };
+  ask(
+    id: ListId,
+    text: string,
+    optional: boolean,
+    then: (value: string) => void,
+    initial?: string,
+  ): void {
+    this.#view = {
+      kind: "ask",
+      id,
+      text,
+      optional,
+      ...(initial !== undefined ? { initial } : {}),
+      then,
+    };
   }
 
   askItems(typed: string): AskPromptItem[] {
@@ -220,6 +245,47 @@ export class TextPolicyPickerState {
         void this.#applyList({ list: "equivalences", op: "remove", id: name });
       },
     );
+  }
+
+  askEditRule(rule: Equivalence): void {
+    this.ask(
+      "equivalences",
+      `What to read "${rule.from}" as instead, then press Enter.`,
+      false,
+      (to) =>
+        this.ask(
+          "equivalences",
+          "A note for the next person (optional), then press Enter.",
+          true,
+          (note) => {
+            this.#view = { kind: "list", id: "equivalences" };
+            void this.#applyList({
+              list: "equivalences",
+              op: "update",
+              rule: {
+                id: rule.id,
+                from: rule.from,
+                to,
+                ...(note !== "" ? { note } : {}),
+              },
+            });
+          },
+          rule.note ?? "",
+        ),
+      rule.to,
+    );
+  }
+
+  triggerListButton(button: ListMenuButton): "render" | "ignore" {
+    if (this.#view.kind !== "list") return "ignore";
+    if (button.action === "editRule" && button.rule) {
+      this.askEditRule(button.rule);
+      return "render";
+    }
+    if (button.action === "edit" && button.edit) {
+      void this.#applyList(button.edit);
+    }
+    return "ignore";
   }
 
   acceptListMenu(menu: ListMenuItem | undefined): "render" | "ignore" {

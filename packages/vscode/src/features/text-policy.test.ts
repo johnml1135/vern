@@ -137,7 +137,7 @@ type Pick = {
   items: Item[];
   selectedItems: Item[];
   accept(): void;
-  button(e: { item: Item }): void;
+  button(e: { item: Item; button?: unknown }): void;
   hide(): void;
 };
 
@@ -910,12 +910,12 @@ describe("Text Policy feature", () => {
     await shown;
   });
 
-  it("does not edit a list written by hand, and says where to change it", async () => {
+  it("does not edit a list written in an uneditable form, and says where to change it", async () => {
     await setup();
     const path = textPolicyPath(root, "swh");
     mkdirSync(join(root, ".pangloss"), { recursive: true });
     const text =
-      'format = "pangloss-text-policy/v1"\nlanguage = "swh"\n\n[segmentation]\njoiners = ["\'"]\n';
+      'format = "pangloss-text-policy/v1"\nlanguage = "swh"\n\n[segmentation]\njoiners = { add = ["\'"] }\n';
     writeFileSync(path, text);
     const shown = h.command?.();
     const pick = await opened();
@@ -927,6 +927,83 @@ describe("Text Policy feature", () => {
     expect(h.infos[0]).toContain("written by hand");
     expect(pick.title).toBe("Vern: Text Policy");
     expect(readFileSync(path, "utf8")).toBe(text);
+    pick.hide();
+    await shown;
+  });
+
+  it("edits a hand-written full-array list in place and keeps full-array form (#553)", async () => {
+    await setup();
+    const path = textPolicyPath(root, "swh");
+    mkdirSync(join(root, ".pangloss"), { recursive: true });
+    writeFileSync(
+      path,
+      'format = "pangloss-text-policy/v1"\nlanguage = "swh"\n\n[segmentation]\njoiners = ["\'"]\n',
+    );
+    const shown = h.command?.();
+    const pick = await opened();
+    const row = pick.items.find((i) => i.list === "joiners") as Item;
+    expect(row.description).toContain("full list");
+    await openList(pick, "joiners");
+    expect(pick.placeholder).toContain("full list (replaces the pack's list)");
+    await choose(pick, (i) => i.menu?.action === "add");
+    await answer(pick, "-");
+    await until(() => readFileSync(path, "utf8").includes('joiners = ["\'", "-"]'));
+    expect(readFileSync(path, "utf8")).toBe(
+      'format = "pangloss-text-policy/v1"\nlanguage = "swh"\n\n[segmentation]\njoiners = ["\'", "-"]\n',
+    );
+    pick.hide();
+    await shown;
+  });
+
+  it("reorders contact_languages.ordered with Move Down button, preserving full-array form (#551, #553)", async () => {
+    await setup({ vernaculars: ["swh", "ngq"] });
+    h.languageAnswer = "ngq";
+    const path = textPolicyPath(root, "ngq");
+    mkdirSync(join(root, ".pangloss"), { recursive: true });
+    writeFileSync(
+      path,
+      'format = "pangloss-text-policy/v1"\nlanguage = "ngq"\n\n[contact_languages]\nordered = ["en", "ta"]\n',
+    );
+    const shown = h.command?.();
+    const pick = await opened();
+    await openList(pick, "contactLanguages");
+    expect(pick.placeholder).toContain("full list (replaces the pack's list)");
+    expect(pick.placeholder).toContain("arrows to reorder");
+    const enRow = pick.items.find((i) => i.label === "$(close) en") as Item;
+    const downBtn = enRow.buttons?.[0];
+    expect(downBtn).toBeDefined();
+    await redrawn(pick, () => pick.button({ item: enRow, button: downBtn }));
+    expect(readFileSync(path, "utf8")).toBe(
+      'format = "pangloss-text-policy/v1"\nlanguage = "ngq"\n\n[contact_languages]\nordered = ["ta", "en"]\n',
+    );
+    pick.hide();
+    await shown;
+  });
+
+  it("edits an equivalent spelling in place with pre-populated to and note in one write (#552)", async () => {
+    await setup({ vernaculars: ["swh", "ngq"] });
+    h.languageAnswer = "ngq";
+    const path = textPolicyPath(root, "ngq");
+    mkdirSync(join(root, ".pangloss"), { recursive: true });
+    writeFileSync(
+      path,
+      'format = "pangloss-text-policy/v1"\nlanguage = "ngq"\n\n[normalization.equivalences]\nadd = [\n  { id = "saltillo", from = "ʼ", to = "\'", note = "glottal" },\n]\n',
+    );
+    const shown = h.command?.();
+    const pick = await opened();
+    await openList(pick, "equivalences");
+    const ruleRow = pick.items.find((i) => i.label.includes("saltillo")) as Item;
+    const editBtn = ruleRow.buttons?.[0];
+    expect(editBtn).toBeDefined();
+    await redrawn(pick, () => pick.button({ item: ruleRow, button: editBtn }));
+    expect(pick.value).toBe("'");
+    await answer(pick, "ʔ");
+    expect(pick.value).toBe("glottal");
+    await answer(pick, "stop");
+    await until(() => readFileSync(path, "utf8").includes('to = "ʔ"'));
+    expect(readFileSync(path, "utf8")).toBe(
+      'format = "pangloss-text-policy/v1"\nlanguage = "ngq"\n\n[normalization.equivalences]\nadd = [\n  { id = "saltillo", from = "ʼ", to = "ʔ", note = "stop" },\n]\n',
+    );
     pick.hide();
     await shown;
   });

@@ -194,9 +194,10 @@ export async function writeNonWordRule(
 }
 
 /**
- * Edits one list setting (joiners, other languages mixed in, equivalent spellings) of the same file as a sparse
- * `{ add, remove }` delta (see `editPolicyList`). `before` is the file's text as it was (undefined: there was none), for
- * `restorePolicyFile` when PanGloss refuses the result; `after` is what Vern wrote. Throws `TextPolicyError` for a file it cannot rewrite safely.
+ * Edits one list setting (joiners, other languages mixed in, equivalent spellings) of the same file (as a sparse
+ * `{ add, remove }` delta, `replace` list, or full array in place — see `editPolicyList`). `before` is the file's text
+ * as it was (undefined: there was none), for `restorePolicyFile` when PanGloss refuses the result; `after` is what Vern
+ * wrote. Throws `TextPolicyError` for a file it cannot rewrite safely.
  */
 export async function writePolicyList(
   root: string,

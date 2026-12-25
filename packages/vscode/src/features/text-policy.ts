@@ -25,6 +25,7 @@ import {
   type ListMenuItem,
   type ListRow,
   listMenu,
+  listPlaceholder,
   listRowDescription,
   listRows,
   ORIGIN_TEXT,
@@ -237,7 +238,6 @@ export function register(context: vscode.ExtensionContext, deps: TextPolicyDeps)
       if (view.kind === "list") {
         const id = view.id;
         pick.title = `Vern: Text Policy · ${LIST_TEXT[id].label}`;
-        pick.placeholder = `${LIST_TEXT[id].label} for ${tag}: pick a value to take it out, or add one`;
         const effective =
           outcome === undefined
             ? undefined
@@ -246,6 +246,7 @@ export function register(context: vscode.ExtensionContext, deps: TextPolicyDeps)
               : id === "contactLanguages"
                 ? (outcome.policy.contactLanguages.ordered ?? [])
                 : [];
+        pick.placeholder = listPlaceholder(id, tag, file.deltas[id], effective);
         pick.items = listMenu(
           id,
           file.deltas[id],
@@ -254,13 +255,21 @@ export function register(context: vscode.ExtensionContext, deps: TextPolicyDeps)
         ).map((m) => ({
           label: m.label,
           ...(m.description ? { description: m.description } : {}),
+          ...(m.buttons
+            ? {
+                buttons: m.buttons.map((b) => ({
+                  iconPath: new vscode.ThemeIcon(b.icon),
+                  tooltip: b.tooltip,
+                })),
+              }
+            : {}),
           menu: m,
         }));
         return;
       }
       pick.title = `Vern: Text Policy · ${LIST_TEXT[view.id].label}`;
       pick.placeholder = view.text;
-      if (changed) pick.value = "";
+      if (changed) pick.value = view.initial ?? "";
       pick.items = toAskItems(picker.askItems(pick.value));
     };
 
@@ -315,7 +324,6 @@ export function register(context: vscode.ExtensionContext, deps: TextPolicyDeps)
             pick.value = "";
             void render();
           } else if (picker.view.kind === "ask") {
-            pick.value = "";
             void render();
           }
           return;
@@ -337,6 +345,11 @@ export function register(context: vscode.ExtensionContext, deps: TextPolicyDeps)
       });
       pick.onDidTriggerItemButton((e) => {
         if (e.item.key) void controller.applyRule(root, tag, e.item.key, undefined, hooks);
+        else if (picker.view.kind === "list" && e.item.menu?.buttons && e.item.buttons) {
+          const idx = e.item.buttons.indexOf(e.button);
+          const btn = idx >= 0 ? e.item.menu.buttons[idx] : undefined;
+          if (btn && picker.triggerListButton(btn) === "render") void render();
+        }
       });
       pick.onDidHide(() => {
         closed = true;
