@@ -9,6 +9,7 @@ import type { PickerRequest } from "@vern/extract/fwmd-api";
 import { describe, expect, it, vi } from "vitest";
 import {
   grammarFor,
+  lexiconLinkHref,
   type PickerGrammar,
   type PickerHost,
   type PickerItem,
@@ -414,7 +415,7 @@ describe("FieldWorks Markdown pickers", () => {
     expect(qp.labels()).toEqual(['No open project has the language "fr"']);
   });
 
-  it("registers the gloss and morpheme pickers, and takes them back", () => {
+  it("registers the gloss, morpheme and link pickers, and takes them back", () => {
     const registered: string[] = [];
     const reg = registerPickers(
       {
@@ -425,7 +426,7 @@ describe("FieldWorks Markdown pickers", () => {
       },
       {} as PickerHost,
     );
-    expect(registered).toEqual(["gloss", "morpheme"]);
+    expect(registered).toEqual(["gloss", "morpheme", "link"]);
     reg?.dispose();
     expect(registered).toEqual([]);
     expect(registerPickers({ apiVersion: 1 }, {} as PickerHost)).toBeUndefined();
@@ -1041,6 +1042,389 @@ describe("Pick gloss hints when the picked sense belongs to another entry (#604)
     await settle();
     qp.accept(qp.activeItems[0]);
     await expect(result).resolves.toMatchObject({ gloss: "late", guid: "sense-late" });
+    await settle();
+    expect(info).not.toHaveBeenCalled();
+  });
+});
+
+describe("lexiconLinkHref (FWMD R-L3-1)", () => {
+  it("builds literal ASCII and homograph-suffixed hrefs", () => {
+    expect(lexiconLinkHref("palit")).toBe("/lexicon/palit");
+    expect(lexiconLinkHref("palit", 0)).toBe("/lexicon/palit");
+    expect(lexiconLinkHref("palit", -1)).toBe("/lexicon/palit");
+    expect(lexiconLinkHref("palit", 2)).toBe("/lexicon/palit(2)");
+    expect(lexiconLinkHref("palit2", 2)).toBe("/lexicon/palit2(2)");
+  });
+
+  it("keeps Unicode letters and morpheme separators literal", () => {
+    expect(lexiconLinkHref("தமிழ்")).toBe("/lexicon/தமிழ்");
+    expect(lexiconLinkHref("é")).toBe("/lexicon/é");
+    expect(lexiconLinkHref("தமிழ்", 3)).toBe("/lexicon/தமிழ்(3)");
+    expect(lexiconLinkHref("-um=")).toBe("/lexicon/-um=");
+  });
+
+  it("percent-encodes URL/path-breaking ASCII chars, control chars, and embedded parens", () => {
+    expect(lexiconLinkHref("kick the bucket")).toBe("/lexicon/kick%20the%20bucket");
+    expect(lexiconLinkHref("a/b#c?d%e")).toBe("/lexicon/a%2Fb%23c%3Fd%25e");
+    expect(lexiconLinkHref('<a\\b"c>', 1)).toBe("/lexicon/%3Ca%5Cb%22c%3E(1)");
+    expect(lexiconLinkHref("foo(bar)", 2)).toBe("/lexicon/foo%28bar%29(2)");
+    expect(lexiconLinkHref("a\tb\rc\nd\x00e\x1ff\x7fg")).toBe("/lexicon/a%09b%0Dc%0Ad%00e%1Ff%7Fg");
+  });
+});
+
+describe("FWMD dictionary link picker (#549)", () => {
+  it("returns href, text, entry guid, and title without gloss or pos", async () => {
+    const info = vi.fn();
+    const engine = await fake({
+      lexiconSearch: () =>
+        outcome([
+          row("palit-form", {
+            headword: "palit",
+            homograph: 2,
+            entryGuid: "11111111-2222-3333-4444-555555555555",
+            senseGuid: "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
+            gloss: "exchange",
+            category: "v",
+          }),
+        ]),
+    });
+    const { qp, result } = setup(
+      ok(engine),
+      { info },
+      { kind: "link", query: "palit", lang: "en", morpheme: undefined, word: undefined },
+    );
+    await settle();
+    expect(qp.title).toBe("Pick a dictionary entry from tam");
+    expect(qp.value).toBe("palit");
+    qp.accept(qp.items[0]);
+    await expect(result).resolves.toEqual({
+      href: "/lexicon/palit(2)",
+      text: "palit",
+      guid: "11111111-2222-3333-4444-555555555555",
+      title: "exchange",
+    });
+    await settle();
+    expect(info).not.toHaveBeenCalled();
+  });
+
+  it("omits title when gloss is absent or empty and omits guid when entryGuid is absent", async () => {
+    const engine = await fake({
+      lexiconSearch: () =>
+        outcome([
+          row("no-gloss", {
+            headword: "தமிழ்",
+            entryGuid: "e-nogloss",
+            gloss: undefined,
+          }),
+          row("empty-gloss", {
+            headword: "é",
+            entryGuid: undefined,
+            gloss: "",
+          }),
+        ]),
+    });
+    const a = setup(
+      ok(engine),
+      {},
+      { kind: "link", query: "", morpheme: undefined, word: undefined },
+    );
+    await settle();
+    a.qp.accept(a.qp.items[0]);
+    await expect(a.result).resolves.toEqual({
+      href: "/lexicon/தமிழ்",
+      text: "தமிழ்",
+      guid: "e-nogloss",
+    });
+
+    const b = setup(
+      ok(engine),
+      {},
+      { kind: "link", query: "", morpheme: undefined, word: undefined },
+    );
+    await settle();
+    b.qp.accept(b.qp.items[1]);
+    await expect(b.result).resolves.toEqual({
+      href: "/lexicon/é",
+      text: "é",
+    });
+  });
+
+  it("does not strip morpheme separators from query and ignores word/morpheme", async () => {
+    const engine = await fake({ lexiconSearch: () => outcome([row("-um=")]) });
+    const { qp, result } = setup(
+      ok(engine),
+      {},
+      { kind: "link", query: "-um=", morpheme: "=ignored-", word: "ignored" },
+    );
+    await settle();
+    expect(qp.value).toBe("-um=");
+    expect(engine.lexiconSearchCalls[0]?.query).toBe("-um=");
+    qp.accept(qp.items[0]);
+    await expect(result).resolves.toEqual({
+      href: "/lexicon/-um=",
+      text: "-um=",
+      title: "-um=-gloss",
+    });
+  });
+
+  it("deduplicates multi-sense rows by entryGuid while keeping rows without entryGuid distinct", async () => {
+    const engine = await fake({
+      lexiconSearch: () =>
+        outcome([
+          row("run", { entryGuid: "ENTRY-1", senseGuid: "s1", gloss: "move fast" }),
+          row("run", { entryGuid: "entry-1", senseGuid: "s2", gloss: "operate" }),
+          row("run", { entryGuid: "entry-1", senseGuid: "s3", gloss: "flow" }),
+          row("bare1", { entryGuid: undefined, senseGuid: "s4", gloss: "first" }),
+          row("bare2", { entryGuid: undefined, senseGuid: "s5", gloss: "second" }),
+          row("walk", { entryGuid: "entry-2", senseGuid: "s6", gloss: "step" }),
+        ]),
+    });
+    const { qp, result } = setup(
+      ok(engine),
+      {},
+      { kind: "link", query: "run", morpheme: undefined, word: undefined },
+    );
+    await settle();
+    expect(qp.labels()).toEqual(["run", "bare1", "bare2", "walk"]);
+    expect(qp.items[0]?.description).toBe("move fast · v");
+    qp.accept(qp.items[0]);
+    await expect(result).resolves.toEqual({
+      href: "/lexicon/run",
+      text: "run",
+      guid: "ENTRY-1",
+      title: "move fast",
+    });
+  });
+
+  it("pins currentGuid by entryGuid (not senseGuid)", async () => {
+    const engine = await fake({
+      lexiconSearch: () =>
+        outcome([
+          row("first", { entryGuid: "entry-1", senseGuid: "entry-2" }),
+          row("second", { entryGuid: "ENTRY-2", senseGuid: "sense-2" }),
+        ]),
+    });
+    const { qp } = setup(
+      ok(engine),
+      {},
+      { kind: "link", query: "f", currentGuid: "entry-2", morpheme: undefined, word: undefined },
+    );
+    await settle();
+    expect(qp.activeItems.map((i) => i.label)).toEqual(["second"]);
+    expect(engine.lexiconEntryCalls).toHaveLength(0);
+  });
+
+  it("hydrates and pins currentGuid via lexiconEntry when outside the first 50 rows", async () => {
+    const engine = await fake({
+      lexiconSearch: () => outcome([row("a", { entryGuid: "entry-a" })], null, 80),
+      lexiconEntry: (opts) => {
+        if (opts?.entryIds?.[0]?.toLowerCase() === "entry-rare") {
+          return {
+            entries: [
+              {
+                id: "entry-rare",
+                headword: { ta: "அரிது" },
+                lexemeForm: { ta: "அரிது" },
+                homograph: 2,
+                morphType: { en: "root" },
+                allomorphs: [],
+                msas: [],
+                senses: [
+                  {
+                    id: "sense-rare",
+                    gloss: { en: "rare" },
+                    posAbbr: { en: "adj" },
+                  },
+                ],
+              },
+            ],
+          };
+        }
+        return { entries: [] };
+      },
+    });
+    const { qp, result } = setup(
+      ok(engine),
+      {},
+      {
+        kind: "link",
+        query: "a",
+        currentGuid: "ENTRY-RARE",
+        morpheme: undefined,
+        word: undefined,
+      },
+    );
+    await settle();
+    expect(engine.lexiconEntryCalls).toHaveLength(1);
+    expect(engine.lexiconEntryCalls[0]?.entryIds).toEqual(["ENTRY-RARE"]);
+    expect(qp.labels()).toEqual(["அரிது2", "a", "The first 1 of 80: type more to narrow."]);
+    expect(qp.items[0]?.description).toBe("rare · adj");
+    expect(qp.activeItems.map((i) => i.label)).toEqual(["அரிது2"]);
+    qp.accept(qp.activeItems[0]);
+    await expect(result).resolves.toEqual({
+      href: "/lexicon/அரிது(2)",
+      text: "அரிது",
+      guid: "entry-rare",
+      title: "rare",
+    });
+  });
+
+  it("ignores non-matching, failing, or missing lexiconEntry when pinning a link", async () => {
+    const wrongEngine = await fake({
+      lexiconSearch: () => outcome([row("a", { entryGuid: "entry-a" })]),
+      lexiconEntry: () => ({
+        entries: [
+          {
+            id: "entry-wrong",
+            headword: { ta: "wrong" },
+            lexemeForm: { ta: "wrong" },
+            morphType: { en: "root" },
+            allomorphs: [],
+            msas: [],
+            senses: [],
+          },
+        ],
+      }),
+    });
+    const wrong = setup(
+      ok(wrongEngine),
+      {},
+      {
+        kind: "link",
+        query: "a",
+        currentGuid: "entry-missing",
+        morpheme: undefined,
+        word: undefined,
+      },
+    );
+    await settle();
+    expect(wrong.qp.labels()).toEqual(["a"]);
+    expect(wrong.qp.activeItems).toEqual([]);
+    wrong.qp.hide();
+
+    const failEngine = await fake({
+      lexiconSearch: () => outcome([row("a", { entryGuid: "entry-a" })]),
+      lexiconEntry: () => ({ ok: false, error: { code: "internal", message: "boom" } }),
+    });
+    const failed = setup(
+      ok(failEngine),
+      {},
+      {
+        kind: "link",
+        query: "a",
+        currentGuid: "entry-missing",
+        morpheme: undefined,
+        word: undefined,
+      },
+    );
+    await settle();
+    expect(failed.qp.labels()).toEqual(["a"]);
+    expect(failed.qp.activeItems).toEqual([]);
+    failed.qp.hide();
+
+    const noCapEngine = await fake({
+      lexiconSearch: () => outcome([row("a", { entryGuid: "entry-a" })]),
+    });
+    const noCap = setup(
+      ok(noCapEngine),
+      {},
+      {
+        kind: "link",
+        query: "a",
+        currentGuid: "entry-missing",
+        morpheme: undefined,
+        word: undefined,
+      },
+    );
+    await settle();
+    expect(noCap.qp.labels()).toEqual(["a"]);
+    expect(noCapEngine.lexiconEntryCalls).toHaveLength(0);
+    noCap.qp.hide();
+  });
+
+  it("drops a stale lexiconEntry hydration after the user types a new query", async () => {
+    let finishHydration: () => void = () => {};
+    const engine = await fake({
+      lexiconSearch: (q) => outcome([row(q, { entryGuid: `entry-${q}` })]),
+      lexiconEntry: () => ({ entries: [] }),
+    });
+    engine.lexiconEntry = () =>
+      new Promise((r) => {
+        finishHydration = () =>
+          r({
+            ok: true,
+            value: {
+              entries: [
+                {
+                  id: "entry-rare",
+                  headword: { ta: "stale" },
+                  lexemeForm: { ta: "stale" },
+                  morphType: { en: "root" },
+                  allomorphs: [],
+                  msas: [],
+                  senses: [],
+                },
+              ],
+            },
+          });
+      });
+    const { qp } = setup(
+      ok(engine),
+      {},
+      {
+        kind: "link",
+        query: "old",
+        currentGuid: "entry-rare",
+        morpheme: undefined,
+        word: undefined,
+      },
+    );
+    await settle();
+    qp.type("new");
+    await settle();
+    finishHydration();
+    await settle();
+    expect(qp.labels()).toEqual(["new"]);
+  });
+
+  it("routes by request.lang, falls back to the chosen project, and never passes glossWs", async () => {
+    const both = [tam, swh];
+    expect(grammarFor({ kind: "link", lang: "swh" }, both)).toBe(swh);
+    expect(grammarFor({ kind: "link", lang: "en" }, both)).toBe(tam);
+    expect(grammarFor({ kind: "link", lang: "fr" }, both)).toBe(tam);
+    expect(grammarFor({ kind: "link" }, both)).toBe(tam);
+    expect(grammarFor({ kind: "link", lang: "fr" }, [])).toBeUndefined();
+
+    const engine = await fake({
+      lexiconSearch: () => outcome([row("go", { entryGuid: "e1", gloss: "aller", glossWs: "fr" })]),
+    });
+    const { qp } = setup(
+      ok(engine),
+      { grammars: async () => [multiWsTam, swh] },
+      { kind: "link", lang: "fr", query: "go", morpheme: undefined, word: undefined },
+    );
+    await settle();
+    expect(qp.title).toBe("Pick a dictionary entry from tam");
+    expect(engine.lexiconSearchCalls[0]?.opts.glossWs).toBeUndefined();
+    qp.hide();
+  });
+
+  it("skips writtenFormExact hint even when morpheme is present in request", async () => {
+    const info = vi.fn();
+    const engine = await fake({
+      lexiconSearch: () =>
+        outcome([
+          row("other", { entryGuid: "entry-other", matchKind: "exact", matchedField: "form" }),
+        ]),
+    });
+    const { qp, result } = setup(
+      ok(engine),
+      { info },
+      { kind: "link", query: "other", lang: "en", morpheme: "written-" },
+    );
+    await settle();
+    qp.accept(qp.items[0]);
+    await expect(result).resolves.toMatchObject({ href: "/lexicon/other", guid: "entry-other" });
     await settle();
     expect(info).not.toHaveBeenCalled();
   });

@@ -1,9 +1,11 @@
-// The gloss and morpheme pickers of FieldWorks Markdown's Rich editor (#549): a QuickPick over PanGloss's
+// The gloss, morpheme and dictionary link pickers of FieldWorks Markdown's Rich editor (#549): a QuickPick over PanGloss's
 // `lexiconSearch` in the open project that holds the request's language. The rows, their order and "did you mean"
 // are PanGloss's; nothing is matched, ranked or filtered here (ADR 0002).
 import {
   type CostTable,
+  canLexiconEntry,
   chooseGrammar,
+  type LexiconEntryItem,
   type LexiconSearchRow,
   type PanGlossEngine,
   type Result,
@@ -69,8 +71,9 @@ const reason = (e: unknown): string => (e instanceof Error ? e.message : String(
 /**
  * The project the example's dictionary is in: the one whose vernacular writing systems hold the example's language
  * (`exampleLang`), whatever language the picked cell is in. Without one, the line's language decides: a gloss's is an
- * analysis language and a morpheme's a vernacular one, so that kind is tried first. The chosen project wins among
- * several, and when no language is named.
+ * analysis language and a morpheme's or link's a vernacular one, so that kind is tried first. The chosen project wins
+ * among several, and when no language is named. A dictionary link falls back to the chosen project when no open
+ * project holds `request.lang`, because links can be inserted from prose in any writing system.
  */
 export function grammarFor(
   request: Pick<PickerRequest, "kind" | "lang" | "exampleLang">,
@@ -93,7 +96,7 @@ export function grammarFor(
     );
     if (choice) return grammars.find((g) => g.project === choice.project);
   }
-  return undefined;
+  return request.kind === "link" ? grammars[0] : undefined;
 }
 
 /**
@@ -199,10 +202,95 @@ function writableForm(row: LexiconSearchRow, before: string, after: string): str
   return base;
 }
 
+// biome-ignore lint/suspicious/noControlCharactersInRegex: FWMD R-L3-1 requires percent-encoding ASCII control chars in lexicon href segments.
+const LINK_HREF_UNSAFE = /[\x00-\x1f\x7f "%#()/<>?\\]/g;
+
+/**
+ * Builds a FieldWorks Markdown dictionary link href (`/lexicon/<headword>` with optional `(<homograph>)`, FWMD spec
+ * R-L3-1). Keeps Unicode letters literal and percent-encodes only URL/path-breaking ASCII characters and embedded
+ * parentheses so they cannot collide with the homograph suffix.
+ */
+export function lexiconLinkHref(headword: string, homograph?: number): string {
+  const encoded = headword.replace(
+    LINK_HREF_UNSAFE,
+    (ch) => `%${ch.charCodeAt(0).toString(16).toUpperCase().padStart(2, "0")}`,
+  );
+  const suffix = homograph !== undefined && homograph > 0 ? `(${homograph})` : "";
+  return `/lexicon/${encoded}${suffix}`;
+}
+
+/**
+ * Dictionary links target entries rather than senses, so keep only the first (highest-ranked) row per `entryGuid`
+ * while preserving rows that carry no `entryGuid`.
+ */
+function dedupeByEntry(rows: readonly LexiconSearchRow[]): LexiconSearchRow[] {
+  const seen = new Set<string>();
+  const out: LexiconSearchRow[] = [];
+  for (const r of rows) {
+    if (r.entryGuid) {
+      const key = r.entryGuid.toLowerCase();
+      if (seen.has(key)) continue;
+      seen.add(key);
+    }
+    out.push(r);
+  }
+  return out;
+}
+
+function pickWsValue(
+  map: Readonly<Record<string, string>> | undefined,
+  preferred: readonly string[],
+): { ws: string; text: string } | undefined {
+  if (!map) return undefined;
+  for (const want of preferred) {
+    const lower = want.toLowerCase();
+    for (const [k, v] of Object.entries(map)) {
+      if (k.toLowerCase() === lower && v !== "") return { ws: k, text: v };
+    }
+  }
+  for (const [k, v] of Object.entries(map)) {
+    if (v !== "") return { ws: k, text: v };
+  }
+  return undefined;
+}
+
+function rowFromLexiconEntry(
+  item: LexiconEntryItem,
+  grammar: PickerGrammar,
+): LexiconSearchRow | undefined {
+  const vernWs = grammar.ws.filter((w) => w.kind === "vern").map((w) => w.id);
+  const analysisWs = grammar.ws.filter((w) => w.kind === "analysis").map((w) => w.id);
+  const head = pickWsValue(item.headword, vernWs)?.text;
+  const lexeme = pickWsValue(item.lexemeForm, vernWs)?.text;
+  const citation = pickWsValue(item.citationForm, vernWs)?.text;
+  const form = head ?? lexeme ?? citation ?? "";
+  if (!form) return undefined;
+  const sense = item.senses[0];
+  const gloss = pickWsValue(sense?.gloss, analysisWs);
+  const category = pickWsValue(sense?.posAbbr, analysisWs)?.text;
+  return {
+    entryGuid: item.id,
+    ...(sense?.id !== undefined && { senseGuid: sense.id }),
+    kind: "root",
+    form,
+    ...(lexeme !== undefined && { lexemeForm: lexeme }),
+    ...(head !== undefined && { headword: head }),
+    ...(citation !== undefined && { citationForm: citation }),
+    ...(item.homograph !== undefined && { homograph: item.homograph }),
+    ...(gloss !== undefined && { gloss: gloss.text, glossWs: gloss.ws }),
+    ...(sense?.gloss !== undefined && { glosses: sense.gloss }),
+    ...(category !== undefined && { category }),
+    matchedField: "form",
+    matchedSpans: [],
+    score: 0,
+  };
+}
+
 /**
  * A gloss pick (the gloss and word class cells) leaves the morpheme as written. A morpheme pick writes the lexeme form
  * when PanGloss supplies it (avoiding allomorph or circumfix display forms). FWMD writes `guid` to `\sn`, so a sense
- * with no gloss gives none: the line's gloss would not be that sense's.
+ * with no gloss gives none: the line's gloss would not be that sense's. A link pick returns `{ href, text, guid, title }`
+ * for the entry itself (no `gloss`/`pos`).
  */
 function resultOf(
   row: LexiconSearchRow,
@@ -211,6 +299,16 @@ function resultOf(
   after: string,
   requestedGlossWs?: string,
 ): PickerResult {
+  if (kind === "link") {
+    const head = headOf(row);
+    const title = glossOf(row).text;
+    return {
+      href: lexiconLinkHref(head, row.homograph),
+      text: head,
+      ...(row.entryGuid !== undefined && row.entryGuid !== "" && { guid: row.entryGuid }),
+      ...(title !== undefined && title !== "" && { title }),
+    };
+  }
   const keep = (v: string) => `${before}${v}${after}`;
   const gloss = glossOf(row, requestedGlossWs).text;
   return {
@@ -230,11 +328,14 @@ export function pickFromLexicon(
   gone?: AbortSignal,
 ): Promise<PickerResult | null> {
   const qp = host.createQuickPick();
-  const what = request.kind === "gloss" ? "gloss" : "morpheme";
+  const isLink = request.kind === "link";
+  const what = isLink ? "dictionary entry" : request.kind === "gloss" ? "gloss" : "morpheme";
   qp.title = `Pick a ${what}`;
   qp.placeholder = "Type a form or a gloss";
-  const { before, form, after } = separated(request.morpheme ?? "");
-  const initialQuery = form || request.word || request.query || "";
+  const { before, form, after } = isLink
+    ? { before: "", form: "", after: "" }
+    : separated(request.morpheme ?? "");
+  const initialQuery = isLink ? (request.query ?? "") : form || request.word || request.query || "";
   // For gloss picks, `request.lang` is the gloss line's analysis WS; for morpheme picks it is vernacular.
   // PanGloss rejects empty/whitespace `glossWs` with `bad_request`.
   const trimmedLang = request.lang?.trim();
@@ -312,32 +413,53 @@ export function pickFromLexicon(
       if (closed || mine !== latest || !res) return;
       if (!res.ok) return say(`The dictionary could not be searched: ${res.error.message}`);
       const { rows, didYouMean, totalMatched, stopReason } = res.value;
-      if (form && query === form && writtenFormExact === undefined) {
+      if (!isLink && form && query === form && writtenFormExact === undefined) {
         writtenFormExact = {
           guids: exactEntryGuidsOf(rows),
           complete: totalMatched <= rows.length,
         };
       }
-      const items = rows.map((r) => rowItem(r, requestedGlossWs));
+      const visibleRows = isLink ? dedupeByEntry(rows) : rows;
+      const items = visibleRows.map((r) => rowItem(r, requestedGlossWs));
       const currentGuid = request.currentGuid?.trim();
       const current = currentGuid ? currentGuid.toLowerCase() : undefined;
       let active = current
-        ? items.find((i) => i.row?.senseGuid?.toLowerCase() === current)
+        ? items.find((i) =>
+            isLink
+              ? i.row?.entryGuid?.toLowerCase() === current
+              : i.row?.senseGuid?.toLowerCase() === current,
+          )
         : undefined;
       let pinnedItem: PickerItem | undefined;
       if (current && !active && currentGuid && query === initialQuery) {
-        // When the recorded sense falls outside the first LIMIT rows, fetch it by GUID rather than guessing (#643).
-        const pinnedRes = await engine.lexiconSearch?.("", {
-          senseGuids: [currentGuid],
-          limit: 1,
-          signal,
-          ...(requestedGlossWs !== undefined && { glossWs: requestedGlossWs }),
-        });
-        if (closed || mine !== latest) return;
-        const pinnedRow = pinnedRes?.ok ? pinnedRes.value.rows[0] : undefined;
-        if (pinnedRow) {
-          pinnedItem = rowItem(pinnedRow, requestedGlossWs);
-          active = pinnedItem;
+        if (isLink) {
+          // Hydrate a recorded entry outside the first LIMIT rows via lexiconEntry (#549).
+          if (canLexiconEntry(engine)) {
+            const pinnedRes = await engine.lexiconEntry({ entryIds: [currentGuid], signal });
+            if (closed || mine !== latest) return;
+            const entry = pinnedRes.ok
+              ? pinnedRes.value.entries.find((e) => e.id.toLowerCase() === current)
+              : undefined;
+            const pinnedRow = entry ? rowFromLexiconEntry(entry, grammar) : undefined;
+            if (pinnedRow) {
+              pinnedItem = rowItem(pinnedRow);
+              active = pinnedItem;
+            }
+          }
+        } else {
+          // When the recorded sense falls outside the first LIMIT rows, fetch it by GUID rather than guessing (#643).
+          const pinnedRes = await engine.lexiconSearch?.("", {
+            senseGuids: [currentGuid],
+            limit: 1,
+            signal,
+            ...(requestedGlossWs !== undefined && { glossWs: requestedGlossWs }),
+          });
+          if (closed || mine !== latest) return;
+          const pinnedRow = pinnedRes?.ok ? pinnedRes.value.rows[0] : undefined;
+          if (pinnedRow) {
+            pinnedItem = rowItem(pinnedRow, requestedGlossWs);
+            active = pinnedItem;
+          }
         }
       }
       if (didYouMean !== null)
@@ -441,12 +563,12 @@ export function pickFromLexicon(
   });
 }
 
-/** Fills FieldWorks Markdown's gloss and morpheme pickers until disposed, which closes an open one. */
+/** Fills FieldWorks Markdown's gloss, morpheme and link pickers until disposed, which closes an open one. */
 export function registerPickers(api: unknown, host: PickerHost): { dispose(): void } | undefined {
   const fwmd = api as Partial<FwmdApi> | undefined;
   if (typeof fwmd?.registerPicker !== "function") return undefined;
   const gone = new AbortController();
-  const registered = (["gloss", "morpheme"] as const).map((kind) =>
+  const registered = (["gloss", "morpheme", "link"] as const).map((kind) =>
     fwmd.registerPicker?.(kind, (request) => pickFromLexicon(request, host, gone.signal)),
   );
   return {
