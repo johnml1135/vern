@@ -285,4 +285,17 @@ describe("CachingEngine, PooledEngine, and FakeEngine generate", () => {
     expect(res?.ok && res.value.seeds[0]?.surfaces[0]?.surface).toBe("சென்றான்");
     await pool.dispose();
   });
+
+  it("allows omitting msaClass on root and morphemes (PanGloss #1748)", async () => {
+    const inner = new FakeEngine({ analyses: {}, known: [], generate: sample });
+    await inner.loadProject("/p");
+    const res = await inner.generate({
+      root: { entryGuid: "e1", msaGuid: "m1" },
+      morphemes: [{ entryGuid: "e2", msaGuid: "m2" }],
+    });
+    expect(res.ok).toBe(true);
+    const call = inner.generateCalls[0];
+    expect(call?.root).toEqual({ entryGuid: "e1", msaGuid: "m1" });
+    expect(call?.morphemes[0]).toEqual({ entryGuid: "e2", msaGuid: "m2" });
+  });
 });

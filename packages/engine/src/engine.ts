@@ -12,6 +12,8 @@ import type {
   InventoryOutcome,
   KeyboardCostTable,
   KeyboardCostTableRequest,
+  LexiconEntryOptions,
+  LexiconEntryOutcome,
   LexiconReport,
   LexiconSearchOptions,
   LexiconSearchOutcome,
@@ -143,7 +145,11 @@ export interface PanGlossEngine {
     opts?: RequestOptions,
   ): Promise<Result<KeyboardCostTable>>;
   /**
-   * PanGloss serve op `lexiconSearch` (v0.46.0, #1310 v1+v2): searches the grammar's senses/MSAs and active
+   * PanGloss serve op `lexiconEntry` (v0.52.0, #1751): resolves full lexicon entries by entry, sense, or MSA GUIDs.
+   */
+  lexiconEntry?(opts?: LexiconEntryOptions): Promise<Result<LexiconEntryOutcome>>;
+  /**
+   * PanGloss serve op `lexiconSearch` (v0.46.0, #1310 v1+v2; extended v0.52.0 #1715): searches the grammar's senses/MSAs and active
    * supplied stems by form, allomorph, citationForm, gloss or feature with facet counts and fuzzy suggestions.
    */
   lexiconSearch?(query: string, opts?: LexiconSearchOptions): Promise<Result<LexiconSearchOutcome>>;

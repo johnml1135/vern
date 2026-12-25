@@ -80,8 +80,16 @@ describe("readyInfo", () => {
       ...base,
       writingSystems: {
         vernacular: [
-          { tag: "ar", direction: "rtl", defaultFont: "Scheherazade New", default: true },
-          { tag: "ar-fonipa", direction: "sideways", defaultFont: 7 },
+          {
+            tag: "ar",
+            direction: "rtl",
+            defaultFont: "Scheherazade New",
+            default: true,
+            exemplar: ["ا", "ب"],
+            auxiliary: ["پ"],
+            punctuation: ["،", "۔"],
+          },
+          { tag: "ar-fonipa", direction: "sideways", defaultFont: 7, exemplar: ["a", 42] },
           { missingTag: true },
         ],
         analysis: [{ tag: "en", direction: "ltr", default: true }, { tag: "fr" }],
@@ -127,7 +135,15 @@ describe("readyInfo", () => {
     expect(info).toEqual({
       writingSystems: {
         vernacular: [
-          { tag: "ar", direction: "rtl", defaultFont: "Scheherazade New", default: true },
+          {
+            tag: "ar",
+            direction: "rtl",
+            defaultFont: "Scheherazade New",
+            default: true,
+            exemplar: ["ا", "ب"],
+            auxiliary: ["پ"],
+            punctuation: ["،", "۔"],
+          },
           { tag: "ar-fonipa" },
         ],
         analysis: [{ tag: "en", direction: "ltr", default: true }, { tag: "fr" }],

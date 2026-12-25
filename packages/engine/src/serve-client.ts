@@ -66,10 +66,16 @@ function readyDiagnostics(raw: unknown): ReadyDiagnostic[] {
 const pickStrings = (o: Record<string, unknown>, keys: string[]) =>
   Object.fromEntries(keys.flatMap((k) => (typeof o[k] === "string" ? [[k, o[k]]] : [])));
 
+const optStringArray = (v: unknown): string[] | undefined =>
+  Array.isArray(v) && v.every((x) => typeof x === "string") ? v : undefined;
+
 function readyWritingSystemList(raw: unknown): ReadyWritingSystem[] | undefined {
   if (!Array.isArray(raw)) return undefined;
   return raw.flatMap((item): ReadyWritingSystem[] => {
     if (!isObj(item) || typeof item.tag !== "string") return [];
+    const exemplar = optStringArray(item.exemplar);
+    const auxiliary = optStringArray(item.auxiliary);
+    const punctuation = optStringArray(item.punctuation);
     return [
       {
         tag: item.tag,
@@ -78,6 +84,9 @@ function readyWritingSystemList(raw: unknown): ReadyWritingSystem[] | undefined 
           : {}),
         ...(typeof item.defaultFont === "string" ? { defaultFont: item.defaultFont } : {}),
         ...(typeof item.default === "boolean" ? { default: item.default } : {}),
+        ...(exemplar !== undefined ? { exemplar } : {}),
+        ...(auxiliary !== undefined ? { auxiliary } : {}),
+        ...(punctuation !== undefined ? { punctuation } : {}),
       },
     ];
   });
@@ -256,11 +265,24 @@ const KNOWN_FIELDS: Record<string, readonly string[]> = {
   screen: ["words", "queries"],
   stems: ["words", "limit", "timeoutMs", "word", "stem", "class"],
   lexicon: ["document"],
+  lexiconEntry: [
+    "entryIds",
+    "senseIds",
+    "msaIds",
+    "glossWs",
+    "maxWork",
+    "wordTimeoutMs",
+    "maxMemMib",
+  ],
   lexiconSearch: [
     "query",
     "kind",
     "category",
     "slot",
+    "glossWs",
+    "entryGuids",
+    "senseGuids",
+    "msaGuids",
     "matchCase",
     "wholeWord",
     "limit",
@@ -291,7 +313,7 @@ export const MAX_REQUEST_LINE_BYTES = 1_048_576;
 
 /**
  * Fields of the objects nested in a request, by op and path (`[]` is an array item): no narrower than
- * PanGloss v0.46.0's pangloss-service.schema.json (CheckItem, CheckRun, ScreenQuery, ScreenQueryObject, Generate).
+ * PanGloss v0.52.0's pangloss-service.schema.json (CheckItem, CheckRun, ScreenQuery, ScreenQueryObject, Generate).
  * Only these paths are walked, so a `suggest` costTable is never visited. Add a path when vern sends a new one.
  */
 const NESTED_FIELDS: Record<string, readonly string[]> = {

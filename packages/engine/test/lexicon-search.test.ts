@@ -120,9 +120,100 @@ describe("mapLexiconSearch", () => {
         stopReason: 123,
       },
     ],
+    [
+      "invalid matchKind",
+      {
+        rows: [
+          {
+            kind: "root",
+            form: "a",
+            matchKind: "regex",
+            matchedField: "form",
+            matchedSpans: [],
+            score: 0,
+          },
+        ],
+        totalMatched: 1,
+        didYouMean: null,
+        counts: { kind: {}, category: {}, slot: {} },
+      },
+    ],
+    [
+      "negative homograph",
+      {
+        rows: [
+          {
+            kind: "root",
+            form: "a",
+            homograph: -1,
+            matchedField: "form",
+            matchedSpans: [],
+            score: 0,
+          },
+        ],
+        totalMatched: 1,
+        didYouMean: null,
+        counts: { kind: {}, category: {}, slot: {} },
+      },
+    ],
+    [
+      "non-string glosses value",
+      {
+        rows: [
+          {
+            kind: "root",
+            form: "a",
+            glosses: { en: 42 },
+            matchedField: "form",
+            matchedSpans: [],
+            score: 0,
+          },
+        ],
+        totalMatched: 1,
+        didYouMean: null,
+        counts: { kind: {}, category: {}, slot: {} },
+      },
+    ],
   ])("rejects malformed reply: %s", (_name, reply) => {
     const r = mapLexiconSearch({ id: "1", type: "result", ...reply } as ServeResult);
     expect(!r.ok && r.error.code).toBe("bad_reply");
+  });
+
+  it("maps v0.52.0 row fields (lexemeForm, headword, homograph, glossWs, glosses, matchKind)", () => {
+    const r = mapLexiconSearch({
+      id: "1",
+      type: "result",
+      rows: [
+        {
+          kind: "root",
+          form: "ta-",
+          lexemeForm: "ta",
+          headword: "ta",
+          homograph: 2,
+          gloss: "TA",
+          glossWs: "en",
+          glosses: { en: "TA", fr: "ta" },
+          matchKind: "exact",
+          matchedField: "form",
+          matchedSpans: [{ start: 0, end: 2 }],
+          score: 0,
+        },
+      ],
+      totalMatched: 1,
+      didYouMean: null,
+      counts: { kind: { root: 1 }, category: {}, slot: {} },
+    });
+    expect(r.ok).toBe(true);
+    if (r.ok) {
+      expect(r.value.rows[0]).toMatchObject({
+        lexemeForm: "ta",
+        headword: "ta",
+        homograph: 2,
+        glossWs: "en",
+        glosses: { en: "TA", fr: "ta" },
+        matchKind: "exact",
+      });
+    }
   });
 });
 
@@ -145,6 +236,13 @@ describe("ServeEngine.lexiconSearch (live transcript)", () => {
 
       const ga = await e.lexiconSearch("ga", { limit: 10 });
       expect(ga.ok && ga.value.rows[0]?.form).toBe("ga");
+      expect(ga.ok && ga.value.rows[0]).toMatchObject({
+        lexemeForm: "ga",
+        headword: "ga",
+        glossWs: "en",
+        glosses: { en: "GA" },
+        matchKind: "exact",
+      });
 
       const filtered = await e.lexiconSearch("ta", {
         kind: "prefix",
@@ -259,6 +357,22 @@ describe("CachingEngine, PooledEngine, and FakeEngine lexiconSearch", () => {
     });
     const res = await inner.lexiconSearch("பழைய");
     expect(res.ok && res.value.totalMatched).toBe(0);
+  });
+
+  it("FakeEngine filters lexiconSearch by entryGuids, senseGuids, and msaGuids case-insensitively", async () => {
+    const inner = new FakeEngine({ analyses: {}, known: [], lexiconRows: rows });
+    await inner.loadProject("/p");
+    expect((await inner.lexiconSearch("", { entryGuids: ["E1"] })).ok).toBe(true);
+    const hit = await inner.lexiconSearch("", {
+      entryGuids: ["E1"],
+      senseGuids: ["S1"],
+      msaGuids: ["M1"],
+      glossWs: "en",
+    });
+    expect(hit.ok && hit.value.totalMatched).toBe(1);
+    const miss = await inner.lexiconSearch("", { entryGuids: ["nope"] });
+    expect(miss.ok && miss.value.totalMatched).toBe(0);
+    expect(inner.lexiconSearchCalls[1]?.opts.glossWs).toBe("en");
   });
 
   it("PooledEngine forwards lexiconSearch", async () => {

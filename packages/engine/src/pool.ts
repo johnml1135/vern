@@ -16,6 +16,8 @@ import type {
   InventoryOutcome,
   KeyboardCostTable,
   KeyboardCostTableRequest,
+  LexiconEntryOptions,
+  LexiconEntryOutcome,
   LexiconReport,
   LexiconSearchOptions,
   LexiconSearchOutcome,
@@ -425,6 +427,14 @@ class PooledEngine implements PanGlossEngine {
 
   lexicon(doc: LexiconDocument, opts?: RequestOptions): Promise<Result<LexiconReport>> {
     return this.#pool.use(this.#project, (e) => e.lexicon(doc, opts));
+  }
+
+  lexiconEntry(opts?: LexiconEntryOptions): Promise<Result<LexiconEntryOutcome>> {
+    return this.#pool.use(this.#project, (e) =>
+      e.lexiconEntry
+        ? e.lexiconEntry(opts)
+        : Promise.resolve(fail("unsupported_op", "this engine has no lexiconEntry")),
+    );
   }
 
   lexiconSearch(query: string, opts?: LexiconSearchOptions): Promise<Result<LexiconSearchOutcome>> {

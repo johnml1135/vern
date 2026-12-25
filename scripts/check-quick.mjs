@@ -89,6 +89,7 @@ export const READERS = [
       "packages/engine/test/generate.test.ts",
       "packages/engine/test/keyboard/keyboard-cost-table.test.ts",
       "packages/engine/test/language-sources.test.ts",
+      "packages/engine/test/lexicon-entry.test.ts",
       "packages/engine/test/lexicon-op.test.ts",
       "packages/engine/test/lexicon-search.test.ts",
       "packages/engine/test/min-version.test.ts",

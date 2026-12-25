@@ -4,6 +4,7 @@ import type {
   EngineError,
   LexiconFacetCounts,
   LexiconMatchedField,
+  LexiconMatchKind,
   LexiconMorphemeKind,
   LexiconSearchOutcome,
   LexiconSearchRow,
@@ -29,6 +30,8 @@ const MATCHED_FIELDS = new Set<LexiconMatchedField>([
   "feature",
 ]);
 
+const MATCH_KINDS = new Set<LexiconMatchKind>(["exact", "prefix", "substring", "fuzzy"]);
+
 const bad = (message: string): { ok: false; error: EngineError } => ({
   ok: false,
   error: { code: "bad_reply", message: `lexiconSearch: ${message}` },
@@ -43,6 +46,17 @@ function optStringArray(v: unknown): string[] | undefined | null {
   if (v === undefined || v === null) return undefined;
   if (!Array.isArray(v) || !v.every((x) => typeof x === "string")) return null;
   return v;
+}
+
+function optStringRecord(v: unknown): Record<string, string> | undefined | null {
+  if (v === undefined || v === null) return undefined;
+  if (!isObj(v)) return null;
+  const out: Record<string, string> = {};
+  for (const [k, val] of Object.entries(v)) {
+    if (typeof val !== "string") return null;
+    out[k] = val;
+  }
+  return out;
 }
 
 function mapSpans(raw: unknown): MatchedSpan[] | undefined {
@@ -84,16 +98,36 @@ function mapRow(raw: unknown): LexiconSearchRow | undefined {
   const entryGuid = optString(raw.entryGuid);
   const senseGuid = optString(raw.senseGuid);
   const msaGuid = optString(raw.msaGuid);
+  const lexemeForm = optString(raw.lexemeForm);
+  const headword = optString(raw.headword);
   const citationForm = optString(raw.citationForm);
   const gloss = optString(raw.gloss);
+  const glossWs = optString(raw.glossWs);
+  const glosses = optStringRecord(raw.glosses);
   const category = optString(raw.category);
   const slot = optString(raw.slot);
+  let homograph: number | undefined;
+  if (raw.homograph !== undefined && raw.homograph !== null) {
+    if (typeof raw.homograph !== "number" || !Number.isInteger(raw.homograph) || raw.homograph < 0)
+      return undefined;
+    homograph = raw.homograph;
+  }
+  let matchKind: LexiconMatchKind | undefined;
+  if (raw.matchKind !== undefined && raw.matchKind !== null) {
+    if (typeof raw.matchKind !== "string" || !MATCH_KINDS.has(raw.matchKind as LexiconMatchKind))
+      return undefined;
+    matchKind = raw.matchKind as LexiconMatchKind;
+  }
   if (
     entryGuid === null ||
     senseGuid === null ||
     msaGuid === null ||
+    lexemeForm === null ||
+    headword === null ||
     citationForm === null ||
     gloss === null ||
+    glossWs === null ||
+    glosses === null ||
     category === null ||
     slot === null
   )
@@ -105,12 +139,18 @@ function mapRow(raw: unknown): LexiconSearchRow | undefined {
     ...(msaGuid !== undefined ? { msaGuid } : {}),
     kind: raw.kind as LexiconMorphemeKind,
     form: raw.form,
+    ...(lexemeForm !== undefined ? { lexemeForm } : {}),
+    ...(headword !== undefined ? { headword } : {}),
+    ...(homograph !== undefined ? { homograph } : {}),
     ...(citationForm !== undefined ? { citationForm } : {}),
     ...(allomorphs !== undefined ? { allomorphs } : {}),
     ...(gloss !== undefined ? { gloss } : {}),
+    ...(glossWs !== undefined ? { glossWs } : {}),
+    ...(glosses !== undefined ? { glosses } : {}),
     ...(category !== undefined ? { category } : {}),
     ...(slot !== undefined ? { slot } : {}),
     ...(features !== undefined ? { features } : {}),
+    ...(matchKind !== undefined ? { matchKind } : {}),
     matchedField: raw.matchedField as LexiconMatchedField,
     matchedSpans,
     score: raw.score,

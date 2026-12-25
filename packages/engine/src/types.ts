@@ -369,6 +369,9 @@ export interface ReadyWritingSystem {
   direction?: WritingSystemDirection;
   defaultFont?: string;
   default?: boolean;
+  exemplar?: string[];
+  auxiliary?: string[];
+  punctuation?: string[];
 }
 
 /** The primary project's current vernacular and analysis writing systems in project order (`ready.writingSystems`). */
@@ -948,6 +951,9 @@ export type LexiconMorphemeKind =
 
 export type LexiconMatchedField = "form" | "allomorph" | "citationForm" | "gloss" | "feature";
 
+/** Whether a `lexiconSearch` hit matched the whole field/token, a prefix, a substring, or by fuzzy edit (`PanGloss #1715`). */
+export type LexiconMatchKind = "exact" | "prefix" | "substring" | "fuzzy";
+
 export interface MatchedSpan {
   start: number;
   end: number;
@@ -957,6 +963,10 @@ export interface LexiconSearchOptions extends RequestOptions {
   kind?: LexiconMorphemeKind;
   category?: string;
   slot?: string;
+  glossWs?: string;
+  entryGuids?: string[];
+  senseGuids?: string[];
+  msaGuids?: string[];
   matchCase?: boolean;
   wholeWord?: boolean;
   limit?: number;
@@ -972,12 +982,18 @@ export interface LexiconSearchRow {
   msaGuid?: string;
   kind: LexiconMorphemeKind;
   form: string;
+  lexemeForm?: string;
+  headword?: string;
+  homograph?: number;
   citationForm?: string;
   allomorphs?: string[];
   gloss?: string;
+  glossWs?: string;
+  glosses?: Record<string, string>;
   category?: string;
   slot?: string;
   features?: string[];
+  matchKind?: LexiconMatchKind;
   matchedField: LexiconMatchedField;
   matchedSpans: MatchedSpan[];
   score: number;
@@ -995,6 +1011,65 @@ export interface LexiconSearchOutcome {
   didYouMean: string | null;
   counts: LexiconFacetCounts;
   stopReason?: string;
+}
+
+/** Morphosyntactic analysis subclass kind returned by `lexiconEntry` (`PanGloss #1751`). */
+export type LexiconEntryMsaKind = "stem" | "inflectional" | "derivational" | "affix";
+
+export interface LexiconEntryOptions extends RequestOptions {
+  entryIds?: string[];
+  senseIds?: string[];
+  msaIds?: string[];
+  glossWs?: string;
+  maxWork?: number;
+  wordTimeoutMs?: number;
+  maxMemMib?: number;
+}
+
+export interface LexiconEntryMarkers {
+  prefix?: string;
+  postfix?: string;
+}
+
+export interface LexiconEntryAllomorph {
+  id: string;
+  form: Record<string, string>;
+  morphType: Record<string, string>;
+  markers?: LexiconEntryMarkers;
+}
+
+export interface LexiconEntryMsa {
+  id: string;
+  kind: LexiconEntryMsaKind;
+  partOfSpeech?: string;
+  fromPartOfSpeech?: string;
+  toPartOfSpeech?: string;
+}
+
+export interface LexiconEntrySense {
+  id: string;
+  msaId?: string;
+  gloss: Record<string, string>;
+  definition?: Record<string, string>;
+  posAbbr?: Record<string, string>;
+  posName?: Record<string, string>;
+}
+
+export interface LexiconEntryItem {
+  id: string;
+  lexemeForm: Record<string, string>;
+  citationForm?: Record<string, string>;
+  headword: Record<string, string>;
+  homograph?: number;
+  morphType: Record<string, string>;
+  allomorphs: LexiconEntryAllomorph[];
+  msas: LexiconEntryMsa[];
+  senses: LexiconEntrySense[];
+}
+
+export interface LexiconEntryOutcome {
+  entries: LexiconEntryItem[];
+  missingIds?: string[];
 }
 
 export interface StemsOptions extends RequestOptions {
@@ -1063,12 +1138,12 @@ export type GenerateMsaClass =
 export interface GenerateMorphemeRef {
   entryGuid: string;
   msaGuid: string;
-  msaClass: GenerateMsaClass;
+  msaClass?: GenerateMsaClass;
   formGuid?: string;
 }
 
 export interface GenerateRequest extends RequestOptions {
-  root: GenerateMorphemeRef & { msaClass: "MoStemMsa" };
+  root: GenerateMorphemeRef & { msaClass?: "MoStemMsa" };
   morphemes: GenerateMorphemeRef[];
   trace?: boolean;
   maxSeeds?: number;

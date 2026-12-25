@@ -15,6 +15,8 @@ import type {
   InventoryOutcome,
   KeyboardCostTable,
   KeyboardCostTableRequest,
+  LexiconEntryOptions,
+  LexiconEntryOutcome,
   LexiconReport,
   LexiconSearchOptions,
   LexiconSearchOutcome,
@@ -183,6 +185,13 @@ export class CachingEngine implements PanGlossEngine {
       this.#inflight.clear();
     }
     return r;
+  }
+
+  /** Entries reflect active lexicon state, so `lexiconEntry` is passed through without caching. */
+  lexiconEntry(opts?: LexiconEntryOptions): Promise<Result<LexiconEntryOutcome>> {
+    return this.#inner.lexiconEntry
+      ? this.#inner.lexiconEntry(opts)
+      : Promise.resolve(fail("unsupported_op", "this engine has no lexiconEntry"));
   }
 
   /** Active supplied stems change per `lexicon` op, so `lexiconSearch` is never cached here. */

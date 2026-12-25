@@ -5,6 +5,7 @@ import { mapGenerate } from "./generate.ts";
 import { fail } from "./internal/util.ts";
 import { mapInventory } from "./inventory.ts";
 import { mapKeyboardCostTable } from "./keyboard/map.ts";
+import { mapLexiconEntry } from "./lexicon-entry.ts";
 import { mapLexiconSearch } from "./lexicon-search.ts";
 import { lexiconContent, toWire } from "./roots/document.ts";
 import { inactiveNotice, mapLexicon, refusalNotice } from "./roots/report.ts";
@@ -34,6 +35,8 @@ import type {
   InventoryOutcome,
   KeyboardCostTable,
   KeyboardCostTableRequest,
+  LexiconEntryOptions,
+  LexiconEntryOutcome,
   LexiconReport,
   LexiconSearchOptions,
   LexiconSearchOutcome,
@@ -827,6 +830,36 @@ export class ServeEngine implements PanGlossEngine {
     }
   }
 
+  async lexiconEntry(opts: LexiconEntryOptions = {}): Promise<Result<LexiconEntryOutcome>> {
+    if (opts.signal?.aborted) return fail("cancelled", "lexiconEntry cancelled");
+    const ready = await this.#ready();
+    if (!ready.ok) return ready;
+    if (!supportsOp(this, "lexiconEntry"))
+      return fail(
+        "unsupported_op",
+        "this PanGloss does not list lexiconEntry in its ready capabilities",
+      );
+    const client = ready.value;
+    try {
+      const reply = await client.request(
+        "lexiconEntry",
+        {
+          ...(opts.entryIds !== undefined ? { entryIds: opts.entryIds } : {}),
+          ...(opts.senseIds !== undefined ? { senseIds: opts.senseIds } : {}),
+          ...(opts.msaIds !== undefined ? { msaIds: opts.msaIds } : {}),
+          ...(opts.glossWs !== undefined ? { glossWs: opts.glossWs } : {}),
+          ...(opts.maxWork !== undefined ? { maxWork: opts.maxWork } : {}),
+          ...(opts.wordTimeoutMs !== undefined ? { wordTimeoutMs: opts.wordTimeoutMs } : {}),
+          ...(opts.maxMemMib !== undefined ? { maxMemMib: opts.maxMemMib } : {}),
+        },
+        requestOptions(opts),
+      );
+      return mapLexiconEntry(reply);
+    } catch (e) {
+      return this.#failed(client, e);
+    }
+  }
+
   async lexiconSearch(
     query: string,
     opts: LexiconSearchOptions = {},
@@ -850,6 +883,10 @@ export class ServeEngine implements PanGlossEngine {
           ...(opts.kind !== undefined ? { kind: opts.kind } : {}),
           ...(opts.category !== undefined ? { category: opts.category } : {}),
           ...(opts.slot !== undefined ? { slot: opts.slot } : {}),
+          ...(opts.glossWs !== undefined ? { glossWs: opts.glossWs } : {}),
+          ...(opts.entryGuids !== undefined ? { entryGuids: opts.entryGuids } : {}),
+          ...(opts.senseGuids !== undefined ? { senseGuids: opts.senseGuids } : {}),
+          ...(opts.msaGuids !== undefined ? { msaGuids: opts.msaGuids } : {}),
           ...(opts.matchCase !== undefined ? { matchCase: opts.matchCase } : {}),
           ...(opts.wholeWord !== undefined ? { wholeWord: opts.wholeWord } : {}),
           ...(opts.limit !== undefined ? { limit: opts.limit } : {}),
@@ -919,13 +956,19 @@ export class ServeEngine implements PanGlossEngine {
       );
     const client = ready.value;
     try {
+      const cleanRef = (r: GenerateRequest["morphemes"][number]) => ({
+        entryGuid: r.entryGuid,
+        msaGuid: r.msaGuid,
+        ...(r.msaClass !== undefined ? { msaClass: r.msaClass } : {}),
+        ...(r.formGuid !== undefined ? { formGuid: r.formGuid } : {}),
+      });
       const reply = await client.request(
         "generate",
         {
           request: {
             schemaVersion: 1,
-            root: req.root,
-            morphemes: req.morphemes,
+            root: cleanRef(req.root),
+            morphemes: req.morphemes.map(cleanRef),
           },
           ...(req.trace !== undefined ? { trace: req.trace } : {}),
           ...(req.maxSeeds !== undefined ? { maxSeeds: req.maxSeeds } : {}),

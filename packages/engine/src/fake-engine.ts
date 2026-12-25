@@ -31,6 +31,9 @@ import type {
   KeyboardCostTable,
   KeyboardCostTableRequest,
   KmxRecovery,
+  LexiconEntryItem,
+  LexiconEntryOptions,
+  LexiconEntryOutcome,
   LexiconFacetCounts,
   LexiconReport,
   LexiconSearchOptions,
@@ -125,6 +128,10 @@ export interface FakeEngineData {
   stemClasses?: StemClassEntry[] | "none";
   /** Feature abbreviations returned by `inventory` (`#1308`). */
   featureAbbreviations?: FeatureAbbreviations;
+  /** Fixture entries for `lexiconEntry` (`#1751`). */
+  lexiconEntries?: LexiconEntryItem[];
+  /** Custom `lexiconEntry` handler for unit tests. */
+  lexiconEntry?: (opts?: LexiconEntryOptions) => LexiconEntryOutcome | Result<LexiconEntryOutcome>;
   /** Fixture rows for `lexiconSearch` (`#1310`). */
   lexiconRows?: LexiconSearchRow[];
   /** Custom `lexiconSearch` handler for unit tests (`didYouMean`, `stopReason`, errors). */
@@ -213,6 +220,9 @@ export class FakeEngine implements PanGlossEngine {
         ...(this.#data.keyboards ? ["keyboardCostTable"] : []),
         ...(this.#data.stemClasses !== undefined || this.#data.featureAbbreviations !== undefined
           ? ["inventory"]
+          : []),
+        ...(this.#data.lexiconEntries !== undefined || this.#data.lexiconEntry !== undefined
+          ? ["lexiconEntry"]
           : []),
         ...(this.#data.lexiconRows !== undefined || this.#data.lexiconSearch !== undefined
           ? ["lexiconSearch"]
@@ -692,6 +702,70 @@ export class FakeEngine implements PanGlossEngine {
     };
   }
 
+  /** Every `lexiconEntry` call made on this fake. */
+  readonly lexiconEntryCalls: LexiconEntryOptions[] = [];
+
+  async lexiconEntry(opts: LexiconEntryOptions = {}): Promise<Result<LexiconEntryOutcome>> {
+    this.lexiconEntryCalls.push(opts);
+    if (!this.#loaded) return fail("not_loaded", "no project loaded");
+    if (opts.signal?.aborted) return fail("cancelled", "request cancelled");
+    if (this.#data.lexiconEntry) {
+      const res = this.#data.lexiconEntry(opts);
+      return "ok" in res ? res : { ok: true, value: res };
+    }
+    if (this.#data.lexiconEntries === undefined) {
+      return fail("unsupported_op", "this fake has no lexiconEntry");
+    }
+    const lower = (xs?: string[]) => xs?.map((x) => x.toLowerCase()) ?? [];
+    const wantEntries = lower(opts.entryIds);
+    const wantSenses = lower(opts.senseIds);
+    const wantMsas = lower(opts.msaIds);
+    const matched = new Map<string, LexiconEntryItem>();
+    const missingIds: string[] = [];
+    const filterWs = (rec: Record<string, string>) => {
+      if (!opts.glossWs) return rec;
+      const key = opts.glossWs;
+      return key in rec ? { [key]: rec[key] as string } : {};
+    };
+    const project = (e: LexiconEntryItem): LexiconEntryItem =>
+      opts.glossWs
+        ? {
+            ...e,
+            senses: e.senses.map((s) => ({
+              ...s,
+              gloss: filterWs(s.gloss),
+              ...(s.definition !== undefined ? { definition: filterWs(s.definition) } : {}),
+            })),
+          }
+        : e;
+    for (const id of wantEntries) {
+      const hit = this.#data.lexiconEntries.find((e) => e.id.toLowerCase() === id);
+      if (hit) matched.set(hit.id, project(hit));
+      else missingIds.push(id);
+    }
+    for (const id of wantSenses) {
+      const hit = this.#data.lexiconEntries.find((e) =>
+        e.senses.some((s) => s.id.toLowerCase() === id),
+      );
+      if (hit) matched.set(hit.id, project(hit));
+      else missingIds.push(id);
+    }
+    for (const id of wantMsas) {
+      const hit = this.#data.lexiconEntries.find((e) =>
+        e.msas.some((m) => m.id.toLowerCase() === id),
+      );
+      if (hit) matched.set(hit.id, project(hit));
+      else missingIds.push(id);
+    }
+    return {
+      ok: true,
+      value: {
+        entries: [...matched.values()],
+        ...(missingIds.length > 0 ? { missingIds } : {}),
+      },
+    };
+  }
+
   /** Every `lexiconSearch` call made on this fake. */
   readonly lexiconSearchCalls: { query: string; opts: LexiconSearchOptions }[] = [];
 
@@ -749,10 +823,20 @@ export class FakeEngine implements PanGlossEngine {
       if (r.category) counts.category[r.category] = (counts.category[r.category] ?? 0) + 1;
       if (r.slot) counts.slot[r.slot] = (counts.slot[r.slot] ?? 0) + 1;
     }
+    const entrySet = opts.entryGuids
+      ? new Set(opts.entryGuids.map((g) => g.toLowerCase()))
+      : undefined;
+    const senseSet = opts.senseGuids
+      ? new Set(opts.senseGuids.map((g) => g.toLowerCase()))
+      : undefined;
+    const msaSet = opts.msaGuids ? new Set(opts.msaGuids.map((g) => g.toLowerCase())) : undefined;
     const filtered = matchedQuery.filter((r) => {
       if (opts.kind && r.kind !== opts.kind) return false;
       if (opts.category && r.category?.toLowerCase() !== opts.category.toLowerCase()) return false;
       if (opts.slot && r.slot?.toLowerCase() !== opts.slot.toLowerCase()) return false;
+      if (entrySet && (!r.entryGuid || !entrySet.has(r.entryGuid.toLowerCase()))) return false;
+      if (senseSet && (!r.senseGuid || !senseSet.has(r.senseGuid.toLowerCase()))) return false;
+      if (msaSet && (!r.msaGuid || !msaSet.has(r.msaGuid.toLowerCase()))) return false;
       return true;
     });
     const limit = opts.limit ?? 50;
