@@ -1555,8 +1555,10 @@ suite("vern integration on the tam sample", () => {
     );
 
     // The word report carries the reason of each word and per-reason totals that match the view (#544).
+    // Snapshot from the refreshed view so செல்வான்'s +2 tokens after fixing செல்𑌵ான் are included (#560).
+    const afterRows = rowsOf();
     const viewTotals = new Map<string, { words: number; tokens: number }>();
-    for (const r of expectedRows) {
+    for (const r of afterRows) {
       const label = bucketName(bucketText(r.verdict));
       const t = viewTotals.get(label) ?? { words: 0, tokens: 0 };
       t.words += 1;
@@ -1600,11 +1602,11 @@ suite("vern integration on the tam sample", () => {
       "bucket",
       "rule id",
     ]);
-    const bucketOfWord = new Map(expectedRows.map((r) => [r.word, r.verdict.bucket]));
+    const bucketOfWord = new Map(afterRows.map((r) => [r.word, r.verdict.bucket]));
     const tsvWords = tsvRows.slice(1).filter((r) => bucketOfWord.has(r[1] ?? ""));
     assert.strictEqual(
       tsvWords.length,
-      expectedRows.length,
+      afterRows.length,
       "the TSV has a row for every word of the view",
     );
     for (const r of tsvWords) {
