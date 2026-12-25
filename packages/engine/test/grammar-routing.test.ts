@@ -139,15 +139,15 @@ const MIXED = file(
 );
 
 /** The pool's engine for segmenting; screening says `undecided` and confirmation is stubbed to fail, so every screened word stays a hit. */
-const pooled = (e: PanGlossEngine, asked: (words: string[]) => void) => ({
+const pooled = (e: PanGlossEngine, asked: (words: string[], casePolicy?: string) => void) => ({
   get state() {
     return e.state;
   },
   segment: e.segment.bind(e),
   analyze: async () => ({ ok: false as const, error: { code: "stub", message: "no parse here" } }),
   readings: async () => ({ ok: false as const, error: { code: "stub", message: "no parse here" } }),
-  screen: async (_objects: ScreenObject[], words: string[]) => {
-    asked(words);
+  screen: async (_objects: ScreenObject[], words: string[], opts?: { casePolicy?: string }) => {
+    asked(words, opts?.casePolicy);
     return {
       ok: true as const,
       value: {
@@ -166,11 +166,13 @@ const pooled = (e: PanGlossEngine, asked: (words: string[]) => void) => ({
 function routed(maxLoaded = 2) {
   const { pool, created, disposed } = setup(maxLoaded);
   const asked: Record<string, string[]> = {};
+  const policies: Record<string, string | undefined> = {};
   return {
     pool,
     created,
     disposed,
     asked,
+    policies,
     deps: (extra: Partial<Parameters<typeof searchFilesRouted>[0]> = {}) => ({
       catalog,
       defaultProject: SWH,
@@ -178,8 +180,9 @@ function routed(maxLoaded = 2) {
       depsFor: async (project: string) => ({
         ok: true as const,
         value: {
-          engine: pooled(pool.engine(project), (words) => {
+          engine: pooled(pool.engine(project), (words, casePolicy) => {
             asked[project] = words;
+            policies[project] = casePolicy;
           }),
           lexicon,
         },
@@ -339,8 +342,8 @@ describe("a routed search extracts each file once", () => {
   });
 });
 
-describe("a routed search keeps its project's casing rules", () => {
-  it("lowercases a Turkish project's words by Turkish rules", async () => {
+describe("a routed search delegates case policy to PanGloss (#524)", () => {
+  it("sends Turkish words once with casePolicy written-then-lower", async () => {
     const TR = "/cache/tr.fwdata";
     const t = routed();
     const r = await searchFilesRouted(
@@ -349,12 +352,8 @@ describe("a routed search keeps its project's casing rules", () => {
       [file("t.xml", '<p xml:lang="tr">\u0130stanbul I\u015f\u0131k</p>')],
     );
     expect(r.ok).toBe(true);
-    expect(t.asked[TR]).toEqual([
-      "\u0130stanbul",
-      "I\u015f\u0131k",
-      "istanbul",
-      "\u0131\u015f\u0131k",
-    ]);
+    expect(t.asked[TR]).toEqual(["\u0130stanbul", "I\u015f\u0131k"]);
+    expect(t.policies[TR]).toBe("written-then-lower");
   });
 
   it("returns cancelled when the run is aborted before any span routes", async () => {

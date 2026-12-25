@@ -140,11 +140,13 @@ export function mapScreen(reply: ServeResult, words: string[]): Result<ScreenRes
             ? "undecided"
             : "no";
     const reason = reasons[QUERY_NAME] ?? status.code;
+    const form = raw.form === "written" || raw.form === "lowercase" ? raw.form : undefined;
     rows.push({
       index: at,
       wordform: words[at] as string,
       answer,
       ...(answer === "undecided" && typeof reason === "string" ? { reason } : {}),
+      ...(form !== undefined ? { form } : {}),
     });
   }
   return { ok: true, value: { rows, status } };

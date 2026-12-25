@@ -8,6 +8,7 @@ import { parseTranscript } from "../src/fake-pangloss.ts";
 import { mapLexiconSuppliedRoots } from "../src/lexicon-supplied-roots.ts";
 import { EnginePool } from "../src/pool.ts";
 import type { LexiconDocument } from "../src/roots/types.ts";
+import { mapScreen } from "../src/screen.ts";
 import { ServeClient, ServeError, type ServeResult } from "../src/serve-client.ts";
 import { ServeEngine } from "../src/serve-engine.ts";
 import { mapStems } from "../src/stems.ts";
@@ -384,5 +385,80 @@ describe("PanGloss v0.53.0 #1749 stems groupByStem + wordCounts + candidates", (
         ["dad", 1, 5],
       ]);
     }
+  });
+});
+
+describe("PanGloss v0.53.0 #1584 screen casePolicy and row form", () => {
+  it("maps ScreenRow.form and keys CachingEngine.screen on casePolicy", async () => {
+    const mapped = mapScreen(
+      {
+        id: "1",
+        type: "result",
+        queries: { q: { status: "followed", members: [] } },
+        rows: [
+          { index: 0, wordform: "Sokwemtu", uses: ["q"], form: "lowercase" },
+          { index: 1, wordform: "sokwemtu", uses: ["q"], form: "written" },
+          { index: 2, wordform: "Zzz" },
+        ],
+      },
+      ["Sokwemtu", "sokwemtu", "Zzz"],
+    );
+    expect(mapped).toEqual({
+      ok: true,
+      value: {
+        status: { state: "followed", members: [] },
+        rows: [
+          { index: 0, wordform: "Sokwemtu", answer: "maybe", form: "lowercase" },
+          { index: 1, wordform: "sokwemtu", answer: "maybe", form: "written" },
+          { index: 2, wordform: "Zzz", answer: "no" },
+        ],
+      },
+    });
+
+    const f = new FakeEngine({
+      analyses: {
+        selu: {
+          word: "selu",
+          detail: "full",
+          status: "ok",
+          capped: false,
+          guessed: false,
+          workSteps: 1,
+          elapsedMs: 1,
+          analyses: [
+            {
+              id: "a-selu",
+              index: 0,
+              surface: "selu",
+              guessed: false,
+              morphs: [
+                {
+                  form: "selu",
+                  formWs: "en",
+                  headword: "selu",
+                  gloss: "go",
+                  glossWs: "en",
+                  kind: "stem",
+                  guessed: false,
+                  entryId: "e1",
+                  formId: "f1",
+                  msaId: "m1",
+                },
+              ],
+            },
+          ],
+        },
+      },
+      known: [],
+    });
+    await f.loadProject("/fake");
+    const c = new CachingEngine(f);
+    const objs = [{ kind: "root" as const, id: "e1" }];
+    const exact = await c.screen(objs, ["Selu"], { casePolicy: "exact" });
+    const folded = await c.screen(objs, ["Selu"], { casePolicy: "written-then-lower" });
+    expect(exact.ok && exact.value.rows).toEqual([{ index: 0, wordform: "Selu", answer: "no" }]);
+    expect(folded.ok && folded.value.rows).toEqual([
+      { index: 0, wordform: "Selu", answer: "maybe", form: "lowercase" },
+    ]);
   });
 });

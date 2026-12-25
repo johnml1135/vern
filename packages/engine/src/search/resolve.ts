@@ -180,7 +180,10 @@ export function resolveQuery(
 }
 
 /** Collects `root.class:` and non-ambiguous gloss lookups in a query so `lexiconSuppliedRoots` can be queried fresh. */
-function queryLookups(q: unknown, lexicon: Lexicon): { kind: "category" | "gloss"; token: string }[] {
+function queryLookups(
+  q: unknown,
+  lexicon: Lexicon,
+): { kind: "category" | "gloss"; token: string }[] {
   if (!isObj(q) || q.where === undefined) return [];
   const where = q.where;
   const branches: unknown[] = isObj(where) && Array.isArray(where.or) ? where.or : [where];

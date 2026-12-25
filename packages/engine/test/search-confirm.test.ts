@@ -386,25 +386,48 @@ describe("confirming every survivor (#221)", () => {
     });
   });
 
-  it("falls back to the lowercase form when the word as written parses to no", async () => {
-    const { engine, parses } = engineWith((w) => (w === "Selu" ? "no" : "uses"));
+  it("uses parse casePolicy written-then-lower in a single call and marks lowercase hits (#524)", async () => {
+    const { engine } = engineWith();
+    const policies: (string | undefined)[] = [];
+    const parses: string[] = [];
+    const readings: PanGlossEngine["readings"] = async (word, opts) => {
+      parses.push(word);
+      policies.push(opts?.casePolicy);
+      return {
+        ok: true,
+        value: {
+          word,
+          status: "ok",
+          capped: false,
+          unavailable: 0,
+          form: "lowercase",
+          readings: [[{ form: "f", msa: "m" }]],
+        },
+      };
+    };
     const latin = vernacularFilter(["en"], () => ({ default: "en" }));
     const screenAll: PanGlossEngine["screen"] = async (_o, words) => ({
       ok: true,
       value: {
-        rows: words.map((wordform, index) => ({ index, wordform, answer: "maybe" as const })),
+        rows: words.map((wordform, index) => ({
+          index,
+          wordform,
+          answer: "maybe" as const,
+          form: "lowercase" as const,
+        })),
         status: { state: "followed", members: [] },
       },
     });
     const r = await searchWorkspaceStream(
-      { engine: { ...engine, screen: screenAll }, lexicon },
+      { engine: { ...engine, screen: screenAll, readings }, lexicon },
       QUERY,
       [{ path: "a.txt", size: 5, read: () => "Selu\n" }],
       { vernacular: latin },
     );
     expect(r.ok).toBe(true);
     if (!r.ok) return;
-    expect(parses).toEqual(["Selu", "selu"]);
+    expect(parses).toEqual(["Selu"]);
+    expect(policies).toEqual(["written-then-lower"]);
     expect(r.value.hits).toMatchObject([
       { wordform: "Selu", answer: "confirmed", via: "lowercase" },
     ]);

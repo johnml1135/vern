@@ -145,6 +145,12 @@ export interface ScreenObject {
 /** The screen's answer for one wordform and the query: `no` is proof, `maybe` is not excluded, `undecided` is unproven. */
 export type QueryAnswer = "maybe" | "no" | "undecided";
 
+/** Options for `screen` (`PanGloss #1584` adds `casePolicy` in v0.53.0). */
+export interface ScreenOptions extends RequestOptions {
+  /** `written-then-lower` or `exact`; absent screens words exactly as written with no text policy. */
+  casePolicy?: CasePolicy;
+}
+
 /**
  * The answer for one wordform. `index` is its position in the list sent. The wire's `rows[].queries.<name>`
  * is `answer`; its row-level `outcome` (yes/no/undecided) is the plain screen's and is not read.
@@ -155,6 +161,8 @@ export interface ScreenRow {
   answer: QueryAnswer;
   /** Present for `undecided`: the screen's stable reason code. */
   reason?: string;
+  /** With a request's `casePolicy`, on a row not ruled out: which form of the word answered (`PanGloss #1584`). */
+  form?: CaseForm;
 }
 
 /** One queried object as the screen resolved it (the summary's `queries.<name>.members`). */

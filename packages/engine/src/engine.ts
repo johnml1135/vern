@@ -23,6 +23,7 @@ import type {
   RequestOptions,
   Result,
   ScreenObject,
+  ScreenOptions,
   ScreenResult,
   SegmentRequest,
   SegmentResult,
@@ -73,7 +74,7 @@ export interface PanGlossEngine {
   screen(
     objects: ScreenObject[],
     words: string[],
-    opts?: RequestOptions,
+    opts?: ScreenOptions,
   ): Promise<Result<ScreenResult>>;
   /**
    * PanGloss's `segment` op: which characters form or join words, and the words of a text, judged by

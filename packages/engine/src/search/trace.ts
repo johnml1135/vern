@@ -47,6 +47,7 @@ export async function traceHits(
     const r = await traceWord(lane.deps, lane.objects, untraced.form, {
       ...(signal ? { signal } : {}),
       restrict: lane.restrict,
+      casePolicy: "written-then-lower",
     });
     if (!r.ok) return r;
     hit.analyses = r.value;

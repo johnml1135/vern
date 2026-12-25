@@ -262,7 +262,7 @@ const KNOWN_FIELDS: Record<string, readonly string[]> = {
     "costTable",
   ],
   segment: ["mode", "lang", "chars", "text", "spans", "offsetMap", "hyphens"],
-  screen: ["words", "queries"],
+  screen: ["words", "queries", "casePolicy"],
   stems: ["words", "limit", "timeoutMs", "word", "stem", "class", "groupByStem", "wordCounts"],
   lexicon: ["document"],
   lexiconSuppliedRoots: [

@@ -48,6 +48,7 @@ import type {
   RequestOptions,
   Result,
   ScreenObject,
+  ScreenOptions,
   ScreenResult,
   SegmentRequest,
   SegmentResult,
@@ -726,7 +727,7 @@ export class ServeEngine implements PanGlossEngine {
   async screen(
     objects: ScreenObject[],
     words: string[],
-    opts: RequestOptions = {},
+    opts: ScreenOptions = {},
   ): Promise<Result<ScreenResult>> {
     if (objects.length === 0) return fail("bad_request", "a query needs at least one object");
     for (const w of words) {
@@ -752,7 +753,11 @@ export class ServeEngine implements PanGlossEngine {
       for (const batch of screenBatches(words)) {
         const reply = await client.request(
           "screen",
-          { words: batch, queries: [{ name: QUERY_NAME, objects }] },
+          {
+            words: batch,
+            queries: [{ name: QUERY_NAME, objects }],
+            ...(opts.casePolicy !== undefined ? { casePolicy: opts.casePolicy } : {}),
+          },
           requestOptions(opts),
         );
         const mapped = mapScreen(reply, batch);

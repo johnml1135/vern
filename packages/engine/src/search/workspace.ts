@@ -173,17 +173,6 @@ export interface SearchLimits {
   maxConfirm?: number;
 }
 
-/** Lowercase by the vernacular's own casing rules (Turkish İ and I), composed to NFC; a tag the runtime rejects means no locale. */
-export function lowerCase(w: string, tag: string | undefined): string {
-  let l: string;
-  try {
-    l = tag ? w.toLocaleLowerCase(tag) : w.toLowerCase();
-  } catch {
-    l = w.toLowerCase();
-  }
-  return l.normalize("NFC");
-}
-
 export const DEFAULT_MAX_WORDFORMS = 20_000;
 
 export const ORDER = { confirmed: 0, maybe: 1, undecided: 2, no: 3 } as const;

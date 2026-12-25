@@ -48,6 +48,7 @@ import type {
   RequestOptions,
   Result,
   ScreenObject,
+  ScreenOptions,
   ScreenResult,
   ScriptFix,
   SegmentRequest,
@@ -319,10 +320,22 @@ export class FakeEngine implements PanGlossEngine {
   async screen(
     objects: ScreenObject[],
     words: string[],
-    opts: RequestOptions = {},
+    opts: ScreenOptions = {},
   ): Promise<Result<ScreenResult>> {
     if (!this.#loaded) return fail("not_loaded", "no project loaded");
     if (opts.signal?.aborted) return fail("cancelled", "request cancelled");
+    const rowFor = (w: string): { answer: "maybe" | "no" | "undecided"; reason?: string } => {
+      const known = this.#data.analyses[w];
+      if (!known) {
+        return this.#data.known.includes(w)
+          ? { answer: "undecided", reason: "fake.no-analysis" }
+          : { answer: "no" };
+      }
+      const uses = known.analyses.some((a) =>
+        a.morphs.some((m) => objects.some((o) => morphMatches(m, o))),
+      );
+      return { answer: uses ? "maybe" : "no" };
+    };
     return {
       ok: true,
       value: {
@@ -331,16 +344,18 @@ export class FakeEngine implements PanGlossEngine {
             ? { state: "refused", code: "construct.phonology-rules", members: [] }
             : { state: "followed", members: [] },
         rows: words.map((wordform, index) => {
-          const known = this.#data.analyses[wordform];
-          if (!known) {
-            return this.#data.known.includes(wordform)
-              ? { index, wordform, answer: "undecided" as const, reason: "fake.no-analysis" }
-              : { index, wordform, answer: "no" as const };
+          const own = rowFor(wordform);
+          if (opts.casePolicy === undefined) return { index, wordform, ...own };
+          if (own.answer !== "no") return { index, wordform, ...own, form: "written" as const };
+          if (opts.casePolicy === "written-then-lower") {
+            const lower = wordform.toLowerCase();
+            if (lower !== wordform) {
+              const low = rowFor(lower);
+              if (low.answer !== "no")
+                return { index, wordform, ...low, form: "lowercase" as const };
+            }
           }
-          const uses = known.analyses.some((a) =>
-            a.morphs.some((m) => objects.some((o) => morphMatches(m, o))),
-          );
-          return { index, wordform, answer: uses ? ("maybe" as const) : ("no" as const) };
+          return { index, wordform, ...own };
         }),
       },
     };

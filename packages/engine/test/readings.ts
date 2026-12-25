@@ -15,6 +15,7 @@ export function readingsFrom(engine: Pick<PanGlossEngine, "analyze">): {
     async readings(word, opts) {
       const r = await engine.analyze(word, {
         detail: "full",
+        ...(opts?.casePolicy !== undefined ? { casePolicy: opts.casePolicy } : {}),
         ...(opts?.signal ? { signal: opts.signal } : {}),
       });
       if (!r.ok) return r;
@@ -27,6 +28,7 @@ export function readingsFrom(engine: Pick<PanGlossEngine, "analyze">): {
           status: r.value.status,
           capped: r.value.capped,
           unavailable: 0,
+          ...(r.value.form !== undefined ? { form: r.value.form } : {}),
           readings: r.value.analyses.map((a) =>
             a.morphs.map((m) => ({
               form: m.formId,

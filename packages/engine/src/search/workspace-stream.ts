@@ -15,7 +15,6 @@ import { findWordformsIn, type Occurrence, routeSpans } from "./occurrences.ts";
 import { type ResolvedQuery, type ResolvedToken, resolveQueryWithSupplied } from "./resolve.ts";
 import { confirmWord, type SearchCounts, screenMorphemes, traceWord } from "./search.ts";
 import {
-  lowerCase,
   ORDER,
   type ProjectSearchTotals,
   type RoutedSearchDeps,
@@ -98,15 +97,14 @@ interface Lane {
   resolved: ResolvedQuery;
   vernacular?: VernacularFilter;
   scripts: string[];
-  tag: string | undefined;
   /** Every distinct wordform given to this lane (screened or pending), so a later file's copy is only counted. */
   seen: Set<string>;
   /** Wordforms waiting for the next batch, with their places. */
   pending: Map<string, { occurrences: Occurrence[]; count: number; perFile: Map<string, number> }>;
   /** What the screen did not rule out: the only wordforms that keep their places. */
   hits: Map<string, WorkspaceHit>;
-  /** The hits no parse has settled yet, with what the screen said of the word as written and of its lowercase form. */
-  survivors: Map<string, Survivor>;
+  /** The hits no parse has settled yet. */
+  survivors: Set<string>;
   /** The screen's objects for this lane's query, once a batch was screened. */
   objects?: ScreenObject[];
   /** Distinct wordforms the wordform limit left out of this lane (to say how many words, not only tokens). */
@@ -117,13 +115,6 @@ interface Lane {
   deadlineSettled: number;
   confirmSurvivors: number;
   confirmParsed: number;
-}
-
-interface Survivor {
-  /** The word as written survived the screen. */
-  own: boolean;
-  /** Its lowercase form (a different word) did. */
-  lower: boolean;
 }
 
 interface Source {
@@ -276,35 +267,32 @@ async function runStream(
   async function flush(lane: Lane): Promise<Result<void>> {
     if (lane.pending.size === 0) return { ok: true, value: undefined };
     const words = [...lane.pending.keys()];
-    const lower = (w: string) => lowerCase(w, lane.tag);
-    // Spell-checker case policy: a capitalised word is also screened in lowercase, and the lowercase
-    // answer stands for it when its own is `no`. The extra forms are screened, never reported.
-    const sent = [...new Set([...words, ...words.map(lower)])];
-    const r = await screenMorphemes(lane.deps, lane.resolved.query, sent, signal);
+    // PanGloss owns case policy (ADR 0002, #1584): screen written then lowercase in one request.
+    const r = await screenMorphemes(
+      lane.deps,
+      lane.resolved.query,
+      words,
+      signal,
+      "written-then-lower",
+    );
     if (!r.ok) return r;
     lane.objects = r.value.objects;
     deadlineSettled += r.value.deadlineSettled;
     lane.deadlineSettled += r.value.deadlineSettled;
-    const rows = new Map(r.value.rows.map((row) => [row.wordform, row]));
-    for (const w of words) {
-      const own = rows.get(w);
-      const low = rows.get(lower(w));
-      const ownLives = own !== undefined && own.answer !== "no";
-      const lowLives = low !== undefined && low.answer !== "no" && lower(w) !== w;
-      // The word as written stands for itself; its lowercase form stands in only when the word's own answer is no.
-      const stand = ownLives ? own : lowLives ? low : undefined;
-      if (!stand || stand.answer === "no") {
+    for (const row of r.value.rows) {
+      if (row.answer === "no") {
         lane.counts.no++;
         continue;
       }
+      const w = row.wordform;
       const f = lane.pending.get(w);
-      lane.counts[stand.answer]++;
-      lane.survivors.set(w, { own: ownLives, lower: lowLives });
+      lane.counts[row.answer]++;
+      lane.survivors.add(w);
       lane.hits.set(w, {
         wordform: w,
-        answer: stand.answer,
+        answer: row.answer,
         analyses: [],
-        ...(ownLives ? {} : { via: "lowercase" as const }),
+        ...(row.form === "lowercase" ? { via: "lowercase" as const } : {}),
         occurrences: f?.occurrences ?? [],
         occurrenceCount: f?.count ?? 0,
         perFile: Object.fromEntries(f?.perFile ?? []),
@@ -328,6 +316,7 @@ async function runStream(
       const r = await traceWord(lane.deps, lane.objects, untraced.form, {
         ...(signal ? { signal } : {}),
         restrict: lane.resolved.restrict,
+        casePolicy: "written-then-lower",
       });
       if (!r.ok) break;
       // The hit may have been traced meanwhile by an earlier, overlapping request.
@@ -362,7 +351,7 @@ async function runStream(
     for (const lane of lanes.values()) {
       lane.confirmSurvivors = lane.survivors.size;
       lane.confirmParsed = 0;
-      for (const word of lane.survivors.keys()) queue.push({ lane, word });
+      for (const word of lane.survivors) queue.push({ lane, word });
     }
     const count = (item: { lane: Lane; word: string }) =>
       item.lane.hits.get(item.word)?.occurrenceCount ?? 0;
@@ -372,8 +361,7 @@ async function runStream(
     progress();
     for (const [at, { lane, word }] of queue.entries()) {
       const hit = lane.hits.get(word);
-      const surv = lane.survivors.get(word);
-      if (!hit || !surv || !lane.objects) continue;
+      if (!hit || !lane.survivors.has(word) || !lane.objects) continue;
       if (signal?.aborted || budget <= 0) {
         // Everything from here on is unparsed.
         const why = signal?.aborted ? "confirm.stopped" : "confirm.limit";
@@ -384,55 +372,38 @@ async function runStream(
         }
         break;
       }
-      const tries = [
-        ...(surv.own ? [word] : []),
-        ...(surv.lower ? [lowerCase(word, lane.tag)] : []),
-      ];
-      let settled = false;
-      let cutShort = false;
-      for (const form of tries) {
-        if (budget <= 0) {
-          cutShort = true;
-          break;
+      budget--;
+      const c = await confirmWord(lane.deps, lane.objects, word, {
+        ...(signal ? { signal } : {}),
+        restrict: lane.resolved.restrict,
+        trace: false,
+        casePolicy: "written-then-lower",
+      });
+      if (!c.ok) {
+        // A cancel in flight: this word stays unparsed with the rest.
+        if (c.error.code !== "cancelled") return c;
+        stopped = true;
+        for (const rest of queue.slice(at)) {
+          const h = rest.lane.hits.get(rest.word);
+          if (h) h.reason = "confirm.stopped";
         }
-        budget--;
-        const c = await confirmWord(lane.deps, lane.objects, form, {
-          ...(signal ? { signal } : {}),
-          restrict: lane.resolved.restrict,
-          trace: false,
-        });
-        if (!c.ok) {
-          // A cancel in flight: this word stays unparsed with the rest.
-          if (c.error.code !== "cancelled") return c;
-          stopped = true;
-          for (const rest of queue.slice(at)) {
-            const h = rest.lane.hits.get(rest.word);
-            if (h) h.reason = "confirm.stopped";
-          }
-          return { ok: true, value: undefined };
-        }
-        if (c.value.kind === "no") continue; // the lowercase form, if it survived, is tried next
-        if (form === word) delete hit.via;
-        else hit.via = "lowercase";
-        settled = true;
+        return { ok: true, value: undefined };
+      }
+      if (c.value.kind === "no") {
+        lane.counts[hit.answer]--;
+        lane.counts.no++;
+        lane.hits.delete(word);
+      } else {
+        if (c.value.form === "lowercase") hit.via = "lowercase";
+        else if (c.value.form === "written") delete hit.via;
         if (c.value.kind === "used") {
           lane.counts[hit.answer]--;
           lane.counts.confirmed++;
           hit.answer = "confirmed";
           hit.analyses = c.value.analyses;
-          hit.untraced = { form };
+          hit.untraced = { form: word };
           delete hit.reason;
         } else hit.reason = c.value.reason;
-        break;
-      }
-      if (!settled) {
-        if (cutShort) hit.reason = "confirm.limit";
-        else {
-          // Every form was parsed and none uses the queried object: not a hit.
-          lane.counts[hit.answer]--;
-          lane.counts.no++;
-          lane.hits.delete(word);
-        }
       }
       lane.survivors.delete(word);
       lane.confirmParsed++;
@@ -578,11 +549,10 @@ const newLane = (
   resolved,
   ...(vernacular ? { vernacular } : {}),
   scripts: scriptsOfTags(vernacular?.tags ?? []),
-  tag: vernacular?.tags[0],
   seen: new Set(),
   pending: new Map(),
   hits: new Map(),
-  survivors: new Map(),
+  survivors: new Set(),
   omitted: new Set(),
   counts: { confirmed: 0, maybe: 0, no: 0, undecided: 0 },
   truncated: 0,

@@ -27,6 +27,7 @@ import type {
   RequestOptions,
   Result,
   ScreenObject,
+  ScreenOptions,
   ScreenResult,
   SegmentRequest,
   SegmentResult,
@@ -103,11 +104,11 @@ export class CachingEngine implements PanGlossEngine {
   async screen(
     objects: ScreenObject[],
     words: string[],
-    opts?: RequestOptions,
+    opts?: ScreenOptions,
   ): Promise<Result<ScreenResult>> {
     const identity = this.#identity();
     if (identity === undefined) return this.#inner.screen(objects, words, opts);
-    const key = JSON.stringify([objects, words]);
+    const key = JSON.stringify([objects, words, opts?.casePolicy ?? null]);
     const hit = this.#screens.get(key);
     if (hit) {
       this.#screens.delete(key);

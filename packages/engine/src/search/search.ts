@@ -1,9 +1,11 @@
+import type { CasePolicy } from "../config/types.ts";
 import type { PanGlossEngine } from "../engine.ts";
 import { fail } from "../internal/util.ts";
 import type { LexiconDocument } from "../roots/types.ts";
 import { BUILD_DEADLINE, joinScreens, screenCannotAnswer } from "../screen.ts";
 import {
   type Analysis,
+  type CaseForm,
   type QueryStatus,
   type Result,
   type ScreenObject,
@@ -54,6 +56,7 @@ async function screenSplitting(
   words: string[],
   signal: AbortSignal | undefined,
   tally: { settled: number },
+  casePolicy?: CasePolicy,
 ): Promise<Result<ScreenResult>> {
   const leaves: { rows: ScreenRow[]; status?: QueryStatus }[] = [];
   let budget = 2 * Math.ceil(Math.log2(Math.max(words.length, 2))) + 8;
@@ -77,6 +80,7 @@ async function screenSplitting(
     budget--;
     const r = await engine.screen(objects, part, {
       lane: "background",
+      ...(casePolicy !== undefined ? { casePolicy } : {}),
       ...(signal ? { signal } : {}),
     });
     if (r.ok) {
@@ -142,12 +146,20 @@ export async function screenMorphemes(
   query: unknown,
   wordforms: string[],
   signal?: AbortSignal,
+  casePolicy?: CasePolicy,
 ): Promise<Result<Screened>> {
   const compiled = compileQuery(query);
   if (!compiled.ok) return compiled;
   const objects = compiled.value;
   const tally = { settled: 0 };
-  const screened = await screenSplitting(deps.engine, objects, wordforms, signal, tally);
+  const screened = await screenSplitting(
+    deps.engine,
+    objects,
+    wordforms,
+    signal,
+    tally,
+    casePolicy,
+  );
   if (!screened.ok) return screened;
   const { rows, status } = screened.value;
   // An Added stem is absent from the screen's grammar, which then leaves words open for the parse (PanGloss#1582).
@@ -173,11 +185,11 @@ export async function screenMorphemes(
 /** What a parse of one survivor settled. */
 export type Confirmed =
   /** A reading of the word uses a queried object; `analyses` are the traced ones that do (empty when the trace failed). */
-  | { kind: "used"; analyses: Analysis[] }
+  | { kind: "used"; analyses: Analysis[]; form?: CaseForm }
   /** The parse finished and no reading uses it. */
   | { kind: "no" }
   /** The parse failed or did not finish: the screen's answer stands, with this reason. */
-  | { kind: "kept"; reason: string };
+  | { kind: "kept"; reason: string; form?: CaseForm };
 
 export interface ConfirmOptions {
   signal?: AbortSignal | undefined;
@@ -188,6 +200,8 @@ export interface ConfirmOptions {
   trace?: boolean | undefined;
   /** Entries whose matches count only through these MSAs (lowercase ids); see `resolveQuery`. */
   restrict?: ReadonlyMap<string, ReadonlySet<string>> | undefined;
+  /** Case policy forwarded to `parse` (`PanGloss #1584`). */
+  casePolicy?: CasePolicy | undefined;
 }
 
 /**
@@ -198,12 +212,13 @@ export async function traceWord(
   deps: Pick<SearchDeps, "engine" | "addedStems">,
   objects: ScreenObject[],
   wordform: string,
-  opts: Pick<ConfirmOptions, "signal" | "restrict"> = {},
+  opts: Pick<ConfirmOptions, "signal" | "restrict" | "casePolicy"> = {},
 ): Promise<Result<Analysis[]>> {
   const { signal } = opts;
   const traced = await deps.engine.analyze(wordform, {
     detail: "full",
     lane: "background",
+    ...(opts.casePolicy !== undefined ? { casePolicy: opts.casePolicy } : {}),
     ...(signal ? { signal } : {}),
   });
   if (signal?.aborted) return fail("cancelled", "search cancelled");
@@ -228,25 +243,41 @@ export async function confirmWord(
   const { signal } = opts;
   const parsed = await deps.engine.readings(wordform, {
     lane: "background",
+    ...(opts.casePolicy !== undefined ? { casePolicy: opts.casePolicy } : {}),
     ...(signal ? { signal } : {}),
   });
   if (signal?.aborted) return fail("cancelled", "search cancelled");
   if (!parsed.ok)
     return { ok: true, value: { kind: "kept", reason: `confirm.${parsed.error.code}` } };
+  const form = parsed.value.form;
   const used = parsed.value.readings.some((r) =>
     readingUses(r, objects, (f) => deps.lexicon.entryOfForm(f), opts.restrict),
   );
   if (used) {
-    if (opts.trace === false) return { ok: true, value: { kind: "used", analyses: [] } };
+    if (opts.trace === false)
+      return {
+        ok: true,
+        value: { kind: "used", analyses: [], ...(form !== undefined ? { form } : {}) },
+      };
     const traced = await traceWord(deps, objects, wordform, opts);
     if (!traced.ok) return traced;
-    return { ok: true, value: { kind: "used", analyses: traced.value } };
+    return {
+      ok: true,
+      value: { kind: "used", analyses: traced.value, ...(form !== undefined ? { form } : {}) },
+    };
   }
   if (
     parsed.value.capped ||
     parsed.value.unavailable > 0 ||
     !SETTLED_STATUSES.includes(parsed.value.status)
   )
-    return { ok: true, value: { kind: "kept", reason: "confirm.incomplete" } };
+    return {
+      ok: true,
+      value: {
+        kind: "kept",
+        reason: "confirm.incomplete",
+        ...(form !== undefined ? { form } : {}),
+      },
+    };
   return { ok: true, value: { kind: "no" } };
 }

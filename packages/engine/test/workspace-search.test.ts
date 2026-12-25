@@ -403,34 +403,72 @@ describe("searchFiles", () => {
   }
   /** Answers by wordform, and records what it was asked. */
   const screenOf = (answers: Record<string, QueryAnswer>) => {
-    const asked: { objects: unknown; words: string[] } = { objects: undefined, words: [] };
-    const screen: PanGlossEngine["screen"] = async (objects, words) => {
+    const asked: { objects: unknown; words: string[]; casePolicy?: string } = {
+      objects: undefined,
+      words: [],
+    };
+    const screen: PanGlossEngine["screen"] = async (objects, words, opts) => {
       asked.objects = objects;
       asked.words = words;
+      if (opts?.casePolicy !== undefined) asked.casePolicy = opts.casePolicy;
       return {
         ok: true,
         value: {
-          rows: words.map((wordform, index) => ({
-            index,
-            wordform,
-            answer: answers[wordform] ?? "no",
-          })),
+          rows: words.map((wordform, index) => {
+            const own = answers[wordform];
+            if (own !== undefined) {
+              return {
+                index,
+                wordform,
+                answer: own,
+                ...(opts?.casePolicy !== undefined && own !== "no"
+                  ? { form: "written" as const }
+                  : {}),
+              };
+            }
+            if (opts?.casePolicy === "written-then-lower") {
+              const lower = wordform.toLowerCase();
+              const low = lower !== wordform ? answers[lower] : undefined;
+              if (low !== undefined && low !== "no") {
+                return { index, wordform, answer: low, form: "lowercase" as const };
+              }
+            }
+            return { index, wordform, answer: "no" as const };
+          }),
           status: { state: "followed", members: [] },
         },
       };
     };
     return { screen, asked };
   };
-  /** The transcript engine's `analyze` and `segment`, with the screen under test. */
-  const withScreen = (e: ServeEngine, screen: PanGlossEngine["screen"]) => ({
-    get state() {
-      return e.state;
-    },
-    analyze: e.analyze.bind(e),
-    ...readingsFrom(e),
-    segment: e.segment.bind(e),
-    screen,
-  });
+  /** The transcript engine's `analyze` and `segment`, with the screen under test and `written-then-lower` fallback. */
+  const withScreen = (e: ServeEngine, screen: PanGlossEngine["screen"]) => {
+    const analyze: PanGlossEngine["analyze"] = async (word, opts) => {
+      // The recorded Indonesian transcript has no `casePolicy` field, so strip it for exact replay
+      // and fall back to lowercase when `written-then-lower` asks for an unrecorded capitalised form.
+      const { casePolicy, ...rest } = opts ?? {};
+      const exact = await e.analyze(word, rest);
+      if ((exact.ok && exact.value.status !== "no-parse") || casePolicy !== "written-then-lower") {
+        return exact.ok && casePolicy !== undefined
+          ? { ok: true, value: { ...exact.value, form: "written" } }
+          : exact;
+      }
+      const lower = word.toLowerCase();
+      if (lower === word) return exact;
+      const low = await e.analyze(lower, rest);
+      if (!low.ok) return exact;
+      return { ok: true, value: { ...low.value, word, form: "lowercase" } };
+    };
+    return {
+      get state() {
+        return e.state;
+      },
+      analyze,
+      ...readingsFrom({ analyze }),
+      segment: e.segment.bind(e),
+      screen,
+    };
+  };
 
   it("resolves a gloss, screens the distinct wordforms and attaches occurrences", async () => {
     const { screen, asked } = screenOf({ membaca: "maybe", bacaan: "undecided" });
@@ -480,7 +518,7 @@ describe("searchFiles", () => {
       state: {
         ...base.state,
         ...(base.state.kind === "ready"
-          ? { capabilities: [...base.state.capabilities, "lexiconSuppliedRoots"] }
+          ? { capabilities: [...(base.state.capabilities ?? []), "lexiconSuppliedRoots"] }
           : {}),
       },
       lexiconSuppliedRoots: async (opts: { class?: string; gloss?: string }) => ({
@@ -527,7 +565,7 @@ describe("searchFiles", () => {
       state: {
         ...base.state,
         ...(base.state.kind === "ready"
-          ? { capabilities: [...base.state.capabilities, "lexiconSuppliedRoots"] }
+          ? { capabilities: [...(base.state.capabilities ?? []), "lexiconSuppliedRoots"] }
           : {}),
       },
       lexiconSuppliedRoots: async () => ({
@@ -590,14 +628,15 @@ describe("searchFiles", () => {
     expect(r.ok && r.value).toMatchObject({ wordforms: 2, truncated: 1 });
   });
 
-  it("tries the lowercase form of a capitalised word the grammar does not accept", async () => {
+  it("delegates case folding of capitalised words to PanGloss casePolicy written-then-lower (#524)", async () => {
     const { screen, asked } = screenOf({ membaca: "maybe" });
     const r = await searchFiles(
       { engine: withScreen(await engine(), screen), lexicon },
       { version: "motif.query.v2", from: "wordforms", where: { morph: `entry:${ROOT_BACA}` } },
       [{ path: "a.txt", text: "Membaca buku\nXqzvk" }],
     );
-    expect(asked.words).toEqual(["Membaca", "buku", "Xqzvk", "membaca", "xqzvk"]);
+    expect(asked.words).toEqual(["Membaca", "buku", "Xqzvk"]);
+    expect(asked.casePolicy).toBe("written-then-lower");
     expect(r.ok).toBe(true);
     if (!r.ok) return;
     // Reported under the surface form as written, with its place.
@@ -605,6 +644,7 @@ describe("searchFiles", () => {
     expect(r.value.hits[0]).toMatchObject({
       wordform: "Membaca",
       answer: "confirmed",
+      via: "lowercase",
       occurrenceCount: 1,
       occurrences: [{ path: "a.txt", line: 0, column: 0 }],
     });
@@ -647,7 +687,7 @@ describe("searchFiles", () => {
     expect(r).toMatchObject({ ok: false, error: { code: "cancelled" } });
   });
 
-  it("tries a Turkish word's lowercase under the vernacular's own casing rules", async () => {
+  it("sends Turkish words once with casePolicy written-then-lower so PanGloss owns casing rules (#524)", async () => {
     const { screen, asked } = screenOf({});
     await searchFiles(
       { engine: withScreen(await engine(), screen), lexicon },
@@ -655,15 +695,11 @@ describe("searchFiles", () => {
       [{ path: "a.txt", text: "\u0130stanbul I\u015f\u0131k" }],
       { vernacular: vern("tr") },
     );
-    expect(asked.words).toEqual([
-      "\u0130stanbul",
-      "I\u015f\u0131k",
-      "istanbul",
-      "\u0131\u015f\u0131k",
-    ]);
+    expect(asked.words).toEqual(["\u0130stanbul", "I\u015f\u0131k"]);
+    expect(asked.casePolicy).toBe("written-then-lower");
   });
 
-  it("composes the lowercase form to NFC, and falls back when the tag is not valid", async () => {
+  it("sends NFD words once with casePolicy written-then-lower so PanGloss owns normalization (#524)", async () => {
     const { screen, asked } = screenOf({});
     await searchFiles(
       { engine: withScreen(await engine(), screen), lexicon },
@@ -671,7 +707,8 @@ describe("searchFiles", () => {
       [{ path: "a.txt", text: "E\u0301cole" }],
       { vernacular: vern("not a tag") },
     );
-    expect(asked.words).toEqual(["E\u0301cole", "\u00e9cole"]);
+    expect(asked.words).toEqual(["E\u0301cole"]);
+    expect(asked.casePolicy).toBe("written-then-lower");
   });
 
   it("marks a hit that stands on the lowercase answer", async () => {
