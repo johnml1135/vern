@@ -721,4 +721,23 @@ describe("RootFinderController and rows of a project it no longer shows (#654)",
       "Vern roots: Ignored 1 word in another project, the project shown before.",
     );
   });
+
+  it("keeps NFD workspace words when PanGloss returns NFC candidate words, and settles them cleanly", async () => {
+    const nfd = "a\u0301d";
+    const nfc = "\u00e1d";
+    const { c } = await setup(
+      {
+        stems: { [nfd]: [choice(nfc)] },
+        known: [],
+      },
+      {
+        prepare: async () => ({ ok: true, value: [factsOfClass(nfd, 4, "unknown")] }),
+      },
+    );
+    await c.run();
+    expect(c.state().rows.map((r) => [r.stem, r.wordCount, r.tokens])).toEqual([[nfc, 1, 4]]);
+    expect(c.state().rows[0]?.words.map((w) => w.word)).toEqual([nfc]);
+    await c.ignore("/p", [nfc]);
+    expect(c.state().rows).toEqual([]);
+  });
 });

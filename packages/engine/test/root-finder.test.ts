@@ -109,12 +109,52 @@ describe("mergeStemCandidates", () => {
     expect(a.map((r) => r.stem)).toEqual(["a", "b"]);
     expect(b.map((r) => r.stem)).toEqual(["a", "b"]);
   });
+
+  it("ranks merged classes across chunks using (firsts, words, best, id) so chunk 2's dominant class wins classes[0]", async () => {
+    const e = new FakeEngine({
+      analyses: {},
+      known: [],
+      stems: {
+        w1: [choice("s", NOUN, "s", VERB)],
+        w2: [choice("s", VERB, "s", NOUN)],
+        w3: [choice("s", VERB, "s", NOUN)],
+      },
+    });
+    await e.loadProject("p");
+    const r = await proposeStems(e, ["w1", "w2", "w3"], {
+      chunk: 1,
+      wordCounts: { w1: 1, w2: 1, w3: 1 },
+    });
+    expect(r.ok).toBe(true);
+    if (r.ok) {
+      expect(r.value.candidates).toHaveLength(1);
+      // VERB is first for w2 and w3; NOUN is first only for w1 -> VERB leads across chunks.
+      expect(r.value.candidates[0]?.classes.map((c) => c.id)).toEqual([VERB.id, NOUN.id]);
+    }
+  });
 });
 
 describe("proposeStems", () => {
   const table = (n: number) =>
     Object.fromEntries(Array.from({ length: n }, (_, i) => [`w${i}`, [choice(`s${i}`)]]));
   const words = (n: number) => Array.from({ length: n }, (_, i) => `w${i}`);
+
+  it("preserves a '__proto__' key in chunked wordCounts using a null-prototype object", async () => {
+    const key = ["__pro", "to__"].join("");
+    const e = new FakeEngine({
+      analyses: {},
+      known: [],
+      stems: { [key]: [choice("proto")] },
+    });
+    await e.loadProject("p");
+    const counts = Object.create(null) as Record<string, number>;
+    Object.defineProperty(counts, key, { value: 7, enumerable: true });
+    const r = await proposeStems(e, [key], { chunk: 1, wordCounts: counts });
+    expect(r.ok).toBe(true);
+    const sentCounts = e.stemsCalls[0]?.wordCounts;
+    expect(sentCounts && Object.hasOwn(sentCounts, key)).toBe(true);
+    expect(sentCounts && Object.getOwnPropertyDescriptor(sentCounts, key)?.value).toBe(7);
+  });
 
   it("chunks the words, sends groupByStem + chunk wordCounts, keeps input order and returns candidates", async () => {
     const e = new FakeEngine({ analyses: {}, known: [], stems: table(7) });

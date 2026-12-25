@@ -610,14 +610,17 @@ export class RootFinderController {
    * rejected rows are left out. When no words were removed from the candidates, PanGloss's order and counts stand.
    */
   #rows(): RootCandidate[] {
-    const read = this.#matching && new Set(this.#matching.map((w) => w.word));
+    // PanGloss returns NFC words in `StemCandidate.words`; match by NFC so NFD workspace forms stay visible.
+    const settled = new Set([...this.#settled].map((w) => w.normalize("NFC")));
+    const read = this.#matching && new Set(this.#matching.map((w) => w.word.normalize("NFC")));
     const rows: RootCandidate[] = [];
     let filtered = false;
     for (const c of this.#candidates) {
       if (this.#rejected.has(c.stem)) continue;
-      const words = c.words.filter(
-        (w) => !this.#settled.has(w.word) && (!read || read.has(w.word)),
-      );
+      const words = c.words.filter((w) => {
+        const key = w.word.normalize("NFC");
+        return !settled.has(key) && (!read || read.has(key));
+      });
       if (words.length === 0) {
         filtered = true;
         continue;

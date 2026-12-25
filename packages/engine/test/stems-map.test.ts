@@ -261,4 +261,26 @@ describe("mapStems / mapStemPreview morphemeInfo (PanGloss v0.45.0, #1432)", () 
       },
     });
   });
+
+  it("accepts NFC-normalized echoed word when asked word is NFD", () => {
+    const nfd = "a\u0301d";
+    const nfc = "\u00e1d";
+    const reply: ServeResult = {
+      id: "1",
+      type: "result",
+      complete: true,
+      classInfo: { [NOUN.id]: INFO },
+      results: [
+        {
+          word: nfc,
+          status: "choices",
+          complete: true,
+          choices: [{ stem: nfc, classes: [NOUN], parse: { morphemes: [nfc], rootIndex: 0 } }],
+        },
+      ],
+    };
+    const r = mapStems(reply, [nfd]);
+    expect(r.ok).toBe(true);
+    if (r.ok) expect(r.value.results[0]?.word).toBe(nfc);
+  });
 });

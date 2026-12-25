@@ -1,4 +1,4 @@
-import type { StemCandidate, StemCandidateWord } from "../types.ts";
+import type { StemCandidate, StemCandidateWord, WordStems } from "../types.ts";
 
 /** One word a candidate explains, and how it parses with that candidate's stem. */
 export type RootWord = StemCandidateWord;
@@ -12,13 +12,55 @@ export interface RootCandidate extends StemCandidate {
 const byCodeUnits = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 
 /**
+ * Ranks a stem's classes across all merged chunks using PanGloss's `(firsts, words, best, id)` rule from the
+ * accumulated per-word `results`. Only runs for stems appearing in two or more chunks.
+ */
+function rankMergedClasses(
+  stem: string,
+  fallback: readonly StemCandidate["classes"][number][],
+  results: readonly WordStems[],
+): StemCandidate["classes"] {
+  const seenWords = new Set<string>();
+  const tally = new Map<
+    string,
+    { sig: StemCandidate["classes"][number]; firsts: number; words: number; best: number }
+  >();
+  for (const r of results) {
+    const wKey = r.word.normalize("NFC");
+    if (seenWords.has(wKey)) continue;
+    const match = r.choices.find((ch) => ch.stem.normalize("NFC") === stem);
+    if (!match) continue;
+    seenWords.add(wKey);
+    for (const [rank, cls] of match.classes.entries()) {
+      const t = tally.get(cls.id) ?? { sig: cls, firsts: 0, words: 0, best: rank };
+      t.words++;
+      t.best = Math.min(t.best, rank);
+      if (rank === 0) t.firsts++;
+      tally.set(cls.id, t);
+    }
+  }
+  if (tally.size === 0) return [...fallback];
+  return [...tally.values()]
+    .sort(
+      (a, b) =>
+        b.firsts - a.firsts ||
+        b.words - a.words ||
+        a.best - b.best ||
+        byCodeUnits(a.sig.id, b.sig.id),
+    )
+    .map((t) => t.sig);
+}
+
+/**
  * Merges grouped `StemCandidate` batches returned by chunked `stems({ groupByStem: true, wordCounts })` calls.
  * PanGloss already owns NFC normalization, per-word choice grouping, and single-batch ranking; this only combines
- * disjoint chunk replies so the Root finder can keep streaming progress and cancelling between chunks.
+ * disjoint chunk replies so the Root finder can keep streaming progress and cancelling between chunks. When `results`
+ * is provided, stems appearing in two or more chunks have their `classes` ranked across all merged words.
  */
 export function mergeStemCandidates(
   acc: readonly StemCandidate[],
   next: readonly StemCandidate[],
+  results?: readonly WordStems[],
 ): StemCandidate[] {
   if (acc.length === 0) return [...next];
   if (next.length === 0) return [...acc];
@@ -71,11 +113,15 @@ export function mergeStemCandidates(
       if (entry.merged) {
         words.sort((a, b) => b.count - a.count || byCodeUnits(a.word, b.word));
       }
+      const classes =
+        entry.merged && results
+          ? rankMergedClasses(entry.stem, [...entry.classes.values()], results)
+          : [...entry.classes.values()];
       return {
         stem: entry.stem,
         wordCount: words.length,
         tokens: words.reduce((sum, w) => sum + w.count, 0),
-        classes: [...entry.classes.values()],
+        classes,
         info: entry.info,
         ...(entry.properNoun.size > 0 ? { properNoun: [...entry.properNoun] } : {}),
         words,

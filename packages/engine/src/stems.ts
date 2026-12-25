@@ -259,7 +259,9 @@ function mapWord(
   const who = JSON.stringify(asked);
   if (
     !isObj(raw) ||
-    raw.word !== asked ||
+    typeof raw.word !== "string" ||
+    typeof asked !== "string" ||
+    raw.word.normalize("NFC") !== asked.normalize("NFC") ||
     !Array.isArray(raw.choices) ||
     typeof raw.status !== "string" ||
     !STATUSES.includes(raw.status) ||

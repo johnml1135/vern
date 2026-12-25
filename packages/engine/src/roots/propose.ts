@@ -45,7 +45,7 @@ function sliceCounts(
   counts: Readonly<Record<string, number>> | undefined,
 ): Record<string, number> | undefined {
   if (!counts) return undefined;
-  const out: Record<string, number> = {};
+  const out = Object.create(null) as Record<string, number>;
   for (const w of slice) {
     if (Object.hasOwn(counts, w)) out[w] = counts[w] as number;
   }
@@ -100,7 +100,7 @@ export async function proposeStems(
     }
     out.results.push(...decided);
     if (candidates && candidates.length > 0) {
-      out.candidates = mergeStemCandidates(out.candidates, candidates);
+      out.candidates = mergeStemCandidates(out.candidates, candidates, out.results);
     }
     i += results.length;
     if (decided.length > 0 || results.length > 0) opts.onChunk?.(decided, i, out.candidates);
