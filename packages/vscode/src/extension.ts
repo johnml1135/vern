@@ -657,7 +657,13 @@ export function activate(context: vscode.ExtensionContext): VernApi {
     // The workspace's word lists for the project's languages: a respawned serve is handed them again.
     wordListsOf,
     onWordListsRefused: (project, request, error) => {
-      if (!("document" in request) || !isListRefusal(error.code)) return;
+      if (
+        request.mode === "patch" ||
+        !("document" in request) ||
+        typeof request.document !== "string" ||
+        !isListRefusal(error.code)
+      )
+        return;
       const path = workspaceInputs.listPathFor(request.document, project);
       if (path)
         listRefusals.refused(
@@ -671,7 +677,9 @@ export function activate(context: vscode.ExtensionContext): VernApi {
     },
     onWordListsTaken: (project, request) => {
       const path =
-        "document" in request ? workspaceInputs.listPathFor(request.document, project) : undefined;
+        request.mode !== "patch" && "document" in request && typeof request.document === "string"
+          ? workspaceInputs.listPathFor(request.document, project)
+          : undefined;
       if (path) listRefusals.taken(path, project);
     },
     // The workspace's text policy for the project's languages, read fresh at every start too.

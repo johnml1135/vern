@@ -4,9 +4,11 @@ import { describe, expect, it } from "vitest";
 import {
   CachingEngine,
   FakeEngine,
+  type PanGlossEngine,
   ServeClient,
   ServeEngine,
   type TextPolicyOutcome,
+  type WordAnalysis,
   type WordListsReport,
 } from "../src/index.ts";
 import { mapTextPolicy } from "../src/spell/text-policy-map.ts";
@@ -110,15 +112,19 @@ describe("PanGloss v0.54.0 #1746 wordLists mode: patch", () => {
   it("maps patch fields and rejects malformed optional patch fields", () => {
     const lines = readTranscript("word-lists-patch");
     const response = (lines[2] as { response: Record<string, unknown> }).response;
-    expect(mapWordLists({ id: "1", ...response })).toMatchObject({
+    expect(mapWordLists({ id: "1", type: "result", ...response })).toMatchObject({
       ok: true,
       value: { changed: false, documentChanged: true },
     });
-    expect(mapWordLists({ id: "1", ...response, documentChanged: "yes" })).toMatchObject({
+    expect(
+      mapWordLists({ id: "1", type: "result", ...response, documentChanged: "yes" }),
+    ).toMatchObject({
       ok: false,
       error: { code: "bad_reply" },
     });
-    expect(mapWordLists({ id: "1", ...response, patchedDocument: 42 })).toMatchObject({
+    expect(
+      mapWordLists({ id: "1", type: "result", ...response, patchedDocument: 42 }),
+    ).toMatchObject({
       ok: false,
       error: { code: "bad_reply" },
     });
@@ -127,10 +133,10 @@ describe("PanGloss v0.54.0 #1746 wordLists mode: patch", () => {
   it("passes ServeClient field validation for wordLists patch requests", async () => {
     const client = new ServeClient({
       command: process.execPath,
-      prefixArgs: [fake, fixture("word-lists-patch")],
+      args: [fake, fixture("word-lists-patch")],
     });
     try {
-      await client.ready();
+      await client.start();
       const res = await client.request("wordLists", {
         mode: "patch",
         language: "zz-nonexistent",
@@ -145,7 +151,7 @@ describe("PanGloss v0.54.0 #1746 wordLists mode: patch", () => {
         }),
       ).rejects.toMatchObject({ code: "bad_request" });
     } finally {
-      await client.close();
+      await client.dispose();
     }
   });
 });
@@ -238,11 +244,11 @@ describe("PanGloss v0.54.0 #1746 textPolicy mode: patch", () => {
   it("maps patch fields and rejects malformed optional patch fields", () => {
     const lines = readTranscript("text-policy-patch");
     const response = (lines[2] as { response: Record<string, unknown> }).response;
-    expect(mapTextPolicy({ id: "1", ...response })).toMatchObject({
+    expect(mapTextPolicy({ id: "1", type: "result", ...response })).toMatchObject({
       ok: true,
       value: { changed: false, documentChanged: true, removed: false },
     });
-    expect(mapTextPolicy({ id: "1", ...response, removed: "no" })).toMatchObject({
+    expect(mapTextPolicy({ id: "1", type: "result", ...response, removed: "no" })).toMatchObject({
       ok: false,
       error: { code: "bad_reply" },
     });
@@ -251,10 +257,10 @@ describe("PanGloss v0.54.0 #1746 textPolicy mode: patch", () => {
   it("passes ServeClient field validation for textPolicy patch requests", async () => {
     const client = new ServeClient({
       command: process.execPath,
-      prefixArgs: [fake, fixture("text-policy-patch")],
+      args: [fake, fixture("text-policy-patch")],
     });
     try {
-      await client.ready();
+      await client.start();
       const res = await client.request("textPolicy", {
         mode: "patch",
         language: "zz-nonexistent",
@@ -269,34 +275,69 @@ describe("PanGloss v0.54.0 #1746 textPolicy mode: patch", () => {
         }),
       ).rejects.toMatchObject({ code: "bad_request" });
     } finally {
-      await client.close();
+      await client.dispose();
     }
   });
 });
 
 describe("CachingEngine non-invalidation & FakeEngine patch parity", () => {
   it("CachingEngine does not clear cached analyses when patchWordLists or patchTextPolicy runs", async () => {
+    const analysis: WordAnalysis = {
+      word: "kata",
+      detail: "full",
+      status: "ok",
+      analyses: [],
+      signature: "+|kata",
+      capped: false,
+      workSteps: 1,
+      guessed: false,
+      elapsedMs: 1,
+    };
     const fakeEngine = new FakeEngine({
       heldLanguages: ["en"],
-      parses: {
-        kata: {
-          word: "kata",
-          status: "ok",
-          analyses: [],
-          workSteps: 1,
-          guessed: false,
-        },
-      },
+      analyses: { kata: analysis },
+      known: ["kata"],
     });
     await fakeEngine.loadProject("/tmp/fake");
+
+    // FakeEngine has no grammarId, so wrap with a cacheable stub matching v053-client.test.ts.
     let analyzes = 0;
-    const origAnalyze = fakeEngine.analyze.bind(fakeEngine);
-    fakeEngine.analyze = async (word, opts) => {
-      analyzes++;
-      return origAnalyze(word, opts);
+    const stub: PanGlossEngine = {
+      state: {
+        kind: "ready",
+        project: "/tmp/fake",
+        loadMs: 0,
+        grammar: { grammarId: "pg1:a:b:0.54.0+1", cacheable: true },
+      },
+      onStateChange: () => () => {},
+      loadProject: (p) => fakeEngine.loadProject(p),
+      analyze: (word, opts) => {
+        analyzes++;
+        return fakeEngine.analyze(word, opts);
+      },
+      readings: (w, opts) => fakeEngine.readings(w, opts),
+      screen: (o, w, opts) => fakeEngine.screen(o, w, opts),
+      segment: (req, opts) => fakeEngine.segment(req, opts),
+      check: (w, opts) => fakeEngine.check(w, opts),
+      suggest: (w, opts) => fakeEngine.suggest(w, opts),
+      stems: (w, opts) => fakeEngine.stems(w, opts),
+      stemPreview: (w, s, c, opts) => fakeEngine.stemPreview(w, s, c, opts),
+      inventory: (opts) => fakeEngine.inventory(opts),
+      lexicon: (d, opts) => fakeEngine.lexicon(d, opts),
+      wordLists: (req, opts) => fakeEngine.wordLists(req, opts),
+      patchWordLists: (req, opts) => fakeEngine.patchWordLists(req, opts),
+      textPolicy: async (req, opts) => {
+        const r = await fakeEngine.textPolicy(req, opts);
+        if (r.ok && req.mode === "patch") {
+          return { ok: true, value: { ...r.value, changed: true } as TextPolicyOutcome };
+        }
+        return r;
+      },
+      patchTextPolicy: (req, opts) => fakeEngine.patchTextPolicy(req, opts),
+      dispose: () => fakeEngine.dispose(),
     };
 
-    const caching = new CachingEngine(fakeEngine);
+    const caching = new CachingEngine(stub);
     expect((await caching.analyze("kata")).ok).toBe(true);
     expect(analyzes).toBe(1);
 
@@ -311,15 +352,7 @@ describe("CachingEngine non-invalidation & FakeEngine patch parity", () => {
     });
     expect(tpPatch.ok).toBe(true);
 
-    // Also verify calling textPolicy({ mode: "patch" }) directly never clears cache even if changed were true.
-    const innerChanged = fakeEngine.textPolicy.bind(fakeEngine);
-    fakeEngine.textPolicy = async (req, opts) => {
-      const r = await innerChanged(req, opts);
-      if (r.ok && req.mode === "patch") {
-        return { ok: true, value: { ...r.value, changed: true } as TextPolicyOutcome };
-      }
-      return r;
-    };
+    // Calling textPolicy({ mode: "patch" }) directly never clears cache even if changed were true.
     await caching.textPolicy({
       mode: "patch",
       language: "zz-other",
@@ -331,13 +364,13 @@ describe("CachingEngine non-invalidation & FakeEngine patch parity", () => {
     expect(fakeEngine.acceptedWordList("zz-other")).toBeUndefined();
   });
 
-  it("FakeEngine preserves BOM/CRLF/comments, accepts non-session language, and reports line/column on malformed TOML", async () => {
-    const f = new FakeEngine({ heldLanguages: ["en"] });
+  it("FakeEngine preserves BOM/CRLF/comments, handles nested deltas and bare sub-tables, and validates errors", async () => {
+    const f = new FakeEngine({ heldLanguages: ["en"], analyses: {}, known: [] });
     await f.loadProject("/tmp/fake");
 
     const wl = await f.patchWordLists({
       document:
-        '\uFEFF# header\r\nformat = "pangloss-word-lists/v2"\r\nlanguage = "zz"\r\naccepted = [\r\n  # keep me\r\n  "alpha",\r\n]\r\nignored = []\r\n',
+        '\uFEFF# header\r\nformat = "pangloss-word-lists/v2"\r\nlanguage = "zz"\r\naccepted = [\r\n  # keep me\r\n  "alpha",\r\n] # trailing\r\nignored = [] # keep empty note\r\n',
       edits: [
         { op: "add", list: "accepted", words: ["beta"] },
         { op: "add", list: "ignored", words: ["alpha"], onConflict: "move" },
@@ -352,8 +385,19 @@ describe("CachingEngine non-invalidation & FakeEngine patch parity", () => {
       expect(v.ignored).toBe(1);
       expect(v.patchedDocument?.startsWith("\uFEFF# header\r\n")).toBe(true);
       expect(v.patchedDocument).toContain("# keep me\r\n");
+      expect(v.patchedDocument).toContain("# trailing\r\n");
+      expect(v.patchedDocument).toContain("# keep empty note\r\n");
     }
     expect(f.acceptedWordList("zz")).toBeUndefined();
+
+    expect(
+      await f.patchWordLists({
+        document:
+          'format = "pangloss-word-lists/v2"\nlanguage = "en"\naccepted = []\nignored = []\n',
+        path: "/tmp/other.toml",
+        edits: [],
+      }),
+    ).toMatchObject({ ok: false, error: { code: "bad_request" } });
 
     const wlErr = await f.patchWordLists({
       document: 'format = "pangloss-word-lists/v2"\nlanguage = "en"\naccepted = ["oops\n',
@@ -366,7 +410,7 @@ describe("CachingEngine non-invalidation & FakeEngine patch parity", () => {
 
     const tp = await f.patchTextPolicy({
       document:
-        '\uFEFF# top\r\nformat = "pangloss-text-policy/v1"\r\nlanguage = "zz"\r\n\r\n[non_word_rules]\r\n# keep\r\nurls = true\r\n',
+        '\uFEFF# top\r\nformat = "pangloss-text-policy/v1"\r\nlanguage = "zz"\r\n\r\n[non_word_rules]\r\n# keep\r\nurls = true\r\n\r\n[segmentation.joiners]\r\nadd = ["\'"]\r\n\r\n[normalization.equivalences]\r\nadd = [{ id = "eq0", from = "ae", to = "e" }]\r\n',
       edits: [
         { op: "setNonWordRule", key: "urls", value: false },
         { op: "listAdd", list: "joiners", value: "-" },
@@ -380,20 +424,37 @@ describe("CachingEngine non-invalidation & FakeEngine patch parity", () => {
       expect(tp.value.removed).toBe(false);
       expect(tp.value.patchedDocument?.startsWith("\uFEFF# top\r\n")).toBe(true);
       expect(tp.value.patchedDocument).toContain("# keep\r\n");
-      expect(tp.value.patchedDocument).toContain("[segmentation.joiners]");
-      expect(tp.value.patchedDocument).toContain("[normalization.equivalences]");
+      // Existing nested entries must be preserved, not overwritten.
+      expect(tp.value.patchedDocument).toContain('add = ["\'","-"]');
+      expect(tp.value.patchedDocument).toContain('id = "eq0"');
+      expect(tp.value.patchedDocument).toContain('id = "eq1"');
     }
 
     const tpBare = await f.patchTextPolicy({
       document:
-        'format = "pangloss-text-policy/v1"\nlanguage = "en"\n\n[non_word_rules]\nurls = false\n',
-      edits: [{ op: "setNonWordRule", key: "urls", value: null }],
+        'format = "pangloss-text-policy/v1"\nlanguage = "en"\n\n[segmentation.joiners]\nadd = ["-"]\n',
+      edits: [{ op: "listReset", list: "joiners" }],
     });
     expect(tpBare).toMatchObject({
       ok: true,
       value: { changed: false, documentChanged: true, removed: true },
     });
     if (tpBare.ok) expect(tpBare.value.patchedDocument).toBeUndefined();
+
+    expect(
+      await f.patchTextPolicy({
+        document: 'format = "pangloss-text-policy/v1"\n',
+        path: "/tmp/other.toml",
+        edits: [],
+      }),
+    ).toMatchObject({ ok: false, error: { code: "bad_request" } });
+
+    expect(
+      await f.patchTextPolicy({
+        language: "en",
+        edits: [{ op: "setAllCapsMinLen", value: 0 }],
+      }),
+    ).toMatchObject({ ok: false, error: { code: "bad_request" } });
 
     const tpErr = await f.patchTextPolicy({
       document: 'format = "pangloss-text-policy/v1"\n[non_word_rules]\nurls = [broken\n',

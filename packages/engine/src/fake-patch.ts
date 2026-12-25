@@ -24,6 +24,31 @@ const detectFormat = (text: string) => ({
   eol: text.includes("\r\n") ? "\r\n" : "\n",
 });
 
+/** Extracts a trailing `# ...` comment outside quotes on a single TOML line, or `""`. */
+function trailingComment(line: string): string {
+  let inQuote: string | undefined;
+  let escaped = false;
+  for (let i = 0; i < line.length; i++) {
+    const ch = line[i] as string;
+    if (inQuote) {
+      if (escaped) {
+        escaped = false;
+      } else if (ch === "\\" && inQuote === '"') {
+        escaped = true;
+      } else if (ch === inQuote) {
+        inQuote = undefined;
+      }
+    } else if (ch === '"' || ch === "'") {
+      inQuote = ch;
+    } else if (ch === "#") {
+      const before = line.slice(0, i);
+      const ws = before.match(/\s*$/)?.[0] ?? "";
+      return `${ws}${line.slice(i)}`;
+    }
+  }
+  return "";
+}
+
 /** Replaces or inserts a TOML multi-line array for `key` while preserving comments, BOM, and line endings. */
 function patchTomlArray(
   source: string,
@@ -40,7 +65,7 @@ function patchTomlArray(
   const startRe = new RegExp(`^\\s*${key}\\s*=\\s*\\[`);
   const start = lines.findIndex((l) => startRe.test(l));
   if (start >= 0) {
-    // Keep comment lines inside the existing array block when present.
+    // Keep comment lines inside the existing array block and any trailing comment on the closing line.
     let end = start;
     const keptComments: string[] = [];
     while (end < lines.length && !lines[end]?.includes("]")) {
@@ -49,10 +74,16 @@ function patchTomlArray(
       }
       end++;
     }
+    const closeComment = end < lines.length ? trailingComment(lines[end] as string) : "";
     const replacement =
       words.length === 0 && keptComments.length === 0
-        ? [`${key} = []`]
-        : [`${key} = [`, ...keptComments, ...words.map((w) => `  ${JSON.stringify(w)},`), "]"];
+        ? [`${key} = []${closeComment}`]
+        : [
+            `${key} = [`,
+            ...keptComments,
+            ...words.map((w) => `  ${JSON.stringify(w)},`),
+            `]${closeComment}`,
+          ];
     lines.splice(start, end - start + 1, ...replacement);
   } else {
     lines.push(...formatted);
@@ -78,6 +109,9 @@ export function fakePatchWordLists(
   let bom = "";
   let eol = "\n";
   let source = "";
+  if (languageArg !== undefined && typeof languageArg !== "string") {
+    throw new WordListsError('word lists patch: "language" must be a string');
+  }
   if (hasDoc) {
     const raw = inputText as string;
     ({ bom, eol } = detectFormat(raw));
@@ -136,15 +170,62 @@ export function fakePatchWordLists(
   return { lists: next, canonical, patchedDocument, documentChanged };
 }
 
-const isBarePolicy = (body: string): boolean => {
-  const lines = body.split(/\r?\n/);
-  return lines.every(
-    (l) =>
-      l.trim() === "" ||
-      /^\s*(format|language)\s*=/.test(l) ||
-      /^\s*\[\s*(non_word_rules|segmentation|contact_languages|normalization)\s*\]\s*$/.test(l),
-  );
-};
+const isPlainTable = (v: unknown): v is Record<string, unknown> =>
+  typeof v === "object" && v !== null && !Array.isArray(v);
+
+/** Reads a nested TOML table path like `["segmentation", "joiners"]`, returning `undefined` if absent. */
+function getNestedTable(
+  root: Record<string, unknown>,
+  path: readonly string[],
+): Record<string, unknown> | undefined {
+  let cur: unknown = root;
+  for (const key of path) {
+    if (!isPlainTable(cur)) return undefined;
+    cur = cur[key];
+  }
+  return isPlainTable(cur) ? cur : undefined;
+}
+
+/** Ensures a nested TOML table path exists and returns the innermost table object. */
+function ensureNestedTable(
+  root: Record<string, unknown>,
+  path: readonly string[],
+): Record<string, unknown> {
+  let cur = root;
+  for (const key of path) {
+    if (!isPlainTable(cur[key])) cur[key] = {};
+    cur = cur[key] as Record<string, unknown>;
+  }
+  return cur;
+}
+
+/** True when a table holds only empty sub-tables (no leaf values anywhere underneath). */
+function hasOnlyEmptyTables(table: Record<string, unknown>): boolean {
+  for (const value of Object.values(table)) {
+    if (isPlainTable(value)) {
+      if (!hasOnlyEmptyTables(value)) return false;
+    } else {
+      return false;
+    }
+  }
+  return true;
+}
+
+/** True when a text-policy TOML body has no comments and only `format`, optional `language`, and empty tables. */
+function isBarePolicy(body: string): boolean {
+  if (body.split(/\r?\n/).some((l) => trailingComment(l) !== "")) return false;
+  let parsed: Record<string, unknown>;
+  try {
+    parsed = parseToml(body);
+  } catch {
+    return false;
+  }
+  for (const [key, value] of Object.entries(parsed)) {
+    if (key === "format" || key === "language") continue;
+    if (!isPlainTable(value) || !hasOnlyEmptyTables(value)) return false;
+  }
+  return true;
+}
 
 function setSectionKey(
   source: string,
@@ -155,7 +236,8 @@ function setSectionKey(
 ): string {
   const lines = source.split(/\r?\n/);
   if (lines[lines.length - 1] === "") lines.pop();
-  const headerRe = new RegExp(`^\\s*\\[\\s*${section}\\s*\\]\\s*(#.*)?$`);
+  const escapedSection = section.replaceAll(".", "\\.");
+  const headerRe = new RegExp(`^\\s*\\[\\s*${escapedSection}\\s*\\]\\s*(#.*)?$`);
   const anyHeader = /^\s*\[/;
   const keyRe = new RegExp(`^\\s*${key}\\s*=`);
   const secStart = lines.findIndex((l) => headerRe.test(l));
@@ -191,11 +273,15 @@ export interface FakeTextPolicyPatchResult {
 
 const listLocation = (
   list: "joiners" | "strippableEdgeChars" | "contactLanguages",
-): { section: string; key: string } => {
-  if (list === "joiners") return { section: "segmentation", key: "joiners" };
+): { path: readonly [string, string]; section: string } => {
+  if (list === "joiners")
+    return { path: ["segmentation", "joiners"], section: "segmentation.joiners" };
   if (list === "strippableEdgeChars")
-    return { section: "segmentation", key: "strippable_edge_chars" };
-  return { section: "contact_languages", key: "ordered" };
+    return {
+      path: ["segmentation", "strippable_edge_chars"],
+      section: "segmentation.strippable_edge_chars",
+    };
+  return { path: ["contact_languages", "ordered"], section: "contact_languages.ordered" };
 };
 
 /** Lossless TOML patch helper for `FakeEngine` mirroring PanGloss `#1746` `textPolicy` `mode: "patch"`. */
@@ -209,6 +295,9 @@ export function fakePatchTextPolicy(
   let eol = "\n";
   let source = "";
   let doc: Record<string, unknown>;
+  if (languageArg !== undefined && typeof languageArg !== "string") {
+    throw new TextPolicyError('text policy patch: "language" must be a string');
+  }
   if (hasDoc) {
     const raw = inputText as string;
     ({ bom, eol } = detectFormat(raw));
@@ -223,6 +312,9 @@ export function fakePatchTextPolicy(
     }
     if (doc.format !== TEXT_POLICY_FORMAT) {
       throw new TextPolicyError(`the text policy must say format = "${TEXT_POLICY_FORMAT}"`);
+    }
+    if (doc.language !== undefined && typeof doc.language !== "string") {
+      throw new TextPolicyError("the text policy's language must be a string");
     }
     if (
       languageArg !== undefined &&
@@ -242,21 +334,21 @@ export function fakePatchTextPolicy(
   }
 
   let body = source;
-  const readDelta = (section: string, opKey: string): string[] => {
-    const sec = doc[section] as Record<string, unknown> | undefined;
+  const readDelta = (path: readonly string[], opKey: string): string[] => {
+    const sec = getNestedTable(doc, path);
     const val = sec?.[opKey];
     return Array.isArray(val) ? val.filter((x): x is string => typeof x === "string") : [];
   };
-  const writeDelta = (section: string, opKey: string, values: string[] | undefined) => {
-    const sec = (doc[section] ?? {}) as Record<string, unknown>;
+  const writeDelta = (
+    path: readonly string[],
+    section: string,
+    opKey: string,
+    values: string[] | undefined,
+  ) => {
+    const sec = ensureNestedTable(doc, path);
     if (values === undefined) delete sec[opKey];
     else sec[opKey] = values;
-    doc[section] = sec;
     body = setSectionKey(body, section, opKey, values ? JSON.stringify(values) : undefined, eol);
-  };
-  const deltaSection = (list: "joiners" | "strippableEdgeChars" | "contactLanguages"): string => {
-    const { section, key } = listLocation(list);
-    return `${section}.${key}`;
   };
 
   for (const edit of edits) {
@@ -266,43 +358,55 @@ export function fakePatchTextPolicy(
           throw new TextPolicyError(`unknown non-word rule ${edit.key}`);
         }
         const k = policyKey(edit.key);
-        const val =
-          edit.value === null || edit.value === undefined ? undefined : String(edit.value);
-        body = setSectionKey(body, "non_word_rules", k, val, eol);
+        const rules = ensureNestedTable(doc, ["non_word_rules"]);
+        if (edit.value === null || edit.value === undefined) {
+          delete rules[k];
+          body = setSectionKey(body, "non_word_rules", k, undefined, eol);
+        } else {
+          rules[k] = edit.value;
+          body = setSectionKey(body, "non_word_rules", k, String(edit.value), eol);
+        }
         break;
       }
       case "setAllCapsMinLen": {
-        const val =
-          edit.value === null || edit.value === undefined ? undefined : String(edit.value);
-        body = setSectionKey(body, "non_word_rules", "all_caps_min_len", val, eol);
+        const rules = ensureNestedTable(doc, ["non_word_rules"]);
+        if (edit.value === null || edit.value === undefined) {
+          delete rules.all_caps_min_len;
+          body = setSectionKey(body, "non_word_rules", "all_caps_min_len", undefined, eol);
+        } else if (!Number.isInteger(edit.value) || edit.value < 1) {
+          throw new TextPolicyError("all_caps_min_len must be an integer >= 1");
+        } else {
+          rules.all_caps_min_len = edit.value;
+          body = setSectionKey(body, "non_word_rules", "all_caps_min_len", String(edit.value), eol);
+        }
         break;
       }
       case "listAdd": {
-        const section = deltaSection(edit.list);
-        const cur = readDelta(section, "add");
+        const { path, section } = listLocation(edit.list);
+        const cur = readDelta(path, "add");
         if (!cur.includes(edit.value)) cur.push(edit.value);
-        writeDelta(section, "add", cur);
+        writeDelta(path, section, "add", cur);
         break;
       }
       case "listRemove": {
-        const section = deltaSection(edit.list);
-        const cur = readDelta(section, "remove");
+        const { path, section } = listLocation(edit.list);
+        const cur = readDelta(path, "remove");
         if (!cur.includes(edit.value)) cur.push(edit.value);
-        writeDelta(section, "remove", cur);
+        writeDelta(path, section, "remove", cur);
         break;
       }
       case "listReplace": {
-        const section = deltaSection(edit.list);
-        writeDelta(section, "add", undefined);
-        writeDelta(section, "remove", undefined);
-        writeDelta(section, "replace", edit.values);
+        const { path, section } = listLocation(edit.list);
+        writeDelta(path, section, "add", undefined);
+        writeDelta(path, section, "remove", undefined);
+        writeDelta(path, section, "replace", edit.values);
         break;
       }
       case "listReset": {
-        const section = deltaSection(edit.list);
-        writeDelta(section, "add", undefined);
-        writeDelta(section, "remove", undefined);
-        writeDelta(section, "replace", undefined);
+        const { path, section } = listLocation(edit.list);
+        writeDelta(path, section, "add", undefined);
+        writeDelta(path, section, "remove", undefined);
+        writeDelta(path, section, "replace", undefined);
         break;
       }
       case "equivalenceAdd":
@@ -310,8 +414,7 @@ export function fakePatchTextPolicy(
       case "equivalenceRemove":
       case "equivalenceReset": {
         const section = "normalization.equivalences";
-        const eqTable = (doc[section] ?? {}) as Record<string, unknown>;
-        const norm = (doc.normalization ?? {}) as Record<string, unknown>;
+        const norm = ensureNestedTable(doc, ["normalization"]);
         const baseEqs = Array.isArray(norm.equivalences)
           ? [...(norm.equivalences as Array<Record<string, unknown>>)]
           : undefined;
@@ -328,17 +431,10 @@ export function fakePatchTextPolicy(
             })
             .join(", ")}]`;
         if (edit.op === "equivalenceReset") {
-          delete eqTable.add;
-          delete eqTable.remove;
           delete norm.equivalences;
           body = setSectionKey(body, section, "add", undefined, eol);
           body = setSectionKey(body, section, "remove", undefined, eol);
           body = setSectionKey(body, "normalization", "equivalences", undefined, eol);
-        } else if (edit.op === "equivalenceRemove") {
-          const rem = Array.isArray(eqTable.remove) ? [...(eqTable.remove as string[])] : [];
-          if (!rem.includes(edit.id)) rem.push(edit.id);
-          eqTable.remove = rem;
-          body = setSectionKey(body, section, "remove", JSON.stringify(rem), eol);
         } else if (edit.op === "equivalenceUpdate" && baseEqs) {
           const idx = baseEqs.findIndex((r) => r.id === edit.rule.id);
           if (idx >= 0) baseEqs[idx] = { ...edit.rule };
@@ -346,17 +442,23 @@ export function fakePatchTextPolicy(
           norm.equivalences = baseEqs;
           body = setSectionKey(body, "normalization", "equivalences", formatRules(baseEqs), eol);
         } else {
-          const added = Array.isArray(eqTable.add)
-            ? [...(eqTable.add as Array<Record<string, unknown>>)]
-            : [];
-          const idx = added.findIndex((r) => r.id === edit.rule.id);
-          if (idx >= 0) added[idx] = { ...edit.rule };
-          else added.push({ ...edit.rule });
-          eqTable.add = added;
-          body = setSectionKey(body, section, "add", formatRules(added), eol);
+          const eqTable = ensureNestedTable(doc, ["normalization", "equivalences"]);
+          if (edit.op === "equivalenceRemove") {
+            const rem = Array.isArray(eqTable.remove) ? [...(eqTable.remove as string[])] : [];
+            if (!rem.includes(edit.id)) rem.push(edit.id);
+            eqTable.remove = rem;
+            body = setSectionKey(body, section, "remove", JSON.stringify(rem), eol);
+          } else {
+            const added = Array.isArray(eqTable.add)
+              ? [...(eqTable.add as Array<Record<string, unknown>>)]
+              : [];
+            const idx = added.findIndex((r) => r.id === edit.rule.id);
+            if (idx >= 0) added[idx] = { ...edit.rule };
+            else added.push({ ...edit.rule });
+            eqTable.add = added;
+            body = setSectionKey(body, section, "add", formatRules(added), eol);
+          }
         }
-        doc[section] = eqTable;
-        doc.normalization = norm;
         break;
       }
     }

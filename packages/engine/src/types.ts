@@ -337,8 +337,8 @@ export interface WordListsReport {
   readonly inputsStamp?: string | undefined;
 }
 
-/** One of the editable string-list fields in a `pangloss-text-policy/v1` document. */
-export type PolicyListField = "joiners" | "strippableEdgeChars" | "contactLanguages";
+/** One of the editable string-list fields in a `pangloss-text-policy/v1` document (`PanGloss #1746`). */
+export type TextPolicyListField = "joiners" | "strippableEdgeChars" | "contactLanguages";
 
 /** One normalization equivalence rule in `pangloss-text-policy/v1`. */
 export interface EquivalenceRule {
@@ -352,10 +352,10 @@ export interface EquivalenceRule {
 export type TextPolicyEdit =
   | { op: "setNonWordRule"; key: NonWordRuleKey; value?: boolean | null }
   | { op: "setAllCapsMinLen"; value?: number | null }
-  | { op: "listAdd"; list: PolicyListField; value: string }
-  | { op: "listRemove"; list: PolicyListField; value: string }
-  | { op: "listReplace"; list: PolicyListField; values: string[] }
-  | { op: "listReset"; list: PolicyListField }
+  | { op: "listAdd"; list: TextPolicyListField; value: string }
+  | { op: "listRemove"; list: TextPolicyListField; value: string }
+  | { op: "listReplace"; list: TextPolicyListField; values: string[] }
+  | { op: "listReset"; list: TextPolicyListField }
   | { op: "equivalenceAdd"; rule: EquivalenceRule }
   | { op: "equivalenceUpdate"; rule: EquivalenceRule }
   | { op: "equivalenceRemove"; id: string }

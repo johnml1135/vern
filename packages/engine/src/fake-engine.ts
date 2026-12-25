@@ -483,6 +483,8 @@ export class FakeEngine implements PanGlossEngine {
     if (opts.signal?.aborted) return fail("cancelled", "request cancelled");
     if (this.#data.noWordLists) return fail("unsupported_op", "this fake has no wordLists");
     if (request.mode === "patch") {
+      if (request.document !== undefined && request.path !== undefined)
+        return fail("bad_request", "wordLists patch takes at most one of document and path");
       try {
         const text =
           request.document !== undefined
@@ -599,6 +601,8 @@ export class FakeEngine implements PanGlossEngine {
     if (opts.signal?.aborted) return fail("cancelled", "request cancelled");
     if (this.#data.noTextPolicy) return fail("unsupported_op", "this fake has no textPolicy");
     if (request.mode === "patch") {
+      if (request.document !== undefined && request.path !== undefined)
+        return fail("bad_request", "textPolicy patch takes at most one of document and path");
       try {
         const text =
           request.document !== undefined

@@ -1116,7 +1116,12 @@ export class ServeEngine implements PanGlossEngine {
   }
 
   #hold(client: ServeClient, language: string, request: WordListsRequest): void {
-    if (!("document" in request)) return;
+    if (
+      request.mode === "patch" ||
+      !("document" in request) ||
+      typeof request.document !== "string"
+    )
+      return;
     if (this.#held?.client !== client) this.#held = { client, byLanguage: new Map() };
     this.#held.byLanguage.set(language.toLowerCase(), request.document);
   }
