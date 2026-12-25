@@ -157,7 +157,7 @@ describe("utf8OffsetsToUtf16 (NFD byte offsets)", () => {
 });
 
 describe("ServeEngine.generate (live transcript)", () => {
-  it("replays recorded v0.52.0 generate responses (success, prohibited empty, untraced)", async () => {
+  it("replays recorded v0.53.0 generate responses (success, prohibited empty, untraced)", async () => {
     const e = new ServeEngine({ command: process.execPath, prefixArgs: [fake] });
     try {
       expect(await e.loadProject(fixture("generate"))).toEqual({ ok: true, value: undefined });
@@ -246,14 +246,14 @@ describe("ServeEngine.generate (live transcript)", () => {
     const dir = mkdtempSync(join(tmpdir(), "vern-gen-no-msa-"));
     const transcript = join(dir, "gen.transcript.jsonl");
     const lines = [
-      { type: "transcript", pin: "v0.52.0", schema: "pangloss.serve", schemaVersion: 4 },
+      { type: "transcript", pin: "v0.53.0", schema: "pangloss.serve", schemaVersion: 4 },
       {
         type: "ready",
         schema: "pangloss.serve",
         schemaVersion: 4,
         loadMs: 1,
         diagnostics: [],
-        engine: { version: "0.52.0", build: "pangloss/0.52.0+test" },
+        engine: { version: "0.53.0", build: "pangloss/0.53.0+test" },
         capabilities: ["generate"],
       },
       {

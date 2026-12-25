@@ -8,7 +8,7 @@ import type { SegmentRequest } from "./types.ts";
 // transcript. Run it as `node fake-pangloss.ts <transcript.jsonl>`.
 //
 // Transcript format, one JSON object per line:
-//   {"type":"transcript","pin":"v0.52.0","schema":"pangloss.serve","schemaVersion":4}
+//   {"type":"transcript","pin":"v0.53.0","schema":"pangloss.serve","schemaVersion":4}
 //   {"type":"ready", ...}                      emitted at startup (or a {"type":"fatal"} line, then exit 1)
 //   {"request":{"op":"parse","word":"x"},"response":{"type":"result", ...}}   id is added on replay
 //   {"request":{...},"response":{"type":"crash","exitCode":3}}   exit without replying
@@ -86,7 +86,7 @@ export function runFakePangloss(
     // serve builds the screen when the grammar opens (PanGloss #1179), so a cancelled screen finds it `built`: no rows, nothing kept.
     if (req.op === "screen") {
       return {
-        build: { status: "built", templateStage: "none (fewer than 800 words)" },
+        build: { reason: "cancelled", status: "stopped" },
         counts: { yes: 0, no: 0, undecided: 0 },
         rows: [],
       };
