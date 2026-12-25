@@ -15,6 +15,7 @@ done <<'LIST'
 6532db33b8b264abe3a098a40619feb489b5ddf5ab1d2b46e72b51eeb548001b NotoSansTamil NotoSansTamil-Regular.ttf
 61ccb56bafc7f8316644b91a91ebb3a878c238238ac14cb6ea2f19fa01e9d504 NotoSansTamil NotoSansTamil-Bold.ttf
 e7f5307084847dae76c370f9fcee88a0721924acb5d25ee05c078c0e162656ba NotoSansTamilSupplement NotoSansTamilSupplement-Regular.ttf
+2f20d41cb336beaab6491f402311f259d0a09261cd11e4109063cc551c5fd91b NotoSansGrantha NotoSansGrantha-Regular.ttf
 LIST
 sed "s|@FONT_DIR@|$dest|g" "$(dirname "$0")/../.github/picture-fonts.conf" >"$dest/fonts.conf"
 export FONTCONFIG_FILE="$dest/fonts.conf"
