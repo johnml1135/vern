@@ -120,6 +120,7 @@ function setup(
     grammars: async () => [tam],
     engine: async () => engine,
     costTable: async () => undefined,
+    pickProject: () => {},
     addProject: () => {},
     addIcon: { id: "add" } as never,
     ...more,
@@ -315,6 +316,31 @@ describe("FieldWorks Markdown pickers", () => {
     qp.press(qp.items[0]);
     expect(addProject).toHaveBeenCalledTimes(1);
     await expect(result).resolves.toBeNull();
+  });
+
+  it("offers a Pick a FieldWorks Project button and Enter action when no project is open (#604)", async () => {
+    const pickViaButton = vi.fn();
+    const a = setup(ok(await fake({})), {
+      projectChosen: () => false,
+      pickProject: pickViaButton,
+    });
+    await settle();
+    expect(a.qp.items[0]?.label).toBe("No FieldWorks project is chosen.");
+    expect(a.qp.items[0]?.detail).toContain("pick a FieldWorks project");
+    expect(a.qp.items[0]?.buttons?.map((b) => b.tooltip)).toEqual(["Pick a FieldWorks Project"]);
+    a.qp.press(a.qp.items[0]);
+    expect(pickViaButton).toHaveBeenCalledTimes(1);
+    await expect(a.result).resolves.toBeNull();
+
+    const pickViaEnter = vi.fn();
+    const b = setup(ok(await fake({})), {
+      grammars: async () => [],
+      pickProject: pickViaEnter,
+    });
+    await settle();
+    b.qp.accept(b.qp.items[0]);
+    expect(pickViaEnter).toHaveBeenCalledTimes(1);
+    await expect(b.result).resolves.toBeNull();
   });
 
   it("ignores Enter until the rows for the newer text are there", async () => {

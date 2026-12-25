@@ -22,7 +22,10 @@ export function register(
     /** A grammar project was added or removed. */
     onGrammarsChanged: vscode.Event<void>;
     editors: Editors;
-    pickers: Omit<PickerHost, "createQuickPick" | "projectChosen" | "addProject" | "addIcon">;
+    pickers: Omit<
+      PickerHost,
+      "createQuickPick" | "projectChosen" | "pickProject" | "addProject" | "addIcon"
+    >;
     onProjectChanged: vscode.Event<void>;
     /** The last project being opened again at start-up, which fires no project change. */
     restored: PromiseLike<unknown>;
@@ -38,6 +41,7 @@ export function register(
     ...deps.pickers,
     projectChosen: deps.projectChosen,
     createQuickPick: () => vscode.window.createQuickPick<PickerItem>(),
+    pickProject: () => void vscode.commands.executeCommand("vern.pickProject"),
     addProject: () => void vscode.commands.executeCommand("vern.addProject"),
     addIcon: new vscode.ThemeIcon("add"),
   };

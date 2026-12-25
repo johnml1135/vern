@@ -37,11 +37,15 @@ export interface PickerItem extends vscode.QuickPickItem {
   didYouMean?: string;
   /** Picking this line runs Add Another FieldWorks Project. */
   addProject?: true;
+  /** Picking this line runs Pick FieldWorks Project. */
+  pickProject?: true;
 }
 
 export interface PickerHost {
   createQuickPick(): vscode.QuickPick<PickerItem>;
   projectChosen(): boolean;
+  /** Vern's "Pick FieldWorks Project". */
+  pickProject(): void;
   /** Vern's "Add Another FieldWorks Project". */
   addProject(): void;
   /** The icon of the button that does. */
@@ -53,8 +57,7 @@ export interface PickerHost {
   costTable(engine: PanGlossEngine, grammar: PickerGrammar): Promise<CostTable | undefined>;
 }
 
-const NO_PROJECT =
-  'No FieldWorks project is chosen. Run "Vern: Pick FieldWorks Project", then pick again.';
+const NO_PROJECT = "No FieldWorks project is chosen.";
 /** As many rows as Find a Morpheme asks for. */
 const LIMIT = 50;
 
@@ -161,11 +164,23 @@ export function pickFromLexicon(
     qp.busy = false;
   };
 
+  const sayNoProject = () => {
+    qp.items = [
+      {
+        ...message(NO_PROJECT),
+        detail: "Press Enter to pick a FieldWorks project",
+        pickProject: true,
+        buttons: [{ iconPath: host.addIcon, tooltip: "Pick a FieldWorks Project" }],
+      },
+    ];
+    qp.busy = false;
+  };
+
   const connect = async (): Promise<void> => {
-    if (!host.projectChosen()) return say(NO_PROJECT);
+    if (!host.projectChosen()) return sayNoProject();
     const grammars = await host.grammars();
     if (closed) return;
-    if (grammars.length === 0) return say(NO_PROJECT);
+    if (grammars.length === 0) return sayNoProject();
     const grammar = grammarFor(request, grammars);
     if (!grammar) {
       qp.items = [
@@ -234,14 +249,20 @@ export function pickFromLexicon(
       qp.hide();
       host.addProject();
     };
+    const pickProject = () => {
+      qp.hide();
+      host.pickProject();
+    };
     qp.onDidTriggerItemButton(({ item }) => {
       if (item.addProject) addProject();
+      if (item.pickProject) pickProject();
     });
     qp.onDidAccept(() => {
       // The rows shown are for older text until the running search answers.
       if (qp.busy) return;
       const item = qp.selectedItems[0] ?? qp.activeItems[0];
       if (item?.addProject) return addProject();
+      if (item?.pickProject) return pickProject();
       if (item?.didYouMean !== undefined) {
         qp.value = item.didYouMean;
         void search?.(item.didYouMean).catch(failed);
