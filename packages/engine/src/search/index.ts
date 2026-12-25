@@ -36,8 +36,11 @@ export {
   parseQueryText,
   type ResolvedToken,
   resolveQuery,
+  resolveQueryWithSupplied,
+  type SuppliedRootLookup,
 } from "./resolve.ts";
 export {
+  addedStemIds,
   type Confirmed,
   type ConfirmOptions,
   confirmWord,

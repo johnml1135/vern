@@ -1,7 +1,6 @@
 // @vitest-environment happy-dom
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { LexiconSearchRow, WorkspaceOutcome } from "@vern/engine";
-import { ADDED_STEMS_NOTE } from "@vern/engine/added-stems-note";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { EntryChoice, MorphemeSearchReply, SearchState } from "./protocol.ts";
 import css from "./SearchView.css?inline";
@@ -1125,26 +1124,6 @@ describe("SearchView's No group", () => {
     view({ status: "done", query: "AV", outcome: { ...outcome, ...over } });
 
   it("says PanGloss's grammar rules the No words out", () => {
-    done({});
-    expect(screen.getByRole("region", { name: "No" }).textContent).toContain(
-      "PanGloss's grammar rules these words out, so they are not listed",
-    );
-  });
-
-  it("says when a search did not look at Added stems, and not otherwise (vern#707)", () => {
-    done({ addedStemsUnsearched: true });
-    expect(screen.getByText(ADDED_STEMS_NOTE).getAttribute("role")).toBe("note");
-    cleanup();
-    done({});
-    expect(screen.queryByText(ADDED_STEMS_NOTE)).toBeNull();
-  });
-
-  it("does not say the grammar ruled out words on Added stems the search did not look at (vern#707)", () => {
-    done({ addedStemsUnsearched: true });
-    expect(screen.getByRole("region", { name: "No" }).textContent).toContain(
-      "PanGloss's grammar rules these words out, or they are built on stems you added, which this search did not look at. They are not listed",
-    );
-    cleanup();
     done({});
     expect(screen.getByRole("region", { name: "No" }).textContent).toContain(
       "PanGloss's grammar rules these words out, so they are not listed",

@@ -1,4 +1,3 @@
-import { ADDED_STEMS_NOTE } from "../added-stems-note.ts";
 import { formulaSafe } from "../internal/util.ts";
 import type { Analysis } from "../types.ts";
 import { coverageText } from "./coverage.ts";
@@ -50,8 +49,7 @@ const csvCell = (s: string) => {
  * how many hits have no morph line (an export after Cancel), so a saved file of a cut or stopped search never reads as complete.
  */
 export function exportNote(
-  outcome: Pick<WorkspaceOutcome, "coverage" | "confirm"> &
-    Partial<Pick<WorkspaceOutcome, "hits" | "addedStemsUnsearched">>,
+  outcome: Pick<WorkspaceOutcome, "coverage" | "confirm"> & Partial<Pick<WorkspaceOutcome, "hits">>,
 ): string {
   const stopped = outcome.confirm.stopped
     ? `; stopped after parsing ${outcome.confirm.parsed} of ${outcome.confirm.survivors} words, the rest are maybe`
@@ -62,8 +60,7 @@ export function exportNote(
     missing > 0
       ? `; morph lines missing for ${missing} of ${listed.length} hits (export cancelled)`
       : "";
-  const added = outcome.addedStemsUnsearched ? ` ${ADDED_STEMS_NOTE}` : "";
-  return `# ${coverageText(outcome.coverage)}${stopped}${lines}.${added}`;
+  return `# ${coverageText(outcome.coverage)}${stopped}${lines}.`;
 }
 
 /**
@@ -73,7 +70,7 @@ export function exportNote(
  * CSV starts with a byte-order mark so a spreadsheet reads the vernacular text as UTF-8.
  */
 export function exportSearch(
-  outcome: Pick<WorkspaceOutcome, "hits" | "coverage" | "confirm" | "addedStemsUnsearched">,
+  outcome: Pick<WorkspaceOutcome, "hits" | "coverage" | "confirm">,
   format: ExportFormat,
 ): string {
   const rows = [

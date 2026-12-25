@@ -12,7 +12,7 @@ import {
 } from "../words/index.ts";
 import { type FileCandidate, type FileOmissions, noOmissions } from "./files.ts";
 import { findWordformsIn, type Occurrence, routeSpans } from "./occurrences.ts";
-import { type Lexicon, type ResolvedQuery, type ResolvedToken, resolveQuery } from "./resolve.ts";
+import { type ResolvedQuery, type ResolvedToken, resolveQueryWithSupplied } from "./resolve.ts";
 import { confirmWord, type SearchCounts, screenMorphemes, traceWord } from "./search.ts";
 import {
   lowerCase,
@@ -189,7 +189,6 @@ async function runStream(
         hits.push(lane.project === undefined ? h : { ...h, project: lane.project });
       }
       if (source.routed && lane.project !== undefined) {
-        const laneUnsearched = lane.resolved.byStem && (lane.deps.addedStems?.size ?? 0) > 0;
         byProject[lane.project] = {
           counts: { ...lane.counts },
           tokens: laneTokens,
@@ -203,7 +202,6 @@ async function runStream(
             parsed: lane.confirmParsed,
           },
           resolved: lane.resolved.resolved,
-          ...(laneUnsearched ? { addedStemsUnsearched: true as const } : {}),
         };
       }
     }
@@ -222,11 +220,7 @@ async function runStream(
       omitted.oversize +
       omitted.overTotal;
     const first = lanes.values().next().value as Lane | undefined;
-    const unsearched = [...lanes.values()].some(
-      (l) => l.resolved.byStem && (l.deps.addedStems?.size ?? 0) > 0,
-    );
     return {
-      ...(unsearched ? { addedStemsUnsearched: true as const } : {}),
       ...(source.routed ? { byProject } : {}),
       hits: listed,
       counts,
@@ -611,7 +605,7 @@ export async function searchWorkspaceStream(
   candidates: Iterable<FileCandidate> | AsyncIterable<FileCandidate>,
   opts: StreamOptions & { vernacular?: VernacularFilter } = {},
 ): Promise<Result<WorkspaceOutcome>> {
-  const resolved = resolveQuery(query, deps.lexicon as Lexicon, deps.addedStems);
+  const resolved = await resolveQueryWithSupplied(query, deps, opts.signal);
   if (!resolved.ok) return resolved;
   const lane = newLane(undefined, deps, resolved.value, opts.vernacular);
   return runStream(
@@ -677,7 +671,7 @@ export async function searchWorkspaceStreamRouted(
         if (!lane) {
           const d = await deps.depsFor(project);
           if (!d.ok) return d;
-          const resolved = resolveQuery(query, d.value.lexicon, d.value.addedStems);
+          const resolved = await resolveQueryWithSupplied(query, d.value, opts.signal);
           if (!resolved.ok) return resolved;
           const entry = catalog.find((p) => p.project === project);
           if (!entry)

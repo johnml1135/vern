@@ -94,7 +94,6 @@ describe("resolveQuery", () => {
         query: { ...q("x"), where: { morph: `entry:${ROOT_BACA}` } },
         resolved: [{ token: "Read", kind: "gloss", entries: 1, msas: 1 }],
         restrict: new Map([[ROOT_BACA, new Set([MSA_BACA])]]),
-        byStem: true,
       },
     });
   });
@@ -472,48 +471,100 @@ describe("searchFiles", () => {
 
   // Words on an Added stem are missed by a search by word class or by meaning: the lexicon that resolves those is the
   // FieldWorks project's alone (vern#707).
-  it.each([
-    ["root.class:verb", true],
-    ["read", true],
-    ["msa:m1|read", true],
-    ["3sg", false],
-    [`entry:${ROOT_BACA}`, false],
-    ["msa:m1", false],
-  ])("with Added stems, %s says they were not looked at: %s", async (items, said) => {
-    const { screen } = screenOf({});
-    const affixToo: Lexicon = {
-      ...lexicon,
-      msasByGloss: (g) =>
-        g === "3sg" ? [{ entryId: "s", msaIds: ["m9"], stem: false }] : lexicon.msasByGloss(g),
+  it("includes matching Added stems from lexiconSuppliedRoots for root.class: and gloss queries (vern#707)", async () => {
+    const supplied = "pgl_AAAAAAAAAAAAAAAAAAAAAA";
+    const { screen, asked } = screenOf({ membaca: "maybe", addedword: "maybe" });
+    const base = await engine();
+    const withSupplied = {
+      ...withScreen(base, screen),
+      state: {
+        ...base.state,
+        ...(base.state.kind === "ready"
+          ? { capabilities: [...base.state.capabilities, "lexiconSuppliedRoots"] }
+          : {}),
+      },
+      lexiconSuppliedRoots: async (opts: { class?: string; gloss?: string }) => ({
+        ok: true as const,
+        value: {
+          complete: true,
+          ids: opts.class === "noun" || opts.gloss === "zzprobe" ? [supplied] : [],
+        },
+      }),
     };
-    const parsed = parseQueryText(items);
-    if (!parsed.ok) throw new Error(parsed.error.message);
-    const deps = { engine: withScreen(await engine(), screen), lexicon: affixToo };
-    const files = [{ path: "a.txt", text: "membaca" }];
-    const none = await searchFiles(deps, parsed.value, files);
-    expect(none.ok && none.value.addedStemsUnsearched).toBeUndefined();
-    const added = await searchFiles(
-      { ...deps, addedStems: new Set(["pgl_one"]) },
-      parsed.value,
-      files,
-    );
-    expect(added.ok && added.value.addedStemsUnsearched).toBe(said ? true : undefined);
+    const deps = { engine: withSupplied, lexicon, addedStems: new Set([supplied]) };
+
+    const onlyClass = parseQueryText("root.class:noun");
+    if (!onlyClass.ok) throw new Error(onlyClass.error.message);
+    const byClass = await searchFiles(deps, onlyClass.value, [
+      { path: "a.txt", text: "addedword" },
+    ]);
+    expect(byClass.ok).toBe(true);
+    expect(asked.objects).toEqual([{ kind: "root", id: supplied, mayBeAbsent: true }]);
+
+    const onlyGloss = parseQueryText("zzprobe");
+    if (!onlyGloss.ok) throw new Error(onlyGloss.error.message);
+    const byGloss = await searchFiles(deps, onlyGloss.value, [
+      { path: "a.txt", text: "addedword" },
+    ]);
+    expect(byGloss.ok).toBe(true);
+    expect(asked.objects).toEqual([{ kind: "root", id: supplied, mayBeAbsent: true }]);
+
+    const mixed = parseQueryText("root.class:verb");
+    if (!mixed.ok) throw new Error(mixed.error.message);
+    const none = await searchFiles(deps, mixed.value, [{ path: "a.txt", text: "membaca" }]);
+    expect(none.ok).toBe(true);
+    expect(asked.objects).toEqual([
+      { kind: "root", id: ROOT_BACA },
+      { kind: "root", id: "e2" },
+    ]);
   });
 
-  it.each([
-    ["zzprobe", 'no analysis has the gloss "zzprobe"'],
-    ["root.class:adverb", 'no stem has the category "adverb"'],
-  ])("with Added stems, the no-match message for %s points to the list", async (items, start) => {
-    const parsed = parseQueryText(items);
-    if (!parsed.ok) throw new Error(parsed.error.message);
+  it("propagates lexiconSuppliedRoots errors and incomplete replies", async () => {
     const { screen } = screenOf({});
+    const base = await engine();
+    const withIncomplete = {
+      ...withScreen(base, screen),
+      state: {
+        ...base.state,
+        ...(base.state.kind === "ready"
+          ? { capabilities: [...base.state.capabilities, "lexiconSuppliedRoots"] }
+          : {}),
+      },
+      lexiconSuppliedRoots: async () => ({
+        ok: true as const,
+        value: { complete: false, ids: [], stopReason: "work_limit" },
+      }),
+    };
+    const parsed = parseQueryText("root.class:noun");
+    if (!parsed.ok) throw new Error(parsed.error.message);
     const r = await searchFiles(
-      { engine: withScreen(await engine(), screen), lexicon, addedStems: new Set(["pgl_one"]) },
+      { engine: withIncomplete, lexicon, addedStems: new Set(["pgl_one"]) },
       parsed.value,
       [{ path: "a.txt", text: "membaca" }],
     );
-    expect(!r.ok && r.error.message).toContain(start);
-    expect(!r.ok && r.error.message).toContain("pick the stem from the list");
+    expect(r).toMatchObject({ ok: false, error: { code: "work_limit" } });
+  });
+
+  it("resolves Added stem ids synchronously via resolveQuery when supplied matches", () => {
+    const supplied = "pgl_AAAAAAAAAAAAAAAAAAAAAA";
+    expect(
+      resolveQuery(
+        { version: "motif.query.v2", from: "wordforms", where: { morph: "zzprobe" } },
+        lexicon,
+        (kind, token) => (kind === "gloss" && token === "zzprobe" ? [supplied] : []),
+      ),
+    ).toEqual({
+      ok: true,
+      value: {
+        query: {
+          version: "motif.query.v2",
+          from: "wordforms",
+          where: { morph: `entry:${supplied}` },
+        },
+        resolved: [{ token: "zzprobe", kind: "gloss", entries: 1, msas: 1 }],
+        restrict: new Map(),
+      },
+    });
   });
 
   it("returns an unmatched gloss as an error and screens nothing", async () => {

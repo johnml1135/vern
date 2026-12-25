@@ -68,20 +68,44 @@ describe.skipIf(!bin || !tam)("Search with an Added stem on the tam sample (#592
         return {
           hits,
           words: hits.map((h) => h.wordform).sort(),
-          unsearched: found.value.addedStemsUnsearched,
+          confirm: found.value.confirm,
         };
       };
 
       const byAffix = await confirmed(`msa:${ACC_MSA}`);
       expect(byAffix.words).toEqual([ACC]);
-      expect(byAffix.unsearched).toBeUndefined();
+      // PanGloss #1582 supplied-root cascade overlay screens out non-matching words instead of sending all to parse.
+      expect(byAffix.confirm.survivors).toBeLessThan(WORDS.length);
 
-      // By word class the stem's words are missed, and the answer says so (vern#707).
+      // By word class and by gloss, lexiconSuppliedRoots (#1688) includes the Added stem (vern#707).
       const byClass = await confirmed("root.class:n");
-      expect(byClass.words).toEqual(["மரத்தை"]);
-      expect(byClass.unsearched).toBe(true);
+      expect(byClass.words).toEqual([STEM, ACC, DAT, "மரத்தை"].sort());
+      expect(byClass.confirm.survivors).toBeLessThan(WORDS.length);
+
+      const byGloss = await confirmed("zzprobe");
+      expect(byGloss.words).toEqual([STEM, ACC, DAT].sort());
+      expect(byGloss.confirm.survivors).toBeLessThan(WORDS.length);
+
+      const classHit = byClass.hits.find((h) => h.wordform === ACC);
+      if (!classHit) throw new Error("no accusative hit from root.class:n");
+      const classTraced = await traceHits(
+        async () => ({ ok: true, value: { engine, lexicon, addedStems } }),
+        {
+          version: "motif.query.v2",
+          from: "wordforms",
+          where: { morph: "root.class:n" },
+        },
+        [classHit],
+      );
+      expect(classTraced.ok).toBe(true);
+      expect(classHit.analyses[0]?.morphs.map((m) => [m.headword, m.gloss])).toEqual([
+        [STEM, "zzprobe"],
+        ["யை", "ACC"],
+      ]);
+
       const stem = await confirmed(`entry:${added.value.entry.id}`);
       expect(stem.words).toEqual([STEM, ACC, DAT].sort());
+      expect(stem.confirm.survivors).toBeLessThan(WORDS.length);
 
       const hit = stem.hits.find((h) => h.wordform === ACC);
       if (!hit) throw new Error("no accusative hit");

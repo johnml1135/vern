@@ -1,5 +1,6 @@
 import type { PanGlossEngine } from "../engine.ts";
 import { fail } from "../internal/util.ts";
+import type { LexiconDocument } from "../roots/types.ts";
 import { BUILD_DEADLINE, joinScreens, screenCannotAnswer } from "../screen.ts";
 import {
   type Analysis,
@@ -13,6 +14,10 @@ import {
 } from "../types.ts";
 import { compileQuery, matchingAnalyses, readingUses } from "./query.ts";
 import type { Lexicon } from "./resolve.ts";
+
+/** The ids of the Added stems PanGloss is handed for a project: the roots file's active entries. */
+export const addedStemIds = (doc: LexiconDocument | undefined): ReadonlySet<string> =>
+  new Set(doc?.entries.filter((e) => e.state === "active").map((e) => e.id));
 
 export interface SearchDeps {
   /**

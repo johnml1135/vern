@@ -10,7 +10,10 @@ import type { SearchCounts, SearchDeps } from "./search.ts";
 export interface WorkspaceDeps extends SearchDeps {
   lexicon: Lexicon;
   /** Also finds the words of the files (`segment`), with the grammar's own writing systems. */
-  engine: Pick<PanGlossEngine, "analyze" | "readings" | "screen" | "state" | "segment">;
+  engine: Pick<
+    PanGlossEngine,
+    "analyze" | "readings" | "screen" | "state" | "segment" | "lexiconSuppliedRoots"
+  >;
 }
 
 export interface WorkspaceHit extends SearchHit {
@@ -61,8 +64,6 @@ export interface WorkspaceOutcome {
   tokens: SearchCounts;
   /** How far the confirming parses got (#221). */
   confirm: ConfirmOutcome;
-  /** A search by word class or meaning in a project with Added stems, whose words it did not look at (vern#707). */
-  addedStemsUnsearched?: true;
   /** Routed search only: totals per project so removing one can drop only its hits and recompute (#651). */
   byProject?: Record<string, ProjectSearchTotals>;
 }
@@ -79,7 +80,6 @@ export interface ProjectSearchTotals {
   confirm: { survivors: number; parsed: number };
   /** What the query resolved to under this project's lexicon (#651). */
   resolved?: ResolvedToken[];
-  addedStemsUnsearched?: true;
 }
 
 /**
@@ -103,7 +103,6 @@ export function withoutProjects(
   let deadlineSettled = 0;
   let survivors = 0;
   let parsed = 0;
-  let addedStemsUnsearched = false;
   let resolved: ResolvedToken[] | undefined;
   const byProject: Record<string, ProjectSearchTotals> = {};
   for (const [p, t] of remaining) {
@@ -120,12 +119,9 @@ export function withoutProjects(
     survivors += t.confirm.survivors;
     parsed += t.confirm.parsed;
     if (resolved === undefined && t.resolved !== undefined) resolved = t.resolved;
-    if (t.addedStemsUnsearched) addedStemsUnsearched = true;
   }
-  const { addedStemsUnsearched: _oldAdded, ...rest } = outcome;
   return {
-    ...rest,
-    ...(addedStemsUnsearched ? { addedStemsUnsearched: true as const } : {}),
+    ...outcome,
     hits: outcome.hits.filter((h) => !h.project || !removedProjects.has(h.project)),
     counts,
     tokens,

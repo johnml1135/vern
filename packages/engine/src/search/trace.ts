@@ -1,7 +1,7 @@
 import { fail } from "../internal/util.ts";
 import type { Result, ScreenObject } from "../types.ts";
 import { compileQuery } from "./query.ts";
-import { type MsaRestriction, resolveQuery } from "./resolve.ts";
+import { type MsaRestriction, resolveQueryWithSupplied } from "./resolve.ts";
 import { traceWord } from "./search.ts";
 import type { WorkspaceDeps, WorkspaceHit } from "./workspace.ts";
 
@@ -37,7 +37,7 @@ export async function traceHits(
     if (!lane) {
       const d = await depsFor(hit.project);
       if (!d.ok) return d;
-      const resolved = resolveQuery(query, d.value.lexicon);
+      const resolved = await resolveQueryWithSupplied(query, d.value, signal);
       if (!resolved.ok) return resolved;
       const objects = compileQuery(resolved.value.query);
       if (!objects.ok) return objects;

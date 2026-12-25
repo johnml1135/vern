@@ -824,15 +824,17 @@ export class FakeEngine implements PanGlossEngine {
     this.lexiconSuppliedRootsCalls.push(opts);
     if (!this.#loaded) return fail("not_loaded", "no project loaded");
     if (opts.signal?.aborted) return fail("cancelled", "request cancelled");
-    if (!this.#data.stems || this.#data.noLexicon) {
+    if (this.#data.noLexicon) {
       return fail("unsupported_op", "this fake has no lexiconSuppliedRoots");
     }
     const inactive = new Set(this.#data.inactiveStems ?? []);
     const doc = this.#lexicon;
-    const sigById = new Map((doc?.signatures ?? []).map((s) => [s.id, s]));
+    if (!doc) return { ok: true, value: { complete: true, ids: [] } };
+    const sigById = new Map(doc.signatures.map((s) => [s.id, s]));
     const wantClass = opts.class?.normalize("NFC").toLowerCase();
     const wantGloss = opts.gloss?.normalize("NFC").toLowerCase();
-    const ids = (doc?.entries ?? [])
+    const ids = doc.entries
+      .filter((e) => e.state === "active")
       .filter((e) => !inactive.has(e.stem) && !inactive.has(e.id))
       .filter((e) => {
         if (wantGloss !== undefined && e.gloss.normalize("NFC").toLowerCase() !== wantGloss)

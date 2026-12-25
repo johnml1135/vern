@@ -3809,7 +3809,6 @@ suite("vern integration on the tam sample", () => {
     const textFile = join(m.workspace, "0-added-stem.txt");
     const before = existsSync(rootsFile) ? readFileSync(rootsFile) : undefined;
     rmSync(rootsFile, { force: true });
-    let unsearched: true | undefined;
     const found = async (query: string) => {
       const state = await vscode.commands.executeCommand<ReturnType<VernApi["searchState"]>>(
         "vern.searchMorphemes",
@@ -3817,7 +3816,6 @@ suite("vern integration on the tam sample", () => {
       );
       assert.strictEqual(state?.status, "done", JSON.stringify(state?.error));
       assert.ok(state.outcome, "an outcome");
-      unsearched = state.outcome.addedStemsUnsearched;
       return state.outcome.hits.filter((h) => h.answer === "confirmed").map((h) => h.wordform);
     };
     const others = ["vern.words", "vern.rootFinder", "vern.buildWord"];
@@ -3850,21 +3848,17 @@ suite("vern integration on the tam sample", () => {
       await vscode.commands.executeCommand("workbench.action.closePanel");
       await vscode.commands.executeCommand("vern.searchView.focus");
       await takeScreenshot("search-added-stems", { theme: "both", settleMs: 2000 });
-      assert.strictEqual(unsearched, undefined, "a search for the stem itself is complete");
 
-      // By word class the stem's words are not looked at, and the view says so (vern#707).
+      // By word class the stem's words are now covered via lexiconSuppliedRoots (vern#707, PanGloss#1688).
       const byClass = await found("root.class:n");
-      assert.ok(!byClass.includes(accusative));
-      assert.strictEqual(unsearched, true);
+      assert.ok(byClass.includes(accusative));
       await takeScreenshot("search-added-stems-class", { theme: "both", settleMs: 2000 });
       const no = 'section[aria-label="No"]';
       const view = await RichWindow.connect(Number(process.env.VERN_INTEGRATION_CDP_PORT), no);
       try {
         const [said] = await view.labels("editor", no);
         assert.ok(
-          said?.includes(
-            "PanGloss's grammar rules these words out, or they are built on stems you added, which this search did not look at. They are not listed",
-          ),
+          said?.includes("PanGloss's grammar rules these words out, so they are not listed"),
           `the No section says ${said}`,
         );
         await view.reveal(no);
