@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import type { PanGlossEngine } from "./engine.ts";
+import { fakePatchTextPolicy, fakePatchWordLists } from "./fake-patch.ts";
 import { fakeSegment } from "./fake-segment.ts";
 import { fail } from "./internal/util.ts";
 import type { ClassSignature, LexiconDocument } from "./roots/types.ts";
@@ -64,8 +65,10 @@ import type {
   TemplatesOptions,
   TemplatesOutcome,
   TextPolicyOutcome,
+  TextPolicyPatchRequest,
   TextPolicyRequest,
   WordAnalysis,
+  WordListsPatchRequest,
   WordListsReport,
   WordListsRequest,
   WordReadings,
@@ -479,6 +482,43 @@ export class FakeEngine implements PanGlossEngine {
     if (!this.#loaded) return fail("not_loaded", "no project loaded");
     if (opts.signal?.aborted) return fail("cancelled", "request cancelled");
     if (this.#data.noWordLists) return fail("unsupported_op", "this fake has no wordLists");
+    if (request.mode === "patch") {
+      try {
+        const text =
+          request.document !== undefined
+            ? request.document
+            : request.path !== undefined
+              ? readFileSync(request.path, "utf8")
+              : undefined;
+        const patched = fakePatchWordLists(text, request.language, request.edits);
+        return {
+          ok: true,
+          value: {
+            language: patched.lists.language,
+            sourceSha256: createHash("sha256").update(patched.canonical).digest("hex"),
+            accepted: patched.lists.accepted.length,
+            ignored: patched.lists.ignored.length,
+            changed: false,
+            documentChanged: patched.documentChanged,
+            patchedDocument: patched.patchedDocument,
+            inputsStamp: this.#inputsStamp(),
+          },
+        };
+      } catch (e) {
+        if (e instanceof WordListsError) {
+          return {
+            ok: false,
+            error: {
+              code: "bad_request",
+              message: e.message,
+              ...(e.line !== undefined ? { line: e.line } : {}),
+              ...(e.column !== undefined ? { column: e.column } : {}),
+            },
+          };
+        }
+        return fail("bad_request", `word lists: unreadable (${String(e)})`);
+      }
+    }
     let lists: WordLists;
     try {
       const text = "document" in request ? request.document : readFileSync(request.path, "utf8");
@@ -534,6 +574,13 @@ export class FakeEngine implements PanGlossEngine {
     };
   }
 
+  patchWordLists(
+    request: WordListsPatchRequest,
+    opts: RequestOptions = {},
+  ): Promise<Result<WordListsReport>> {
+    return this.wordLists({ ...request, mode: "patch" }, opts);
+  }
+
   /** The workspace layer last `set` through `textPolicy` (undefined: none, or cleared). */
   #policy: { language?: string; rules: Record<string, boolean | number> } | undefined;
   /** Every `textPolicy` request, so a test can see what was sent and in what order. */
@@ -551,6 +598,44 @@ export class FakeEngine implements PanGlossEngine {
     if (!this.#loaded) return fail("not_loaded", "no project loaded");
     if (opts.signal?.aborted) return fail("cancelled", "request cancelled");
     if (this.#data.noTextPolicy) return fail("unsupported_op", "this fake has no textPolicy");
+    if (request.mode === "patch") {
+      try {
+        const text =
+          request.document !== undefined
+            ? request.document
+            : request.path !== undefined
+              ? readFileSync(request.path, "utf8")
+              : undefined;
+        const patched = fakePatchTextPolicy(text, request.language, request.edits);
+        const inputsStamp = this.#inputsStamp();
+        const base = this.#policyOutcome(false, inputsStamp);
+        return {
+          ok: true,
+          value: {
+            ...base,
+            changed: false,
+            documentChanged: patched.documentChanged,
+            removed: patched.removed,
+            ...(patched.patchedDocument !== undefined
+              ? { patchedDocument: patched.patchedDocument }
+              : {}),
+          },
+        };
+      } catch (e) {
+        if (e instanceof TextPolicyError) {
+          return {
+            ok: false,
+            error: {
+              code: "bad_request",
+              message: e.message,
+              ...(e.line !== undefined ? { line: e.line } : {}),
+              ...(e.column !== undefined ? { column: e.column } : {}),
+            },
+          };
+        }
+        return fail("bad_request", `text policy: unreadable (${String(e)})`);
+      }
+    }
     const given = request as { mode?: string; document?: string; path?: string };
     const mode =
       given.mode ?? (given.document !== undefined || given.path !== undefined ? "set" : "get");
@@ -606,6 +691,13 @@ export class FakeEngine implements PanGlossEngine {
     if (this.#state.kind === "ready" && inputsStamp !== this.#state.inputsStamp)
       this.#set({ ...this.#state, inputsStamp });
     return { ok: true, value: this.#policyOutcome(changed, inputsStamp) };
+  }
+
+  patchTextPolicy(
+    request: TextPolicyPatchRequest,
+    opts: RequestOptions = {},
+  ): Promise<Result<TextPolicyOutcome>> {
+    return this.textPolicy({ ...request, mode: "patch" }, opts);
   }
 
   #policyOutcome(changed: boolean, inputsStamp: string): TextPolicyOutcome {

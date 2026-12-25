@@ -35,8 +35,10 @@ import type {
   TemplatesOptions,
   TemplatesOutcome,
   TextPolicyOutcome,
+  TextPolicyPatchRequest,
   TextPolicyRequest,
   WordAnalysis,
+  WordListsPatchRequest,
   WordListsReport,
   WordListsRequest,
   WordReadings,
@@ -184,6 +186,14 @@ export interface PanGlossEngine {
    */
   wordLists?(request: WordListsRequest, opts?: RequestOptions): Promise<Result<WordListsReport>>;
   /**
+   * Lossless TOML patch on a `pangloss-word-lists/v2` document (`wordLists` with `mode: "patch"`, PanGloss #1746,
+   * v0.54.0). Read-only: does not change session state, `acceptedWordList`, or `inputsStamp`.
+   */
+  patchWordLists?(
+    request: WordListsPatchRequest,
+    opts?: RequestOptions,
+  ): Promise<Result<WordListsReport>>;
+  /**
    * The `document` the serve running now last took for a language; undefined when none is running or it took none since
    * it started. Never starts one.
    */
@@ -203,6 +213,14 @@ export interface PanGlossEngine {
    */
   textPolicy?(
     request: TextPolicyRequest,
+    opts?: RequestOptions,
+  ): Promise<Result<TextPolicyOutcome>>;
+  /**
+   * Lossless TOML patch on a `pangloss-text-policy/v1` document (`textPolicy` with `mode: "patch"`, PanGloss #1746,
+   * v0.54.0). Read-only: does not change session state, cached verdicts, or `inputsStamp`.
+   */
+  patchTextPolicy?(
+    request: TextPolicyPatchRequest,
     opts?: RequestOptions,
   ): Promise<Result<TextPolicyOutcome>>;
   dispose(): Promise<void>;

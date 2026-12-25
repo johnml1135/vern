@@ -473,4 +473,58 @@ describe.skipIf(!bin)("live textPolicy", () => {
       await e.dispose();
     }
   }, 120_000);
+
+  it("patches wordLists and textPolicy losslessly without changing session state (v0.54.0 #1746)", async () => {
+    const e = new ServeEngine({ command: bin as string, readyTimeoutMs: 60_000, guess: false });
+    try {
+      expect(await e.loadProject(xmlGrammar)).toEqual({ ok: true, value: undefined });
+      const initialStamp = e.state.kind === "ready" ? e.state.inputsStamp : undefined;
+
+      const wl = await e.patchWordLists({
+        document:
+          '\uFEFF# keep top\r\nformat = "pangloss-word-lists/v2"\r\nlanguage = "zz-other"\r\naccepted = [\r\n  # keep entry comment\r\n  "alpha",\r\n]\r\nignored = []\r\n',
+        edits: [
+          { op: "add", list: "accepted", words: ["beta"] },
+          { op: "add", list: "ignored", words: ["alpha"], onConflict: "move" },
+        ],
+      });
+      expect(wl.ok).toBe(true);
+      if (wl.ok) {
+        expect(wl.value.changed).toBe(false);
+        expect(wl.value.documentChanged).toBe(true);
+        expect(wl.value.patchedDocument?.startsWith("\uFEFF# keep top\r\n")).toBe(true);
+        expect(wl.value.patchedDocument).toContain("# keep entry comment\r\n");
+      }
+      expect(e.acceptedWordList("zz-other")).toBeUndefined();
+
+      const tp = await e.patchTextPolicy({
+        document:
+          '\uFEFF# top\r\nformat = "pangloss-text-policy/v1"\r\nlanguage = "zz-other"\r\n\r\n[non_word_rules]\r\n# keep\r\nurls = true\r\n',
+        edits: [
+          { op: "setNonWordRule", key: "urls", value: false },
+          { op: "listAdd", list: "joiners", value: "-" },
+        ],
+      });
+      expect(tp.ok).toBe(true);
+      if (tp.ok) {
+        expect(tp.value.changed).toBe(false);
+        expect(tp.value.documentChanged).toBe(true);
+        expect(tp.value.removed).toBe(false);
+        expect(tp.value.patchedDocument?.startsWith("\uFEFF# top\r\n")).toBe(true);
+        expect(tp.value.patchedDocument).toContain("# keep\r\n");
+      }
+      expect(e.state.kind === "ready" ? e.state.inputsStamp : undefined).toBe(initialStamp);
+
+      const bad = await e.patchTextPolicy({
+        document: 'format = "pangloss-text-policy/v1"\n[non_word_rules]\nurls = [broken\n',
+        edits: [{ op: "setNonWordRule", key: "urls", value: false }],
+      });
+      expect(bad).toMatchObject({
+        ok: false,
+        error: { code: "bad_request", line: 3, column: 15 },
+      });
+    } finally {
+      await e.dispose();
+    }
+  }, 120_000);
 });

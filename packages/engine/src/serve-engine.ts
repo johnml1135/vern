@@ -60,8 +60,10 @@ import type {
   TemplatesOptions,
   TemplatesOutcome,
   TextPolicyOutcome,
+  TextPolicyPatchRequest,
   TextPolicyRequest,
   WordAnalysis,
+  WordListsPatchRequest,
   WordListsReport,
   WordListsRequest,
   WordReadings,
@@ -1123,11 +1125,27 @@ export class ServeEngine implements PanGlossEngine {
     request: WordListsRequest,
     opts: RequestOptions = {},
   ): Promise<Result<WordListsReport>> {
-    const given = ["document", "path"].filter(
-      (k) => typeof (request as Record<string, unknown>)[k] === "string",
-    );
-    if (given.length !== 1 || Object.keys(request).length !== 1)
-      return fail("bad_request", "wordLists takes exactly one of document and path");
+    const rec = request as Record<string, unknown>;
+    const mode = rec.mode ?? "replace";
+    const isPatch = mode === "patch";
+    if (isPatch) {
+      const allowed = new Set(["mode", "document", "path", "language", "edits"]);
+      const docs = ["document", "path"].filter((k) => typeof rec[k] === "string");
+      if (
+        Object.keys(rec).some((k) => !allowed.has(k)) ||
+        docs.length > 1 ||
+        !Array.isArray(rec.edits)
+      )
+        return fail(
+          "bad_request",
+          "wordLists patch takes edits[] and at most one of document and path",
+        );
+    } else {
+      const given = ["document", "path"].filter((k) => typeof rec[k] === "string");
+      const allowed = new Set(["mode", "document", "path"]);
+      if (mode !== "replace" || Object.keys(rec).some((k) => !allowed.has(k)) || given.length !== 1)
+        return fail("bad_request", "wordLists takes exactly one of document and path");
+    }
     if (opts.signal?.aborted) return fail("cancelled", "wordLists cancelled");
     const ready = await this.#ready();
     if (!ready.ok) return ready;
@@ -1140,7 +1158,8 @@ export class ServeEngine implements PanGlossEngine {
     try {
       const reply = await client.request("wordLists", { ...request }, requestOptions(opts));
       const mapped = mapWordLists(reply);
-      if (mapped.ok && this.#client === client) {
+      // `mode: "patch"` is read-only: never alter `#wordLists`, `acceptedWordList`, or `inputsStamp`.
+      if (!isPatch && mapped.ok && this.#client === client) {
         this.#hold(client, mapped.value.language, request);
         // Kept per language, so a serve started later (a crash, an eviction) is sent the same lists.
         // With a host that supplies the files at every start (`wordLists` option) they are always read fresh, as the
@@ -1159,6 +1178,13 @@ export class ServeEngine implements PanGlossEngine {
     } catch (e) {
       return this.#failed(client, e);
     }
+  }
+
+  patchWordLists(
+    request: WordListsPatchRequest,
+    opts: RequestOptions = {},
+  ): Promise<Result<WordListsReport>> {
+    return this.wordLists({ ...request, mode: "patch" }, opts);
   }
 
   async keyboardCostTable(
@@ -1206,17 +1232,30 @@ export class ServeEngine implements PanGlossEngine {
     const mode =
       given.mode ??
       (typeof given.document === "string" || typeof given.path === "string" ? "set" : "get");
+    const isPatch = mode === "patch";
     const docs = ["document", "path"].filter((k) => typeof given[k] === "string");
-    if (
+    if (isPatch) {
+      const allowed = new Set(["mode", "document", "path", "language", "edits"]);
+      if (
+        Object.keys(given).some((k) => !allowed.has(k)) ||
+        docs.length > 1 ||
+        !Array.isArray(given.edits)
+      )
+        return fail(
+          "bad_request",
+          "textPolicy patch takes edits[] and at most one of document and path",
+        );
+    } else if (
       Object.keys(given).some((k) => !["mode", "document", "path"].includes(k)) ||
       !["get", "set", "clear"].includes(mode as string) ||
       Object.keys(given).some((k) => k !== "mode" && typeof given[k] !== "string") ||
       docs.length !== (mode === "set" ? 1 : 0)
-    )
+    ) {
       return fail(
         "bad_request",
         "textPolicy takes mode get or clear alone, or mode set with exactly one of document and path",
       );
+    }
     if (opts.signal?.aborted) return fail("cancelled", "textPolicy cancelled");
     const ready = await this.#ready();
     if (!ready.ok) return ready;
@@ -1229,7 +1268,9 @@ export class ServeEngine implements PanGlossEngine {
     try {
       const reply = await client.request("textPolicy", { ...request }, requestOptions(opts));
       const mapped = mapTextPolicy(reply);
+      // `mode: "patch"` is read-only: never alter session `inputsStamp`.
       if (
+        !isPatch &&
         mapped.ok &&
         this.#client === client &&
         this.#state.kind === "ready" &&
@@ -1241,6 +1282,13 @@ export class ServeEngine implements PanGlossEngine {
     } catch (e) {
       return this.#failed(client, e);
     }
+  }
+
+  patchTextPolicy(
+    request: TextPolicyPatchRequest,
+    opts: RequestOptions = {},
+  ): Promise<Result<TextPolicyOutcome>> {
+    return this.textPolicy({ ...request, mode: "patch" }, opts);
   }
 
   async dispose(): Promise<void> {

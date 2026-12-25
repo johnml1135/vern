@@ -1,0 +1,5 @@
+{"op":"wordLists","mode":"patch","language":"zz-nonexistent","edits":[{"op":"add","list":"accepted","words":["bama"]}]}
+{"op":"wordLists","mode":"patch","document":"\uFEFF# header\r\nformat = \"pangloss-word-lists/v2\"\r\nlanguage = \"en\"\r\naccepted = [\r\n  # keep me\r\n  \"alpha\",\r\n]\r\nignored = []\r\n","edits":[{"op":"add","list":"accepted","words":["beta"]},{"op":"add","list":"ignored","words":["alpha"],"onConflict":"move"}]}
+{"op":"wordLists","mode":"patch","document":"format = \"pangloss-word-lists/v2\"\nlanguage = \"en\"\naccepted = [\n  \"alpha\",\n]\nignored = []\n","edits":[{"op":"add","list":"ignored","words":["alpha"],"onConflict":"skip"}]}
+{"op":"wordLists","mode":"patch","document":"format = \"pangloss-word-lists/v2\"\nlanguage = \"en\"\naccepted = []\nignored = [\n  \"alpha\",\n]\n","edits":[{"op":"remove","list":"ignored","words":["alpha"]}]}
+{"op":"wordLists","mode":"patch","document":"format = \"pangloss-word-lists/v2\"\nlanguage = \"en\"\naccepted = [\"oops\n","edits":[{"op":"add","list":"accepted","words":["x"]}]}

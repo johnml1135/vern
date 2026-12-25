@@ -45,8 +45,31 @@ const stringList = (v: unknown): string[] | undefined | null =>
  * wrong one, fails whole. The parts of the policy Vern only displays (`normalization`, `pack`) are kept as sent.
  */
 export function mapTextPolicy(reply: ServeResult): Result<TextPolicyOutcome> {
-  const { changed, hasPgpackBaseline, hasWorkspaceOverride, inputsStamp, sourceSha256 } = reply;
+  const {
+    changed,
+    documentChanged,
+    patchedDocument,
+    removed,
+    hasPgpackBaseline,
+    hasWorkspaceOverride,
+    inputsStamp,
+    sourceSha256,
+  } = reply;
   if (typeof changed !== "boolean") return bad("changed must be a boolean");
+  if (
+    documentChanged !== undefined &&
+    documentChanged !== null &&
+    typeof documentChanged !== "boolean"
+  )
+    return bad("documentChanged must be a boolean");
+  if (
+    patchedDocument !== undefined &&
+    patchedDocument !== null &&
+    typeof patchedDocument !== "string"
+  )
+    return bad("patchedDocument must be a string");
+  if (removed !== undefined && removed !== null && typeof removed !== "boolean")
+    return bad("removed must be a boolean");
   if (typeof hasPgpackBaseline !== "boolean") return bad("hasPgpackBaseline must be a boolean");
   if (typeof hasWorkspaceOverride !== "boolean")
     return bad("hasWorkspaceOverride must be a boolean");
@@ -114,6 +137,9 @@ export function mapTextPolicy(reply: ServeResult): Result<TextPolicyOutcome> {
     ok: true,
     value: {
       changed,
+      ...(typeof documentChanged === "boolean" ? { documentChanged } : {}),
+      ...(typeof patchedDocument === "string" ? { patchedDocument } : {}),
+      ...(typeof removed === "boolean" ? { removed } : {}),
       hasPgpackBaseline,
       hasWorkspaceOverride,
       inputsStamp,

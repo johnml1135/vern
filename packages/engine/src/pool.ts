@@ -39,8 +39,10 @@ import type {
   TemplatesOptions,
   TemplatesOutcome,
   TextPolicyOutcome,
+  TextPolicyPatchRequest,
   TextPolicyRequest,
   WordAnalysis,
+  WordListsPatchRequest,
   WordListsReport,
   WordListsRequest,
   WordReadings,
@@ -502,6 +504,19 @@ class PooledEngine implements PanGlossEngine {
     );
   }
 
+  patchWordLists(
+    request: WordListsPatchRequest,
+    opts?: RequestOptions,
+  ): Promise<Result<WordListsReport>> {
+    return this.#pool.use(this.#project, (e) =>
+      e.patchWordLists
+        ? e.patchWordLists(request, opts)
+        : e.wordLists
+          ? e.wordLists({ ...request, mode: "patch" }, opts)
+          : Promise.resolve(fail("unsupported_op", "this engine has no wordLists")),
+    );
+  }
+
   textPolicy(
     request: TextPolicyRequest,
     opts?: RequestOptions,
@@ -510,6 +525,19 @@ class PooledEngine implements PanGlossEngine {
       e.textPolicy
         ? e.textPolicy(request, opts)
         : Promise.resolve(fail("unsupported_op", "this engine has no textPolicy")),
+    );
+  }
+
+  patchTextPolicy(
+    request: TextPolicyPatchRequest,
+    opts?: RequestOptions,
+  ): Promise<Result<TextPolicyOutcome>> {
+    return this.#pool.use(this.#project, (e) =>
+      e.patchTextPolicy
+        ? e.patchTextPolicy(request, opts)
+        : e.textPolicy
+          ? e.textPolicy({ ...request, mode: "patch" }, opts)
+          : Promise.resolve(fail("unsupported_op", "this engine has no textPolicy")),
     );
   }
 

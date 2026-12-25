@@ -39,8 +39,10 @@ import type {
   TemplatesOptions,
   TemplatesOutcome,
   TextPolicyOutcome,
+  TextPolicyPatchRequest,
   TextPolicyRequest,
   WordAnalysis,
+  WordListsPatchRequest,
   WordListsReport,
   WordListsRequest,
   WordReadings,
@@ -174,9 +176,21 @@ export class CachingEngine implements PanGlossEngine {
       : Promise.resolve(fail("unsupported_op", "this engine has no wordLists"));
   }
 
+  /** Lossless TOML patch is read-only and never invalidates cached analyses or screens. */
+  patchWordLists(
+    request: WordListsPatchRequest,
+    opts?: RequestOptions,
+  ): Promise<Result<WordListsReport>> {
+    if (this.#inner.patchWordLists) return this.#inner.patchWordLists(request, opts);
+    return this.#inner.wordLists
+      ? this.#inner.wordLists({ ...request, mode: "patch" }, opts)
+      : Promise.resolve(fail("unsupported_op", "this engine has no wordLists"));
+  }
+
   /**
    * A changed text policy can change what a word is, so every remembered analysis and screen is dropped with it (as with
-   * `lexicon`). An unchanged one, or a refusal, drops nothing. The inner engine's `inputsStamp` already tells the callers.
+   * `lexicon`). An unchanged one, a `mode: "patch"`, or a refusal, drops nothing. The inner engine's `inputsStamp`
+   * already tells the callers.
    */
   async textPolicy(
     request: TextPolicyRequest,
@@ -184,12 +198,23 @@ export class CachingEngine implements PanGlossEngine {
   ): Promise<Result<TextPolicyOutcome>> {
     if (!this.#inner.textPolicy) return fail("unsupported_op", "this engine has no textPolicy");
     const r = await this.#inner.textPolicy(request, opts);
-    if (r.ok && r.value.changed) {
+    if (request.mode !== "patch" && r.ok && r.value.changed) {
       this.#cache.clear();
       this.#screens.clear();
       this.#inflight.clear();
     }
     return r;
+  }
+
+  /** Lossless TOML patch is read-only and never invalidates cached analyses or screens. */
+  patchTextPolicy(
+    request: TextPolicyPatchRequest,
+    opts?: RequestOptions,
+  ): Promise<Result<TextPolicyOutcome>> {
+    if (this.#inner.patchTextPolicy) return this.#inner.patchTextPolicy(request, opts);
+    return this.#inner.textPolicy
+      ? this.#inner.textPolicy({ ...request, mode: "patch" }, opts)
+      : Promise.resolve(fail("unsupported_op", "this engine has no textPolicy"));
   }
 
   /** Entries reflect active lexicon state, so `lexiconEntry` is passed through without caching. */

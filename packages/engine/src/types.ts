@@ -282,25 +282,95 @@ export interface LexiconReport {
   readonly inputsStamp?: string | undefined;
 }
 
-/**
- * What `wordLists` takes (exactly one): a `pangloss-word-lists/v2` document as TOML text, or the `path` of a UTF-8 TOML
- * file. Vern sends text, so an unsaved or just-rewritten list needs no file and the serve reads what Vern read.
- */
-export type WordListsRequest = { document: string } | { path: string };
+/** Which list inside a `pangloss-word-lists/v2` document an edit targets. */
+export type WordListName = "accepted" | "ignored";
 
-/** The answer to serve op `wordLists` (PanGloss #1328, v0.45.0). */
+/** How `add` handles a word already present (under NFD) in the opposite list. */
+export type WordListConflict = "move" | "skip";
+
+/** One atomic edit in a `wordLists` `mode: "patch"` request (`PanGloss #1746`, v0.54.0). */
+export type WordListEdit =
+  | { op: "add"; list: WordListName; words: string[]; onConflict?: WordListConflict }
+  | { op: "remove"; list: WordListName; words: string[] };
+
+/** Operation mode for `wordLists`. */
+export type WordListsMode = "replace" | "patch";
+
+/** A `wordLists` `mode: "patch"` request: edits a document losslessly without changing session state. */
+export interface WordListsPatchRequest {
+  /** Optional inline `pangloss-word-lists/v2` TOML document. */
+  document?: string;
+  /** Optional path to a UTF-8 `pangloss-word-lists/v2` TOML file. */
+  path?: string;
+  /** Required when `document`/`path` is omitted or blank; must match document `language` when both are sent. */
+  language?: string;
+  /** Atomic list edits applied in order. */
+  edits: WordListEdit[];
+}
+
+/**
+ * What `wordLists` takes: in `"replace"` (the default), exactly one of a `pangloss-word-lists/v2` document as TOML text
+ * or the `path` of a UTF-8 TOML file; in `"patch"`, optional `document`/`path`, optional `language`, and `edits`.
+ * Vern sends text, so an unsaved or just-rewritten list needs no file and the serve reads what Vern read.
+ */
+export type WordListsRequest =
+  | { mode?: "replace"; document: string }
+  | { mode?: "replace"; path: string }
+  | ({ mode: "patch" } & WordListsPatchRequest);
+
+/** The answer to serve op `wordLists` (PanGloss #1328, v0.45.0; patch fields #1746, v0.54.0). */
 export interface WordListsReport {
-  /** The language as the session writes it. */
+  /** The language as the session writes it (or the patched document's language in `mode: "patch"`). */
   language: string;
   /** SHA-256 of the canonical text, the value `import-fieldworks-words` reports too. */
   sourceSha256: string;
-  /** How many accepted and ignored words the session now holds for the language. */
+  /** How many accepted and ignored words the session now holds for the language (or the patched doc holds). */
   accepted: number;
   ignored: number;
-  /** False when the session already held exactly these lists (or none, for an empty document). */
+  /** False when the session already held exactly these lists (always false in `mode: "patch"`). */
   changed: boolean;
+  /** Present only in `mode: "patch"`: true when the patched text differs from the input (or a fresh doc was created). */
+  documentChanged?: boolean;
+  /** Present only in `mode: "patch"`: the updated `pangloss-word-lists/v2` TOML text. */
+  patchedDocument?: string;
   /** 64-hex hash of PanGloss inputs after this replacement. */
   readonly inputsStamp?: string | undefined;
+}
+
+/** One of the editable string-list fields in a `pangloss-text-policy/v1` document. */
+export type PolicyListField = "joiners" | "strippableEdgeChars" | "contactLanguages";
+
+/** One normalization equivalence rule in `pangloss-text-policy/v1`. */
+export interface EquivalenceRule {
+  id: string;
+  from: string;
+  to: string;
+  note?: string | null;
+}
+
+/** One atomic edit in a `textPolicy` `mode: "patch"` request (`PanGloss #1746`, v0.54.0). */
+export type TextPolicyEdit =
+  | { op: "setNonWordRule"; key: NonWordRuleKey; value?: boolean | null }
+  | { op: "setAllCapsMinLen"; value?: number | null }
+  | { op: "listAdd"; list: PolicyListField; value: string }
+  | { op: "listRemove"; list: PolicyListField; value: string }
+  | { op: "listReplace"; list: PolicyListField; values: string[] }
+  | { op: "listReset"; list: PolicyListField }
+  | { op: "equivalenceAdd"; rule: EquivalenceRule }
+  | { op: "equivalenceUpdate"; rule: EquivalenceRule }
+  | { op: "equivalenceRemove"; id: string }
+  | { op: "equivalenceReset" };
+
+/** A `textPolicy` `mode: "patch"` request: edits a document losslessly without changing session state. */
+export interface TextPolicyPatchRequest {
+  /** Optional inline `pangloss-text-policy/v1` TOML document. */
+  document?: string;
+  /** Optional path to a UTF-8 `pangloss-text-policy/v1` TOML file. */
+  path?: string;
+  /** Required when `document`/`path` is omitted or blank; must match document `language` when both are sent. */
+  language?: string;
+  /** Atomic edits applied in order. */
+  edits: TextPolicyEdit[];
 }
 
 /** Where a text-policy value comes from: the three layers of `pangloss-text-policy/v1`, or this request. */
@@ -353,19 +423,27 @@ export interface TextPolicyProvenance {
 }
 
 /**
- * What serve op `textPolicy` takes (PanGloss v0.48.0, #1460). `get` and `clear` carry no document; `set` carries exactly
- * one of `document` (TOML text, as Vern reads it) and `path` (a UTF-8 file of at most 256 KiB). No `mode` means `set`
- * with a document or path, else `get`.
+ * What serve op `textPolicy` takes (PanGloss v0.48.0, #1460; patch mode v0.54.0, #1746). `get` and `clear` carry no
+ * document; `set` carries exactly one of `document` (TOML text, as Vern reads it) and `path` (a UTF-8 file of at most
+ * 256 KiB); `patch` carries optional `document`/`path`, optional `language`, and `edits`. No `mode` means `set` with a
+ * document or path, else `get`.
  */
 export type TextPolicyRequest =
   | { mode?: "get" | "clear" }
   | { mode?: "set"; document: string }
-  | { mode?: "set"; path: string };
+  | { mode?: "set"; path: string }
+  | ({ mode: "patch" } & TextPolicyPatchRequest);
 
 /** The answer to serve op `textPolicy`. */
 export interface TextPolicyOutcome {
-  /** False when the session already held exactly this workspace policy. */
+  /** False when the session already held exactly this workspace policy (always false in `mode: "patch"`). */
   changed: boolean;
+  /** Present only in `mode: "patch"`: true when the patched text differs from the input (or a fresh doc was created / non-bare doc removed). */
+  documentChanged?: boolean;
+  /** Present only in `mode: "patch"` when `removed` is not true: the updated `pangloss-text-policy/v1` TOML text. */
+  patchedDocument?: string;
+  /** Present only in `mode: "patch"`: true when the document became bare (only format, optional language, empty tables, no comments). */
+  removed?: boolean;
   /** A `.pgpack` of the project embeds a baseline policy. */
   hasPgpackBaseline: boolean;
   /** A workspace delta (`set`) is in force. */
