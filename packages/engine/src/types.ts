@@ -71,9 +71,19 @@ export interface RequestOptions {
   signal?: AbortSignal;
 }
 
+/** Which form of a word a `parse` request with `casePolicy` read (`PanGloss #1584`, v0.53.0). */
+export type CaseForm = "written" | "lowercase";
+
 export interface AnalyzeOptions extends RequestOptions {
   /** `full` asks for trace details (morphs); `light` is the plain parse (status and signature). */
   detail?: AnalysisDetail;
+  /** Parse as `check` reads a word under this policy (`PanGloss #1584`, v0.53.0). */
+  casePolicy?: CasePolicy;
+}
+
+export interface ReadingsOptions extends RequestOptions {
+  /** Parse as `check` reads a word under this policy (`PanGloss #1584`, v0.53.0). */
+  casePolicy?: CasePolicy;
 }
 
 /** One morph of an untraced reading: the source form, MSA and (optional) inflection type ids, nothing the trace adds. */
@@ -100,6 +110,8 @@ export interface WordReadings {
   readings: ReadingMorph[][];
   /** Readings that could not be projected to ids. */
   unavailable: number;
+  /** Which form was read (`written` or `lowercase`) when `casePolicy` was sent (`PanGloss #1584`). */
+  form?: CaseForm;
 }
 
 export interface WordAnalysis {
@@ -118,6 +130,8 @@ export interface WordAnalysis {
   /** Echoed from the serve `result`; absent when the binary does not send it. */
   grammarId?: string;
   configHash?: string;
+  /** Which form was read (`written` or `lowercase`) when `casePolicy` was sent (`PanGloss #1584`). */
+  form?: CaseForm;
 }
 
 /** One object of a screen query (PanGloss screen.md, "Kinds and ids"): a root by its entry, an affix by its MSA or inflection type. */
@@ -217,6 +231,10 @@ export interface EngineError {
   reason?: string;
   /** A refusal's `supported` (`lexicon_schema_unsupported`: the schema version the server reads). */
   supported?: number;
+  /** 1-based line number of a refused TOML document (`wordLists`, `textPolicy`, `suggestWeights`; PanGloss #1586). */
+  line?: number;
+  /** 1-based Unicode scalar column of a refused TOML document (PanGloss #1586). */
+  column?: number;
 }
 
 /** One entry PanGloss holds but cannot use, from the `lexicon` answer's `inactive[]`. */
@@ -868,6 +886,36 @@ export interface WordStems {
   stopReason?: string;
 }
 
+/** One word explained by a grouped root candidate (`stems` with `groupByStem: true`, PanGloss #1749). */
+export interface StemCandidateWord {
+  /** The explained word in NFC. */
+  word: string;
+  /** Token count from `wordCounts`, or `1` when the word was not listed. */
+  count: number;
+  /** First parse of this word that yielded the candidate's stem. */
+  parse: StemParse;
+  /** Display info for each non-root morpheme in `parse.morphemes`, omitted when empty. */
+  morphemeInfo?: Readonly<Record<string, MorphemeDisplayInfo>>;
+}
+
+/** One cross-word grouped root candidate (`stems` with `groupByStem: true`, PanGloss #1749). */
+export interface StemCandidate {
+  /** Grouping key: the NFC-normalized stem. */
+  stem: string;
+  /** Number of distinct words explained (`words.length`). */
+  wordCount: number;
+  /** Saturating sum of `count` across `words`. */
+  tokens: number;
+  /** All distinct classes proposed for this stem across its explained words, ranked. Never empty. */
+  classes: ClassSignature[];
+  /** Ids of `classes` PanGloss flags `properNoun`. Absent: none said. */
+  properNoun?: string[];
+  /** Naming info for each of `classes`, by class id. */
+  info: Record<string, ClassInfo>;
+  /** Distinct explained words, sorted by `count` DESC, then `word` ASC. */
+  words: StemCandidateWord[];
+}
+
 /**
  * The answer of one `stems` request: results in input order. A deadline or cancel stop returns the finished prefix
  * (`complete: false`, `stopReason`), so `results.length` is where to resume. A stopped answer is never cached.
@@ -876,6 +924,8 @@ export interface StemsOutcome {
   results: WordStems[];
   complete: boolean;
   stopReason?: string;
+  /** Cross-word grouped candidates, present only when `groupByStem: true` (including `[]`). */
+  candidates?: StemCandidate[];
 }
 
 /**
@@ -1072,11 +1122,35 @@ export interface LexiconEntryOutcome {
   missingIds?: string[];
 }
 
+export interface LexiconSuppliedRootsOptions extends RequestOptions {
+  /** Optional POS class matched by name, abbreviation, label, or POS GUID/id (NFC, Unicode case-insensitive). */
+  class?: string;
+  /** Optional whole-gloss filter matched against each active supplied root's untagged gloss (NFC, Unicode case-insensitive). */
+  gloss?: string;
+  maxWork?: number;
+  wordTimeoutMs?: number;
+  maxMemMib?: number;
+}
+
+/** The answer to serve op `lexiconSuppliedRoots` (PanGloss v0.53.0, #1688). */
+export interface LexiconSuppliedRootsOutcome {
+  /** True when every active supplied root was inspected; false when stopped early. */
+  complete: boolean;
+  /** Sorted, deduplicated entry IDs of matching active supplied roots. */
+  ids: string[];
+  /** Why inspection stopped early (`work_limit`, `deadline`, or `cancelled`). */
+  stopReason?: string;
+}
+
 export interface StemsOptions extends RequestOptions {
   /** Wall clock of the whole batch in ms, 1 to 10000; PanGloss defaults to 1000. */
   timeoutMs?: number;
   /** Stems per word, 1 or more (a stem lists all its classes); absent asks for every choice found within the deadline. */
   limit?: number;
+  /** Group choices across all completed `results` words by NFC stem into `candidates` (PanGloss #1749). */
+  groupByStem?: boolean;
+  /** Optional map of input word to non-negative token count for `groupByStem: true` (default 1). */
+  wordCounts?: Record<string, number>;
 }
 
 /** Slot placement zone in a PanGloss inflectional template (`#1309`). */

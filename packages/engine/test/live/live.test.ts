@@ -38,6 +38,8 @@ describe.skipIf(!bin)("live pangloss", () => {
       "detail",
       "detailStems",
       "detailLimit",
+      "groupByStem",
+      "wordCounts",
       "language",
       "grammarId",
     ]);
@@ -371,7 +373,13 @@ describe.skipIf(!bin)("live textPolicy", () => {
         const { op, ...params } = request as { op: string } & Record<string, unknown>;
         const got = await client.request(op, params).then(
           ({ id: _id, ...r }) => r,
-          (e: ServeError) => ({ type: "error", code: e.code, message: e.message }),
+          (e: ServeError) => ({
+            type: "error",
+            code: e.code,
+            message: e.message,
+            ...(e.line !== undefined ? { line: e.line } : {}),
+            ...(e.column !== undefined ? { column: e.column } : {}),
+          }),
         );
         expect(stable(got), JSON.stringify(request).slice(0, 120)).toEqual(stable(response));
       }

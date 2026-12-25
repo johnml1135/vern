@@ -21,6 +21,9 @@ import type {
   LexiconReport,
   LexiconSearchOptions,
   LexiconSearchOutcome,
+  LexiconSuppliedRootsOptions,
+  LexiconSuppliedRootsOutcome,
+  ReadingsOptions,
   RequestOptions,
   Result,
   ScreenObject,
@@ -369,7 +372,7 @@ class PooledEngine implements PanGlossEngine {
     return this.#pool.use(this.#project, (e) => e.analyze(word, opts));
   }
 
-  readings(word: string, opts?: RequestOptions): Promise<Result<WordReadings>> {
+  readings(word: string, opts?: ReadingsOptions): Promise<Result<WordReadings>> {
     return this.#pool.use(this.#project, (e) => e.readings(word, opts));
   }
 
@@ -434,6 +437,16 @@ class PooledEngine implements PanGlossEngine {
       e.lexiconEntry
         ? e.lexiconEntry(opts)
         : Promise.resolve(fail("unsupported_op", "this engine has no lexiconEntry")),
+    );
+  }
+
+  lexiconSuppliedRoots(
+    opts?: LexiconSuppliedRootsOptions,
+  ): Promise<Result<LexiconSuppliedRootsOutcome>> {
+    return this.#pool.use(this.#project, (e) =>
+      e.lexiconSuppliedRoots
+        ? e.lexiconSuppliedRoots(opts)
+        : Promise.resolve(fail("unsupported_op", "this engine has no lexiconSuppliedRoots")),
     );
   }
 

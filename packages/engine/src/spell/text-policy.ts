@@ -13,9 +13,13 @@ export const textPolicyPath = (root: string, lang: string | undefined): string =
 
 /** A document PanGloss would refuse, or one Vern will not rewrite, said in words for the person. */
 export class TextPolicyError extends Error {
-  constructor(message: string) {
+  readonly line?: number;
+  readonly column?: number;
+  constructor(message: string, loc?: { line?: number; column?: number }) {
     super(message);
     this.name = "TextPolicyError";
+    if (loc?.line !== undefined) this.line = loc.line;
+    if (loc?.column !== undefined) this.column = loc.column;
   }
 }
 
@@ -43,7 +47,14 @@ export function parseTextPolicyDelta(text: string): TextPolicyDelta {
   try {
     doc = parseToml(text.replace(/^\uFEFF/, ""));
   } catch (e) {
-    throw new TextPolicyError(`the text policy is not valid TOML (${(e as Error).message})`);
+    const err = e as { message?: string; line?: number; column?: number; col?: number };
+    const line = typeof err.line === "number" && err.line >= 1 ? err.line : undefined;
+    const rawCol = typeof err.column === "number" ? err.column : err.col;
+    const column = typeof rawCol === "number" && rawCol >= 1 ? rawCol : undefined;
+    throw new TextPolicyError(`the text policy is not valid TOML (${(e as Error).message})`, {
+      ...(line !== undefined ? { line } : {}),
+      ...(column !== undefined ? { column } : {}),
+    });
   }
   if (doc.format !== TEXT_POLICY_FORMAT)
     throw new TextPolicyError(`the text policy must say format = "${TEXT_POLICY_FORMAT}"`);

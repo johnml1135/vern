@@ -1,3 +1,4 @@
+import type { CasePolicy } from "./config/types.ts";
 import { callCheckStamped, type PanGlossEngine, type SentLexicon } from "./engine.ts";
 import { fail } from "./internal/util.ts";
 import type { ClassSignature, LexiconDocument } from "./roots/types.ts";
@@ -20,6 +21,9 @@ import type {
   LexiconReport,
   LexiconSearchOptions,
   LexiconSearchOutcome,
+  LexiconSuppliedRootsOptions,
+  LexiconSuppliedRootsOutcome,
+  ReadingsOptions,
   RequestOptions,
   Result,
   ScreenObject,
@@ -194,6 +198,15 @@ export class CachingEngine implements PanGlossEngine {
       : Promise.resolve(fail("unsupported_op", "this engine has no lexiconEntry"));
   }
 
+  /** Active supplied roots change per `lexicon` op, so `lexiconSuppliedRoots` is never cached here. */
+  lexiconSuppliedRoots(
+    opts?: LexiconSuppliedRootsOptions,
+  ): Promise<Result<LexiconSuppliedRootsOutcome>> {
+    return this.#inner.lexiconSuppliedRoots
+      ? this.#inner.lexiconSuppliedRoots(opts)
+      : Promise.resolve(fail("unsupported_op", "this engine has no lexiconSuppliedRoots"));
+  }
+
   /** Active supplied stems change per `lexicon` op, so `lexiconSearch` is never cached here. */
   lexiconSearch(query: string, opts?: LexiconSearchOptions): Promise<Result<LexiconSearchOutcome>> {
     return this.#inner.lexiconSearch
@@ -304,10 +317,14 @@ export class CachingEngine implements PanGlossEngine {
   }
 
   /** A finished cached result for `word`, now and synchronously; a `full` one satisfies `light`. Never asks the engine. A hit counts as use (LRU). */
-  peek(word: string, detail: AnalysisDetail = "full"): WordAnalysis | undefined {
+  peek(
+    word: string,
+    detail: AnalysisDetail = "full",
+    casePolicy?: CasePolicy,
+  ): WordAnalysis | undefined {
     if (this.#identity() === undefined) return undefined;
     for (const d of detail === "light" ? (["full", "light"] as const) : (["full"] as const)) {
-      const key = keyOf(word, d);
+      const key = keyOf(word, d, casePolicy);
       const hit = this.#cache.get(key);
       if (hit) {
         // A hit makes the entry the newest, so eviction drops what was used longest ago.
@@ -336,7 +353,7 @@ export class CachingEngine implements PanGlossEngine {
   }
 
   /** Untraced readings are as cheap as a lookup, so they are not memoised. */
-  readings(word: string, opts?: RequestOptions): Promise<Result<WordReadings>> {
+  readings(word: string, opts?: ReadingsOptions): Promise<Result<WordReadings>> {
     return this.#inner.readings(word, opts);
   }
 
@@ -344,9 +361,9 @@ export class CachingEngine implements PanGlossEngine {
     const identity = this.#identity();
     if (identity === undefined) return this.#inner.analyze(word, opts);
     const detail: AnalysisDetail = opts.detail ?? "full";
-    const hit = this.peek(word, detail);
+    const hit = this.peek(word, detail, opts.casePolicy);
     if (hit) return { ok: true, value: hit };
-    const key = keyOf(word, detail);
+    const key = keyOf(word, detail, opts.casePolicy);
     // A request with its own signal must be cancellable on its own, so it never shares one. A background run
     // is not shared with an interactive caller either: it would wait in the background lane (#437).
     const flight = opts.lane === "background" ? `${key}\0background` : key;
@@ -386,4 +403,5 @@ export class CachingEngine implements PanGlossEngine {
   }
 }
 
-const keyOf = (word: string, detail: AnalysisDetail) => `${detail}\0${word}`;
+const keyOf = (word: string, detail: AnalysisDetail, casePolicy?: CasePolicy) =>
+  `${detail}\0${casePolicy ?? ""}\0${word}`;

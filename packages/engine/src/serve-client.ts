@@ -249,7 +249,7 @@ export type ServePartial = Omit<ServeResult, "type"> & { type: "partial" };
 
 /** Request fields serve accepts, per op that vern sends. An op not listed is not checked. */
 const KNOWN_FIELDS: Record<string, readonly string[]> = {
-  parse: ["word", "traceDetails", "ruleTrace", "ruleCosts", "analyses", "morphSpans"],
+  parse: ["word", "traceDetails", "ruleTrace", "ruleCosts", "analyses", "morphSpans", "casePolicy"],
   check: ["checks", "languages", "casePolicy"],
   classify: ["words", "languages", "casePolicy", "includeSummary", "similarity", "timeoutMs"],
   suggest: [
@@ -263,8 +263,17 @@ const KNOWN_FIELDS: Record<string, readonly string[]> = {
   ],
   segment: ["mode", "lang", "chars", "text", "spans", "offsetMap", "hyphens"],
   screen: ["words", "queries"],
-  stems: ["words", "limit", "timeoutMs", "word", "stem", "class"],
+  stems: ["words", "limit", "timeoutMs", "word", "stem", "class", "groupByStem", "wordCounts"],
   lexicon: ["document"],
+  lexiconSuppliedRoots: [
+    "class",
+    "gloss",
+    "grammarId",
+    "language",
+    "maxWork",
+    "wordTimeoutMs",
+    "maxMemMib",
+  ],
   lexiconEntry: [
     "entryIds",
     "senseIds",
@@ -313,7 +322,7 @@ export const MAX_REQUEST_LINE_BYTES = 1_048_576;
 
 /**
  * Fields of the objects nested in a request, by op and path (`[]` is an array item): no narrower than
- * PanGloss v0.52.0's pangloss-service.schema.json (CheckItem, CheckRun, ScreenQuery, ScreenQueryObject, Generate).
+ * PanGloss v0.53.0's pangloss-service.schema.json (CheckItem, CheckRun, ScreenQuery, ScreenQueryObject, Generate).
  * Only these paths are walked, so a `suggest` costTable is never visited. Add a path when vern sends a new one.
  */
 const NESTED_FIELDS: Record<string, readonly string[]> = {
@@ -366,12 +375,18 @@ function unknownFields(op: string, params: Record<string, unknown>): string | un
   return undefined;
 }
 
-/** A serve `error` line as a ServeError, keeping `reason`, `supported` and the `language` of a refused word list. */
+/** A serve `error` line as a ServeError, keeping `reason`, `supported`, `language`, and TOML `line`/`column`. */
 function errorOf(msg: Record<string, unknown>): ServeError {
   return new ServeError(String(msg.code), String(msg.message), {
     ...(typeof msg.reason === "string" ? { reason: msg.reason } : {}),
     ...(typeof msg.supported === "number" ? { supported: msg.supported } : {}),
     ...(typeof msg.language === "string" ? { language: msg.language } : {}),
+    ...(typeof msg.line === "number" && Number.isInteger(msg.line) && msg.line >= 1
+      ? { line: msg.line }
+      : {}),
+    ...(typeof msg.column === "number" && Number.isInteger(msg.column) && msg.column >= 1
+      ? { column: msg.column }
+      : {}),
   });
 }
 
@@ -383,10 +398,20 @@ export class ServeError extends Error {
   readonly reason: string | undefined;
   /** The refusal's `supported` field (the schema version a `lexicon_schema_unsupported` reads). */
   readonly supported: number | undefined;
+  /** 1-based line of a refused TOML document (`wordLists`, `textPolicy`, `suggestWeights`; PanGloss #1586). */
+  readonly line?: number;
+  /** 1-based Unicode scalar column of a refused TOML document (PanGloss #1586). */
+  readonly column?: number;
   constructor(
     code: string,
     message: string,
-    details: { language?: string; reason?: string; supported?: number } = {},
+    details: {
+      language?: string;
+      reason?: string;
+      supported?: number;
+      line?: number;
+      column?: number;
+    } = {},
   ) {
     super(message);
     this.name = "ServeError";
@@ -394,6 +419,8 @@ export class ServeError extends Error {
     if (details.language !== undefined) this.language = details.language;
     this.reason = details.reason;
     this.supported = details.supported;
+    if (details.line !== undefined) this.line = details.line;
+    if (details.column !== undefined) this.column = details.column;
   }
 }
 

@@ -19,6 +19,7 @@ export {
   entryFromLexiconItem,
   type LexiconEntryCapable,
 } from "./lexicon-entry.ts";
+export { mapLexiconSuppliedRoots } from "./lexicon-supplied-roots.ts";
 export {
   createRouter,
   DEFAULT_IDLE_MS,

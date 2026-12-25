@@ -1,0 +1,5 @@
+{"op":"parse","word":"Ga","casePolicy":"written-then-lower"}
+{"op":"parse","word":"ga","casePolicy":"exact"}
+{"op":"parse","word":"Taga","casePolicy":"written-then-lower","traceDetails":true}
+{"op":"parse","word":"Taga","casePolicy":"written-then-lower","analyses":true}
+{"op":"parse","word":"Taga","casePolicy":"exact"}

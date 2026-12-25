@@ -8,6 +8,8 @@ import type {
   EngineError,
   MorphemeDisplayInfo,
   Result,
+  StemCandidate,
+  StemCandidateWord,
   StemChoice,
   StemParse,
   StemPreview,
@@ -118,6 +120,32 @@ function mapParse(raw: unknown): StemParse | undefined {
 const isWireClass = (c: unknown): c is ClassSignature & { properNoun?: boolean } =>
   isClassSignature(c) && /^sig_[0-9a-f]{64}$/.test(c.id);
 
+function mapWireClasses(
+  rawClasses: unknown[],
+  who: string,
+  classInfo: unknown,
+): Result<{ classes: ClassSignature[]; info: Record<string, ClassInfo>; properNoun: string[] }> {
+  if (!isObj(classInfo)) return bad("classInfo must be an object");
+  if (rawClasses.length === 0 || !rawClasses.every(isWireClass))
+    return bad(`a choice for ${who} lacks a ranked list of class signatures`);
+  // `properNoun` rides on each wire class (derived by PanGloss from the GOLD ProperNoun POS) but is not part of the
+  // signature that is saved, so the ids it flags are lifted onto the choice.
+  const classes: ClassSignature[] = [];
+  const properNoun: string[] = [];
+  const info: Record<string, ClassInfo> = {};
+  for (const w of rawClasses as (ClassSignature & { properNoun?: boolean })[]) {
+    const { properNoun: flag, ...signature } = w;
+    if (classes.some((k) => k.id === signature.id))
+      return bad(`a choice for ${who} lists class ${signature.id} twice`);
+    classes.push(signature);
+    const named = mapClassInfo(classInfo[signature.id]);
+    if (!named) return bad(`a choice for ${who} has no valid classInfo for class ${signature.id}`);
+    info[signature.id] = named;
+    if (flag === true) properNoun.push(signature.id);
+  }
+  return { ok: true, value: { classes, info, properNoun } };
+}
+
 function mapChoices(
   raw: unknown[],
   who: string,
@@ -133,27 +161,11 @@ function mapChoices(
       typeof c.stem !== "string" ||
       c.stem === "" ||
       !Array.isArray(c.classes) ||
-      c.classes.length === 0 ||
-      !c.classes.every(isWireClass) ||
       !parse
     )
       return bad(`a choice for ${who} lacks a stem, a ranked list of class signatures or a parse`);
-    // `properNoun` rides on each wire class (derived by PanGloss from the GOLD ProperNoun POS) but is not part of the
-    // signature that is saved, so the ids it flags are lifted onto the choice.
-    const classes: ClassSignature[] = [];
-    const names: string[] = [];
-    const info: Record<string, ClassInfo> = {};
-    for (const w of c.classes as (ClassSignature & { properNoun?: boolean })[]) {
-      const { properNoun: flag, ...signature } = w;
-      if (classes.some((k) => k.id === signature.id))
-        return bad(`a choice for ${who} lists class ${signature.id} twice`);
-      classes.push(signature);
-      const named = mapClassInfo(classInfo[signature.id]);
-      if (!named)
-        return bad(`a choice for ${who} has no valid classInfo for class ${signature.id}`);
-      info[signature.id] = named;
-      if (flag === true) names.push(signature.id);
-    }
+    const mappedClasses = mapWireClasses(c.classes, who, classInfo);
+    if (!mappedClasses.ok) return mappedClasses;
     let choiceMorphemes: Record<string, MorphemeDisplayInfo> | undefined;
     if (morphemeInfo !== undefined) {
       choiceMorphemes = {};
@@ -166,14 +178,75 @@ function mapChoices(
     }
     choices.push({
       stem: c.stem,
-      classes,
-      info,
+      classes: mappedClasses.value.classes,
+      info: mappedClasses.value.info,
       parse,
-      ...(names.length > 0 ? { properNoun: names } : {}),
+      ...(mappedClasses.value.properNoun.length > 0
+        ? { properNoun: mappedClasses.value.properNoun }
+        : {}),
       ...(choiceMorphemes !== undefined ? { morphemeInfo: choiceMorphemes } : {}),
     });
   }
   return { ok: true, value: choices };
+}
+
+function mapCandidates(raw: unknown, classInfo: unknown): Result<StemCandidate[] | undefined> {
+  if (raw === undefined || raw === null) return { ok: true, value: undefined };
+  if (!Array.isArray(raw)) return bad("candidates must be a list");
+  const out: StemCandidate[] = [];
+  for (const entry of raw) {
+    if (
+      !isObj(entry) ||
+      typeof entry.stem !== "string" ||
+      entry.stem === "" ||
+      typeof entry.wordCount !== "number" ||
+      !Number.isInteger(entry.wordCount) ||
+      entry.wordCount < 0 ||
+      typeof entry.tokens !== "number" ||
+      !Number.isInteger(entry.tokens) ||
+      entry.tokens < 0 ||
+      !Array.isArray(entry.classes) ||
+      !Array.isArray(entry.words)
+    )
+      return bad("a candidate entry is malformed");
+    const who = JSON.stringify(entry.stem);
+    const mappedClasses = mapWireClasses(entry.classes, who, classInfo);
+    if (!mappedClasses.ok) return mappedClasses;
+    const words: StemCandidateWord[] = [];
+    for (const w of entry.words) {
+      const parse = isObj(w) ? mapParse(w.parse) : undefined;
+      if (
+        !isObj(w) ||
+        typeof w.word !== "string" ||
+        w.word === "" ||
+        typeof w.count !== "number" ||
+        !Number.isInteger(w.count) ||
+        w.count < 0 ||
+        !parse
+      )
+        return bad(`a word entry for candidate ${who} is malformed`);
+      const morphemes = parseMorphemeInfoMap(w.morphemeInfo);
+      if (!morphemes.ok) return morphemes;
+      words.push({
+        word: w.word,
+        count: w.count,
+        parse,
+        ...(morphemes.value !== undefined ? { morphemeInfo: morphemes.value } : {}),
+      });
+    }
+    out.push({
+      stem: entry.stem,
+      wordCount: entry.wordCount,
+      tokens: entry.tokens,
+      classes: mappedClasses.value.classes,
+      info: mappedClasses.value.info,
+      ...(mappedClasses.value.properNoun.length > 0
+        ? { properNoun: mappedClasses.value.properNoun }
+        : {}),
+      words,
+    });
+  }
+  return { ok: true, value: out };
 }
 
 /** One per-word answer, as a batch result and as the preview both give it. */
@@ -231,11 +304,18 @@ export function mapStems(reply: ServeResult, asked: readonly string[]): Result<S
     if (!w.ok) return w;
     out.push(w.value);
   }
+  const candidates = mapCandidates(reply.candidates, reply.classInfo);
+  if (!candidates.ok) return candidates;
   // A stop reason PanGloss adds later (v0.39.29 brings `max_choices` per result and `classes_capped`) is kept as the
   // string it is: nothing here switches on it, so an unknown one never fails the reply.
   return {
     ok: true,
-    value: { results: out, complete, ...(typeof stopReason === "string" ? { stopReason } : {}) },
+    value: {
+      results: out,
+      complete,
+      ...(typeof stopReason === "string" ? { stopReason } : {}),
+      ...(candidates.value !== undefined ? { candidates: candidates.value } : {}),
+    },
   };
 }
 

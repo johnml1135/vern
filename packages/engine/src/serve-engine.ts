@@ -7,6 +7,7 @@ import { mapInventory } from "./inventory.ts";
 import { mapKeyboardCostTable } from "./keyboard/map.ts";
 import { mapLexiconEntry } from "./lexicon-entry.ts";
 import { mapLexiconSearch } from "./lexicon-search.ts";
+import { mapLexiconSuppliedRoots } from "./lexicon-supplied-roots.ts";
 import { lexiconContent, toWire } from "./roots/document.ts";
 import { inactiveNotice, mapLexicon, refusalNotice } from "./roots/report.ts";
 import type { ClassSignature, LexiconDocument } from "./roots/types.ts";
@@ -40,6 +41,9 @@ import type {
   LexiconReport,
   LexiconSearchOptions,
   LexiconSearchOutcome,
+  LexiconSuppliedRootsOptions,
+  LexiconSuppliedRootsOutcome,
+  ReadingsOptions,
   RequestLane,
   RequestOptions,
   Result,
@@ -201,6 +205,8 @@ const asError = (e: unknown): EngineError =>
         ...(e.language !== undefined ? { language: e.language } : {}),
         ...(e.reason !== undefined ? { reason: e.reason } : {}),
         ...(e.supported !== undefined ? { supported: e.supported } : {}),
+        ...(e.line !== undefined ? { line: e.line } : {}),
+        ...(e.column !== undefined ? { column: e.column } : {}),
       }
     : { code: "internal", message: e instanceof Error ? e.message : String(e) };
 
@@ -548,7 +554,11 @@ export class ServeEngine implements PanGlossEngine {
     try {
       const reply = await client.request(
         "parse",
-        { word, ...(detail === "full" ? { traceDetails: true } : {}) },
+        {
+          word,
+          ...(detail === "full" ? { traceDetails: true } : {}),
+          ...(opts.casePolicy !== undefined ? { casePolicy: opts.casePolicy } : {}),
+        },
         requestOptions(opts),
       );
       // A cancelled parse is a `result` with status CANCELLED and no analyses.
@@ -565,7 +575,7 @@ export class ServeEngine implements PanGlossEngine {
     }
   }
 
-  async readings(word: string, opts: RequestOptions = {}): Promise<Result<WordReadings>> {
+  async readings(word: string, opts: ReadingsOptions = {}): Promise<Result<WordReadings>> {
     if (word === "" || /\s/.test(word)) {
       return fail("bad_request", "readings takes one word without whitespace");
     }
@@ -573,7 +583,15 @@ export class ServeEngine implements PanGlossEngine {
     if (!ready.ok) return ready;
     const client = ready.value;
     try {
-      const reply = await client.request("parse", { word, analyses: true }, requestOptions(opts));
+      const reply = await client.request(
+        "parse",
+        {
+          word,
+          analyses: true,
+          ...(opts.casePolicy !== undefined ? { casePolicy: opts.casePolicy } : {}),
+        },
+        requestOptions(opts),
+      );
       if (reply.stopReason === "cancelled" || reply.status === "CANCELLED") {
         return fail("cancelled", "analysis cancelled");
       }
@@ -777,6 +795,8 @@ export class ServeEngine implements PanGlossEngine {
           words,
           ...(limit !== undefined ? { limit } : {}),
           ...(opts.timeoutMs !== undefined ? { timeoutMs: opts.timeoutMs } : {}),
+          ...(opts.groupByStem !== undefined ? { groupByStem: opts.groupByStem } : {}),
+          ...(opts.wordCounts !== undefined ? { wordCounts: opts.wordCounts } : {}),
         },
         requestOptions(opts),
       );
@@ -825,6 +845,36 @@ export class ServeEngine implements PanGlossEngine {
     try {
       const reply = await client.request("inventory", {}, requestOptions(opts));
       return mapInventory(reply);
+    } catch (e) {
+      return this.#failed(client, e);
+    }
+  }
+
+  async lexiconSuppliedRoots(
+    opts: LexiconSuppliedRootsOptions = {},
+  ): Promise<Result<LexiconSuppliedRootsOutcome>> {
+    if (opts.signal?.aborted) return fail("cancelled", "lexiconSuppliedRoots cancelled");
+    const ready = await this.#ready();
+    if (!ready.ok) return ready;
+    if (!supportsOp(this, "lexiconSuppliedRoots"))
+      return fail(
+        "unsupported_op",
+        "this PanGloss does not list lexiconSuppliedRoots in its ready capabilities",
+      );
+    const client = ready.value;
+    try {
+      const reply = await client.request(
+        "lexiconSuppliedRoots",
+        {
+          ...(opts.class !== undefined ? { class: opts.class } : {}),
+          ...(opts.gloss !== undefined ? { gloss: opts.gloss } : {}),
+          ...(opts.maxWork !== undefined ? { maxWork: opts.maxWork } : {}),
+          ...(opts.wordTimeoutMs !== undefined ? { wordTimeoutMs: opts.wordTimeoutMs } : {}),
+          ...(opts.maxMemMib !== undefined ? { maxMemMib: opts.maxMemMib } : {}),
+        },
+        requestOptions(opts),
+      );
+      return mapLexiconSuppliedRoots(reply);
     } catch (e) {
       return this.#failed(client, e);
     }

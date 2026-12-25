@@ -3,6 +3,7 @@ import type { LexiconDocument } from "./roots/types.ts";
 import type {
   Analysis,
   AnalysisDetail,
+  CaseForm,
   EngineError,
   Morph,
   MorphKind,
@@ -121,6 +122,7 @@ export function mapFull(word: string, reply: Json): Result<WordAnalysis> {
     ok: true,
     value: build(word, "full", status, analyses, {
       ...identity(reply),
+      ...caseForm(reply),
       signature: str(detail.result.signature) || undefined,
       guessed: reply.guessed === true || detail.result.guessed === true,
       workSteps: num(reply.workSteps),
@@ -140,6 +142,7 @@ export function mapLight(word: string, reply: Json): Result<WordAnalysis> {
     ok: true,
     value: build(word, "light", status, [], {
       ...identity(reply),
+      ...caseForm(reply),
       signature,
       guessed: reply.guessed === true,
       workSteps: num(reply.workSteps),
@@ -176,9 +179,13 @@ export function mapReadings(word: string, reply: Json): Result<WordReadings> {
       capped: status === "cap",
       readings,
       unavailable,
+      ...caseForm(reply),
     },
   };
 }
+
+const caseForm = (reply: Json): { form?: CaseForm } =>
+  reply.form === "written" || reply.form === "lowercase" ? { form: reply.form } : {};
 
 const identity = (reply: Json): { grammarId?: string; configHash?: string } => ({
   ...(typeof reply.grammarId === "string" ? { grammarId: reply.grammarId } : {}),
@@ -199,6 +206,7 @@ function build(
     elapsedMs: number;
     grammarId?: string;
     configHash?: string;
+    form?: CaseForm;
   },
 ): WordAnalysis {
   // `ok` with nothing parsed is no-parse; a plain parse says so with the signature `-`.
@@ -215,5 +223,6 @@ function build(
     elapsedMs: extra.elapsedMs,
     ...(extra.grammarId !== undefined ? { grammarId: extra.grammarId } : {}),
     ...(extra.configHash !== undefined ? { configHash: extra.configHash } : {}),
+    ...(extra.form !== undefined ? { form: extra.form } : {}),
   };
 }

@@ -17,6 +17,9 @@ import type {
   LexiconReport,
   LexiconSearchOptions,
   LexiconSearchOutcome,
+  LexiconSuppliedRootsOptions,
+  LexiconSuppliedRootsOutcome,
+  ReadingsOptions,
   RequestOptions,
   Result,
   ScreenObject,
@@ -58,7 +61,7 @@ export interface PanGlossEngine {
    * magnitude cheaper than `analyze(full)`. A search settles its survivors with this and traces only the words it
    * confirmed. An aborted `opts.signal` returns the error code `cancelled`.
    */
-  readings(word: string, opts?: RequestOptions): Promise<Result<WordReadings>>;
+  readings(word: string, opts?: ReadingsOptions): Promise<Result<WordReadings>>;
   /**
    * PanGloss's `screen` op with one query: for each wordform, whether some analysis could use one of the
    * ORed `objects` (`maybe`), provably cannot (`no`) or the FST cannot tell (`undecided`), and how the query
@@ -148,6 +151,13 @@ export interface PanGlossEngine {
    * PanGloss serve op `lexiconEntry` (v0.52.0, #1751): resolves full lexicon entries by entry, sense, or MSA GUIDs.
    */
   lexiconEntry?(opts?: LexiconEntryOptions): Promise<Result<LexiconEntryOutcome>>;
+  /**
+   * PanGloss serve op `lexiconSuppliedRoots` (v0.53.0, #1688): lists entry IDs of active supplied roots,
+   * optionally filtered by `class` and exact whole `gloss`.
+   */
+  lexiconSuppliedRoots?(
+    opts?: LexiconSuppliedRootsOptions,
+  ): Promise<Result<LexiconSuppliedRootsOutcome>>;
   /**
    * PanGloss serve op `lexiconSearch` (v0.46.0, #1310 v1+v2; extended v0.52.0 #1715): searches the grammar's senses/MSAs and active
    * supplied stems by form, allomorph, citationForm, gloss or feature with facet counts and fuzzy suggestions.

@@ -39,8 +39,11 @@ import type {
   LexiconSearchOptions,
   LexiconSearchOutcome,
   LexiconSearchRow,
+  LexiconSuppliedRootsOptions,
+  LexiconSuppliedRootsOutcome,
   NonWordRules,
   NonWordRulesProvenance,
+  ReadingsOptions,
   ReadyDiagnostic,
   RequestOptions,
   Result,
@@ -49,6 +52,7 @@ import type {
   ScriptFix,
   SegmentRequest,
   SegmentResult,
+  StemCandidate,
   StemChoice,
   StemClassEntry,
   StemPreview,
@@ -236,7 +240,7 @@ export class FakeEngine implements PanGlossEngine {
           ? [
               "stems",
               ...(this.#data.noStemsBatch ? [] : [STEMS_BATCH_CAPABILITY]),
-              ...(this.#data.noLexicon ? [] : ["lexicon"]),
+              ...(this.#data.noLexicon ? [] : ["lexicon", "lexiconSuppliedRoots"]),
             ]
           : []),
       ],
@@ -247,27 +251,50 @@ export class FakeEngine implements PanGlossEngine {
   async analyze(word: string, opts: AnalyzeOptions = {}): Promise<Result<WordAnalysis>> {
     if (!this.#loaded) return fail("not_loaded", "no project loaded");
     if (opts.signal?.aborted) return fail("cancelled", "request cancelled");
-    const known = this.#data.analyses[word];
+    const exact = this.#data.analyses[word];
+    const lower = word.toLowerCase();
+    const useLower =
+      exact === undefined && opts.casePolicy === "written-then-lower" && lower !== word;
+    const known = exact ?? (useLower ? this.#data.analyses[lower] : undefined);
+    const form =
+      opts.casePolicy !== undefined
+        ? useLower && known !== undefined
+          ? ("lowercase" as const)
+          : ("written" as const)
+        : undefined;
     return {
       ok: true,
-      value: known ?? {
-        word,
-        detail: opts.detail ?? "full",
-        status: "no-parse",
-        analyses: [],
-        capped: false,
-        guessed: false,
-        workSteps: 0,
-        elapsedMs: 0,
-      },
+      value: known
+        ? { ...known, ...(form !== undefined ? { form } : {}) }
+        : {
+            word,
+            detail: opts.detail ?? "full",
+            status: "no-parse",
+            analyses: [],
+            capped: false,
+            guessed: false,
+            workSteps: 0,
+            elapsedMs: 0,
+            ...(form !== undefined ? { form } : {}),
+          },
     };
   }
 
   /** The recorded analyses' morph ids; a word with none recorded is a no-parse. */
-  async readings(word: string, opts: RequestOptions = {}): Promise<Result<WordReadings>> {
+  async readings(word: string, opts: ReadingsOptions = {}): Promise<Result<WordReadings>> {
     if (!this.#loaded) return fail("not_loaded", "no project loaded");
     if (opts.signal?.aborted) return fail("cancelled", "request cancelled");
-    const known = this.#data.analyses[word];
+    const exact = this.#data.analyses[word];
+    const lower = word.toLowerCase();
+    const useLower =
+      exact === undefined && opts.casePolicy === "written-then-lower" && lower !== word;
+    const known = exact ?? (useLower ? this.#data.analyses[lower] : undefined);
+    const form =
+      opts.casePolicy !== undefined
+        ? useLower && known !== undefined
+          ? ("lowercase" as const)
+          : ("written" as const)
+        : undefined;
     const readings = (known?.analyses ?? []).map((a) =>
       a.morphs.map((m) => ({
         form: m.formId,
@@ -283,6 +310,7 @@ export class FakeEngine implements PanGlossEngine {
         capped: known?.capped ?? false,
         readings,
         unavailable: 0,
+        ...(form !== undefined ? { form } : {}),
       },
     };
   }
@@ -440,10 +468,18 @@ export class FakeEngine implements PanGlossEngine {
       const text = "document" in request ? request.document : readFileSync(request.path, "utf8");
       lists = parseWordListsToml(text);
     } catch (e) {
-      return fail(
-        "bad_request",
-        e instanceof WordListsError ? e.message : `word lists: unreadable (${String(e)})`,
-      );
+      if (e instanceof WordListsError) {
+        return {
+          ok: false,
+          error: {
+            code: "bad_request",
+            message: e.message,
+            ...(e.line !== undefined ? { line: e.line } : {}),
+            ...(e.column !== undefined ? { column: e.column } : {}),
+          },
+        };
+      }
+      return fail("bad_request", `word lists: unreadable (${String(e)})`);
     }
     const key = lists.language.toLowerCase();
     const held = this.#data.heldLanguages;
@@ -536,10 +572,18 @@ export class FakeEngine implements PanGlossEngine {
         changed = JSON.stringify(next) !== JSON.stringify(this.#policy);
         this.#policy = next;
       } catch (e) {
-        return fail(
-          "bad_request",
-          e instanceof TextPolicyError ? e.message : `text policy: unreadable (${String(e)})`,
-        );
+        if (e instanceof TextPolicyError) {
+          return {
+            ok: false,
+            error: {
+              code: "bad_request",
+              message: e.message,
+              ...(e.line !== undefined ? { line: e.line } : {}),
+              ...(e.column !== undefined ? { column: e.column } : {}),
+            },
+          };
+        }
+        return fail("bad_request", `text policy: unreadable (${String(e)})`);
       }
     }
     const inputsStamp = this.#inputsStamp();
@@ -625,26 +669,95 @@ export class FakeEngine implements PanGlossEngine {
     const cap = this.#data.stemsPerCall ?? words.length;
     const stopped = cap < words.length;
     const done = words.slice(0, Math.max(1, cap));
+    const results = done.map((word, i) => {
+      const found = (table[word] ?? []).slice(0, opts.limit).map(withInfo);
+      const cut = cap === 0 && i === 0;
+      return {
+        word,
+        status: this.#data.stemsUnavailable
+          ? ("unavailable" as const)
+          : found.length > 0
+            ? ("choices" as const)
+            : ("none" as const),
+        choices: cut || this.#data.stemsUnavailable ? [] : found,
+        complete: !cut,
+        ...(cut ? { stopReason: "deadline" } : {}),
+      };
+    });
+    let candidates: StemCandidate[] | undefined;
+    if (opts.groupByStem) {
+      const grouped = new Map<
+        string,
+        {
+          stem: string;
+          classes: Map<string, ClassSignature>;
+          info: Record<string, StemChoice["info"][string]>;
+          properNoun: Set<string>;
+          words: Map<
+            string,
+            {
+              word: string;
+              count: number;
+              parse: StemChoice["parse"];
+              morphemeInfo?: StemChoice["morphemeInfo"];
+            }
+          >;
+        }
+      >();
+      for (const r of results) {
+        const w = r.word.normalize("NFC");
+        const count = opts.wordCounts?.[r.word] ?? opts.wordCounts?.[w] ?? 1;
+        for (const c of r.choices) {
+          const stem = c.stem.normalize("NFC");
+          let g = grouped.get(stem);
+          if (!g) {
+            g = { stem, classes: new Map(), info: {}, properNoun: new Set(), words: new Map() };
+            grouped.set(stem, g);
+          }
+          for (const cls of c.classes) {
+            if (!g.classes.has(cls.id)) g.classes.set(cls.id, cls);
+            if (c.info[cls.id]) g.info[cls.id] = c.info[cls.id] as StemChoice["info"][string];
+          }
+          for (const id of c.properNoun ?? []) g.properNoun.add(id);
+          if (!g.words.has(w)) {
+            g.words.set(w, {
+              word: w,
+              count,
+              parse: c.parse,
+              ...(c.morphemeInfo !== undefined ? { morphemeInfo: c.morphemeInfo } : {}),
+            });
+          }
+        }
+      }
+      candidates = [...grouped.values()]
+        .map((g) => {
+          const wordList = [...g.words.values()].sort(
+            (a, b) => b.count - a.count || (a.word < b.word ? -1 : a.word > b.word ? 1 : 0),
+          );
+          return {
+            stem: g.stem,
+            wordCount: wordList.length,
+            tokens: wordList.reduce((acc, w) => acc + w.count, 0),
+            classes: [...g.classes.values()],
+            info: g.info,
+            ...(g.properNoun.size > 0 ? { properNoun: [...g.properNoun] } : {}),
+            words: wordList,
+          };
+        })
+        .sort(
+          (a, b) =>
+            b.wordCount - a.wordCount ||
+            b.tokens - a.tokens ||
+            (a.stem < b.stem ? -1 : a.stem > b.stem ? 1 : 0),
+        );
+    }
     return {
       ok: true,
       value: {
-        results: done.map((word, i) => {
-          const found = (table[word] ?? []).slice(0, opts.limit).map(withInfo);
-          const cut = cap === 0 && i === 0;
-          return {
-            word,
-            status: this.#data.stemsUnavailable
-              ? ("unavailable" as const)
-              : found.length > 0
-                ? ("choices" as const)
-                : ("none" as const),
-            choices: cut || this.#data.stemsUnavailable ? [] : found,
-            complete: !cut,
-            ...(cut ? { stopReason: "deadline" } : {}),
-          };
-        }),
+        results,
         complete: !stopped,
         ...(stopped ? { stopReason: "deadline" } : {}),
+        ...(candidates !== undefined ? { candidates } : {}),
       },
     };
   }
@@ -699,6 +812,48 @@ export class FakeEngine implements PanGlossEngine {
         ...(table !== undefined && table !== "none" ? { stemClasses: table } : {}),
         ...(abbrs !== undefined ? { featureAbbreviations: abbrs } : {}),
       },
+    };
+  }
+
+  /** Every `lexiconSuppliedRoots` call made on this fake. */
+  readonly lexiconSuppliedRootsCalls: LexiconSuppliedRootsOptions[] = [];
+
+  async lexiconSuppliedRoots(
+    opts: LexiconSuppliedRootsOptions = {},
+  ): Promise<Result<LexiconSuppliedRootsOutcome>> {
+    this.lexiconSuppliedRootsCalls.push(opts);
+    if (!this.#loaded) return fail("not_loaded", "no project loaded");
+    if (opts.signal?.aborted) return fail("cancelled", "request cancelled");
+    if (!this.#data.stems || this.#data.noLexicon) {
+      return fail("unsupported_op", "this fake has no lexiconSuppliedRoots");
+    }
+    const inactive = new Set(this.#data.inactiveStems ?? []);
+    const doc = this.#lexicon;
+    const sigById = new Map((doc?.signatures ?? []).map((s) => [s.id, s]));
+    const wantClass = opts.class?.normalize("NFC").toLowerCase();
+    const wantGloss = opts.gloss?.normalize("NFC").toLowerCase();
+    const ids = (doc?.entries ?? [])
+      .filter((e) => !inactive.has(e.stem) && !inactive.has(e.id))
+      .filter((e) => {
+        if (wantGloss !== undefined && e.gloss.normalize("NFC").toLowerCase() !== wantGloss)
+          return false;
+        if (wantClass !== undefined) {
+          const matchesClass = e.signatures.some((sid) => {
+            const pos = sigById.get(sid)?.pos;
+            if (!pos) return false;
+            return (
+              pos.id.normalize("NFC").toLowerCase() === wantClass ||
+              pos.label.normalize("NFC").toLowerCase() === wantClass
+            );
+          });
+          if (!matchesClass) return false;
+        }
+        return true;
+      })
+      .map((e) => e.id);
+    return {
+      ok: true,
+      value: { complete: true, ids: [...new Set(ids)].sort() },
     };
   }
 

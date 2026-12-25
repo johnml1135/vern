@@ -1,0 +1,3 @@
+{"op":"wordLists","document":"format = \"pangloss-word-lists/v2\"\nbad = [\n"}
+{"op":"textPolicy","mode":"set","document":"format = \"pangloss-text-policy/v1\"\n\n[non_word_rules]\nurl = true\n"}
+{"op":"suggest","word":"gaa","suggestWeights":"format = \"pangloss-suggest-weights/v1\"\nbad = [\n"}

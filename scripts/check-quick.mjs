@@ -106,6 +106,7 @@ export const READERS = [
       "packages/engine/test/templates.test.ts",
       "packages/engine/test/text-policy-op.test.ts",
       "packages/engine/test/transcript.test.ts",
+      "packages/engine/test/v053-client.test.ts",
       "packages/engine/test/word-lists-op.test.ts",
       "packages/engine/test/word-report.test.ts",
       "packages/engine/test/workspace-search.test.ts",

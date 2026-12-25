@@ -28,9 +28,13 @@ export interface WordLists {
 
 /** A document PanGloss would refuse, said in words for the person. */
 export class WordListsError extends Error {
-  constructor(message: string) {
+  readonly line?: number;
+  readonly column?: number;
+  constructor(message: string, loc?: { line?: number; column?: number }) {
     super(message);
     this.name = "WordListsError";
+    if (loc?.line !== undefined) this.line = loc.line;
+    if (loc?.column !== undefined) this.column = loc.column;
   }
 }
 
@@ -110,8 +114,13 @@ export function parseWordListsToml(text: string): WordLists {
   try {
     doc = parseToml(text.replace(/^\uFEFF/, "")) as Record<string, unknown>;
   } catch (e) {
+    const err = e as { message?: string; line?: number; column?: number; col?: number };
+    const line = typeof err.line === "number" && err.line >= 1 ? err.line : undefined;
+    const rawCol = typeof err.column === "number" ? err.column : err.col;
+    const column = typeof rawCol === "number" && rawCol >= 1 ? rawCol : undefined;
     throw new WordListsError(
       `word lists: not valid TOML (${e instanceof Error ? (e.message.split("\n")[0] ?? "") : String(e)})`,
+      { ...(line !== undefined ? { line } : {}), ...(column !== undefined ? { column } : {}) },
     );
   }
   if (doc.format === undefined)
