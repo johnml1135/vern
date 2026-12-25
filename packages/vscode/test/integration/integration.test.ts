@@ -858,6 +858,15 @@ suite("vern integration on the tam sample", () => {
       longer?.edit,
       `a suggestion for the partly bold word: ${offered.map((a) => a.title)}`,
     );
+    // When PanGloss also suggests words that cannot be written over the bold split, a disabled note says so (#693).
+    const disabled = offered.filter((a) => a.disabled);
+    for (const note of disabled) {
+      assert.strictEqual(
+        note.title,
+        "Other suggestions are not offered here (change this word by hand)",
+        `unexpected disabled action beside offered fix: ${note.title}`,
+      );
+    }
     await vscode.workspace.applyEdit(longer.edit);
     const fixed = halfDoc.lineAt(4).text;
     assert.strictEqual(
@@ -3854,6 +3863,14 @@ suite("vern integration on the tam sample", () => {
         await panel.click(await panel.find("editor", ".vern-il-morphemes button", stem));
         for (const part of [stem, "zzprobe", "Noun", ".pangloss/roots.ta.json"])
           await cardSays(part);
+        // Writer-friendly Edit and Remove buttons sit beside the linguist JSON button (#714).
+        const buttons = await panel.labels("editor", `${card} button`);
+        assert.ok(buttons.includes("Edit"), `expected Edit button: ${buttons}`);
+        assert.ok(buttons.includes("Remove"), `expected Remove button: ${buttons}`);
+        assert.ok(
+          buttons.includes("Edit the words added (for linguists)"),
+          `expected linguist edit button: ${buttons}`,
+        );
         await takeScreenshot("added-stem-card", { theme: "both", settleMs: 2000 });
 
         // The hover over a word built on an Added stem marks it, and leaves dictionary words unmarked (vern#715).
