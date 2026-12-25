@@ -242,7 +242,7 @@
       },
       {
         "command": "vern.words.copyReason",
-        "title": "Vern: Copy Words of This Reason",
+        "title": "Vern: Copy Shown Words",
         "icon": "$(clippy)"
       },
       {
@@ -661,6 +661,16 @@
           "group": "inline@4"
         },
         {
+          "command": "vern.words.copyReason",
+          "when": "view == vern.words && viewItem == vern.group",
+          "group": "inline@1"
+        },
+        {
+          "command": "vern.words.copyReason",
+          "when": "view == vern.words && viewItem == vern.group",
+          "group": "2_copy@1"
+        },
+        {
           "command": "vern.words.addWord",
           "when": "view == vern.words && viewItem =~ /vern\\.unknownWord/",
           "group": "inline@1"
@@ -817,7 +827,7 @@
         },
         {
           "command": "vern.words.copyReason",
-          "when": "view == vern.words && vern.words.reasonFiltered",
+          "when": "view == vern.words",
           "group": "navigation@3.5"
         },
         {

@@ -179,9 +179,37 @@ export const GROUP_ICON: Record<WordGroupKey, string> = {
   undecided: "circle-outline",
 };
 
-/** A group row's count: its words and their tokens. */
-export function groupDescription(g: { words: { length: number }; tokens: number }): string {
-  return `${plural(g.words.length, "word")}, ${plural(g.tokens, "token")}`;
+const PLAIN_GROUP_BUCKET: Partial<Record<WordGroupKey, string>> = {
+  unknown: "unknown",
+  accepted: "accepted",
+  ignored: "ignored",
+};
+
+/**
+ * A group row's count: its words and their tokens, followed by concise per-reason counts when
+ * there is no active reason filter and the buckets add information beyond the group heading (#557).
+ */
+export function groupDescription(
+  g: {
+    key?: WordGroupKey;
+    words: { length: number };
+    tokens: number;
+    buckets?: readonly BucketCount[];
+  },
+  opts?: { reasonFiltered?: boolean },
+): string {
+  const base = `${plural(g.words.length, "word")}, ${plural(g.tokens, "token")}`;
+  const buckets = g.buckets;
+  if (!buckets || buckets.length === 0 || opts?.reasonFiltered) return base;
+  if (buckets.length === 1 && g.key && buckets[0]?.label === PLAIN_GROUP_BUCKET[g.key]) {
+    return base;
+  }
+  const sorted = [...buckets].sort((a, b) => b.words - a.words || (a.label < b.label ? -1 : 1));
+  const MAX_SHOWN = 2;
+  const shown = sorted.slice(0, MAX_SHOWN).map((b) => `${bucketName(b.label)} ${b.words}`);
+  const rest = sorted.length - shown.length;
+  if (rest > 0) shown.push(`+${rest} more`);
+  return `${base} \u00b7 ${shown.join(", ")}`;
 }
 
 /** The filter as the user set it in the filter box: the text and its two toggles. */

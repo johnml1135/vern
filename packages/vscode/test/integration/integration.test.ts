@@ -1407,22 +1407,40 @@ suite("vern integration on the tam sample", () => {
       api.wordsView().languages.every((l) => l.groups.every((g) => g.words.length > 0)),
       "groups the reason filter leaves empty are not listed",
     );
-    // Copy Words of This Reason puts exactly the shown words on the clipboard, one per line (#545).
+    // Copy Shown Words puts a TSV header and exactly the shown words on the clipboard (#545, #556, #557).
     await vscode.env.clipboard.writeText("");
-    await vscode.commands.executeCommand("vern.words.copyReason");
+    await vscode.commands.executeCommand("vern.words.copyReason", { includePlaces: false });
     const copiedList = (await vscode.env.clipboard.readText()).split("\n");
+    assert.strictEqual(
+      copiedList[0],
+      "word\treason\tbucket\trule id\ttokens",
+      "the copied TSV starts with column headers",
+    );
+    const copiedRows = copiedList.slice(1);
     assert.deepStrictEqual(
-      copiedList.map((l) => l.split("\t")[0]),
+      copiedRows.map((l) => l.split("\t")[0]),
       filtered.map((r) => r.word),
       "the clipboard holds the shown words, in the order shown",
     );
-    for (const [i, line] of copiedList.entries()) {
+    for (const [i, line] of copiedRows.entries()) {
       const [word, reason, bucket, , tokens] = line.split("\t");
       const row = filtered[i];
       assert.strictEqual(reason, "Another script", `reason of ${word}`);
       assert.strictEqual(bucket, "other-script", `bucket id of ${word}`);
       assert.strictEqual(tokens, String(row?.count), `tokens of ${word}`);
     }
+    await vscode.commands.executeCommand("vern.words.copyReason", { includePlaces: true });
+    const copiedWithPlaces = (await vscode.env.clipboard.readText()).split("\n");
+    assert.strictEqual(
+      copiedWithPlaces[0],
+      "word\treason\tbucket\trule id\ttokens\tplaces",
+      "the copied TSV with places includes the places header",
+    );
+    assert.strictEqual(copiedWithPlaces.length, copiedList.length);
+    assert.ok(
+      (copiedWithPlaces[1]?.split("\t")[5] ?? "").length > 0,
+      "each row carries at least one place",
+    );
     // One action to fix a wrong-script word (vern#538), only from PanGloss's `evidence.fix`. The public tam sample may have no
     // such word; then the assertion is that nothing is offered for any row and the command changes nothing. The recorded-reply
     // test below covers the edit itself with a picture of the preview.

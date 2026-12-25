@@ -228,26 +228,74 @@ export function bucketName(label: string): string {
   return label.charAt(0).toUpperCase() + label.slice(1);
 }
 
+/** TSV header names matching `buildWordCountsTsv` in `@vern/engine` (#556). */
+export const WORD_LIST_COLUMNS = ["word", "reason", "bucket", "rule id", "tokens"] as const;
+
+/** Default cap on places listed per word when copying with places. */
+export const COPY_PLACES_LIMIT = 20;
+
 /**
- * Every shown word of one reason for the clipboard (vern#545): one line per word, tab-separated so a spreadsheet takes it
- * in columns: the word, PanGloss's reason as the view words it, its bucket id, its rule id (empty when none) and the
- * tokens. Nothing is worked out here: each cell is PanGloss's verdict or the scan's count.
+ * Formats a word's places as `file:line` (1-based) for clipboard TSV export (#556).
+ * Uses kept occurrences in order (deduplicated, capped at `limit`); falls back to `perFile`
+ * paths without a line number when a file has no kept occurrence.
+ */
+export function formatPlaces(
+  found:
+    | {
+        occurrences: readonly { path: string; line: number }[];
+        perFile: ReadonlyMap<string, number>;
+      }
+    | undefined,
+  limit = COPY_PLACES_LIMIT,
+): string {
+  if (!found || limit <= 0) return "";
+  const seen = new Set<string>();
+  const out: string[] = [];
+  const filesWithOcc = new Set<string>();
+  for (const o of found.occurrences) {
+    filesWithOcc.add(o.path);
+    const key = `${o.path}:${o.line + 1}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(key);
+    if (out.length >= limit) return out.join("; ");
+  }
+  for (const path of found.perFile.keys()) {
+    if (filesWithOcc.has(path) || seen.has(path)) continue;
+    seen.add(path);
+    out.push(path);
+    if (out.length >= limit) break;
+  }
+  return out.join("; ");
+}
+
+/**
+ * Every shown word of a group or filter for the clipboard (#545, #556, #557): a TSV header row
+ * matching the word report's column names, then one line per word: the word, PanGloss's reason as
+ * the view words it, its bucket id, its rule id (empty when none), the tokens, and optionally the
+ * word's `file:line` places. Nothing is worked out here: each cell is PanGloss's verdict or the scan's count.
  */
 export function copyReasonList(
-  rows: readonly { word: string; count: number; verdict: WordVerdict }[],
+  rows: readonly { word: string; count: number; verdict: WordVerdict; places?: string }[],
+  opts?: { includePlaces?: boolean },
 ): string {
   const cell = (s: string) => formulaSafe(s).replace(/[\t\r\n]+/g, " ");
-  return rows
-    .map((r) =>
-      [
-        cell(r.word),
-        bucketName(bucketText(r.verdict)),
-        r.verdict.futureBucket ?? r.verdict.bucket,
-        r.verdict.ruleId ?? "",
-        String(r.count),
-      ].join("\t"),
-    )
-    .join("\n");
+  const includePlaces = opts?.includePlaces === true;
+  const header = includePlaces
+    ? [...WORD_LIST_COLUMNS, "places"].join("\t")
+    : WORD_LIST_COLUMNS.join("\t");
+  const lines = rows.map((r) => {
+    const base = [
+      cell(r.word),
+      bucketName(bucketText(r.verdict)),
+      r.verdict.futureBucket ?? r.verdict.bucket,
+      r.verdict.ruleId ?? "",
+      String(r.count),
+    ];
+    if (includePlaces) base.push(cell(r.places ?? ""));
+    return base.join("\t");
+  });
+  return [header, ...lines].join("\n");
 }
 
 /** `а (Cyrillic, U+0430) → a (Latin, U+0061)` for each swap PanGloss's fix names, joined with "; ". */

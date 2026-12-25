@@ -1,7 +1,7 @@
 import type { WordVerdict, WorkspaceWords } from "@vern/engine";
 import { describe, expect, it } from "vitest";
 import { bucketChoices, bucketSummary, bucketTotals, WordsController } from "./words-controller.ts";
-import { copyReasonList, copyText } from "./words-why.ts";
+import { copyReasonList, copyText, formatPlaces, WORD_LIST_COLUMNS } from "./words-why.ts";
 
 const occ = (count: number, files = 1) => ({
   occurrences: [],
@@ -116,13 +116,66 @@ describe("copy a word's reason (vern#539)", () => {
   });
 });
 
-describe("copy the words of one reason (vern#545)", () => {
-  it("puts one tab-separated line per shown word: word, reason, bucket id, rule id, tokens", async () => {
+describe("copy shown words with header and places (#545, #556, #557)", () => {
+  it("starts with TSV column names matching the word report and lists each shown word", async () => {
     const c = await loaded();
     c.setBucket("another script");
     const rows = (c.view().languages[0]?.groups ?? []).flatMap((g) => g.words);
+    expect(WORD_LIST_COLUMNS).toEqual(["word", "reason", "bucket", "rule id", "tokens"]);
     expect(copyReasonList(rows)).toBe(
-      "abc\tAnother script\tother-script\t\t4\nxyz\tAnother script\tother-script\t\t2",
+      [
+        "word\treason\tbucket\trule id\ttokens",
+        "abc\tAnother script\tother-script\t\t4",
+        "xyz\tAnother script\tother-script\t\t2",
+      ].join("\n"),
     );
+  });
+
+  it("works without a reason filter and optionally appends a formula-safe places column", async () => {
+    const c = await loaded();
+    const rows = (c.view().languages[0]?.groups ?? []).flatMap((g) =>
+      g.words.map((w) => ({ ...w, places: w.word === "abd" ? "=a.md:1; b.md:3" : "c.md:2" })),
+    );
+    expect(rows.length).toBe(4);
+    const tsv = copyReasonList(rows, { includePlaces: true });
+    const lines = tsv.split("\n");
+    expect(lines[0]).toBe("word\treason\tbucket\trule id\ttokens\tplaces");
+    expect(lines).toHaveLength(5);
+    expect(lines[1]).toBe(
+      "abd\tCharacters the grammar lacks\tout-of-inventory\t\t1\t'=a.md:1; b.md:3",
+    );
+    expect(lines[2]).toBe("good\tAccepted\taccepted\t\t3\tc.md:2");
+    expect(lines[3]).toBe("abc\tAnother script\tother-script\t\t4\tc.md:2");
+    expect(lines[4]).toBe("xyz\tAnother script\tother-script\t\t2\tc.md:2");
+  });
+
+  it("formats deduplicated 1-based file:line places and falls back to perFile paths", () => {
+    const formatted = formatPlaces({
+      occurrences: [
+        { path: "notes/a.md", line: 0 },
+        { path: "notes/a.md", line: 0 },
+        { path: "notes/b.md", line: 4 },
+      ],
+      perFile: new Map([
+        ["notes/a.md", 2],
+        ["notes/b.md", 1],
+        ["notes/c.md", 3],
+      ]),
+    });
+    expect(formatted).toBe("notes/a.md:1; notes/b.md:5; notes/c.md");
+    expect(formatPlaces(undefined)).toBe("");
+    expect(
+      formatPlaces(
+        {
+          occurrences: [
+            { path: "a.md", line: 0 },
+            { path: "b.md", line: 1 },
+            { path: "c.md", line: 2 },
+          ],
+          perFile: new Map(),
+        },
+        2,
+      ),
+    ).toBe("a.md:1; b.md:2");
   });
 });

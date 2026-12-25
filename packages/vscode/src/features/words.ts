@@ -76,6 +76,7 @@ import {
   copyReasonList,
   copyText,
   fixChangesText,
+  formatPlaces,
   policyKeyOf,
   rowFlags,
   whyLines,
@@ -619,7 +620,10 @@ export function register(context: vscode.ExtensionContext, deps: WordsDeps): Wor
         );
         item.id = `group:${n.project ?? ""}:${n.group.key}`;
         item.iconPath = new vscode.ThemeIcon(GROUP_ICON[n.group.key]);
-        item.description = groupDescription(n.group);
+        item.contextValue = "vern.group";
+        item.description = groupDescription(n.group, {
+          reasonFiltered: controller.bucket !== undefined,
+        });
         // The words per bucket, as PanGloss put them (vern#540); the Filter by Reason button shows only one.
         if (n.group.buckets.length > 0) item.tooltip = bucketSummary(n.group.buckets);
         return item;
@@ -672,11 +676,6 @@ export function register(context: vscode.ExtensionContext, deps: WordsDeps): Wor
       "setContext",
       "vern.words.filtered",
       filter.text !== "" || v.bucket !== undefined,
-    );
-    void vscode.commands.executeCommand(
-      "setContext",
-      "vern.words.reasonFiltered",
-      v.bucket !== undefined,
     );
   }
 
@@ -1094,29 +1093,59 @@ export function register(context: vscode.ExtensionContext, deps: WordsDeps): Wor
       if (!found) return;
       await vscode.env.clipboard.writeText(copyText(found.word, found, found.verdict));
     }),
-    // Copy the shown words of the reason filter, one per line (vern#545). Returns the text for tests.
+    // Copy the shown words from any group (or all shown words) as TSV with header and optional places (#545, #556, #557).
     vscode.commands.registerCommand(
       "vern.words.copyReason",
-      async (): Promise<string | undefined> => {
-        if (controller.bucket === undefined) {
+      async (arg?: Node | { includePlaces?: boolean }): Promise<string | undefined> => {
+        const isGroup = arg !== undefined && "kind" in arg && arg.kind === "group";
+        const entries = isGroup
+          ? arg.group.words.map((row) => ({ project: arg.project, row }))
+          : visibleLanguages(controller.view().languages, language).flatMap((l) =>
+              l.groups.flatMap((g) => g.words.map((row) => ({ project: l.project, row }))),
+            );
+        if (entries.length === 0) {
           void vscode.window.showInformationMessage(
-            "Vern: choose a reason first (Filter Words by Reason), then copy its words.",
+            "Vern: no words are shown; nothing was copied.",
           );
           return undefined;
         }
-        const rows = visibleLanguages(controller.view().languages, language).flatMap((l) =>
-          l.groups.flatMap((g) => g.words),
-        );
-        if (rows.length === 0) {
-          void vscode.window.showInformationMessage(
-            "Vern: no words of this reason are shown; nothing was copied.",
+        let includePlaces: boolean;
+        if (arg !== undefined && "includePlaces" in arg && typeof arg.includePlaces === "boolean") {
+          includePlaces = arg.includePlaces;
+        } else {
+          const choice = await vscode.window.showQuickPick(
+            [
+              {
+                label: "Words and counts",
+                description: "TSV with header: word, reason, bucket, rule id, tokens",
+                includePlaces: false,
+              },
+              {
+                label: "Words, counts, and places",
+                description: "Adds file:line places for each word",
+                includePlaces: true,
+              },
+            ],
+            {
+              title: `Vern: Copy ${plural(entries.length, "word")}`,
+              placeHolder: "Choose columns to copy as TSV",
+            },
           );
-          return undefined;
+          if (!choice) return undefined;
+          includePlaces = choice.includePlaces;
         }
-        const text = copyReasonList(rows);
+        const rows = entries.map(({ project, row }) => ({
+          ...row,
+          ...(includePlaces
+            ? { places: formatPlaces(controller.wordform(project, row.word)) }
+            : {}),
+        }));
+        const text = copyReasonList(rows, { includePlaces });
         await vscode.env.clipboard.writeText(text);
+        const reasonSuffix = !isGroup && controller.bucket !== undefined ? " of one reason" : "";
+        const placesSuffix = includePlaces ? " with places" : "";
         void vscode.window.showInformationMessage(
-          `Vern: copied ${plural(rows.length, "word")} of one reason.`,
+          `Vern: copied ${plural(rows.length, "word")}${reasonSuffix}${placesSuffix}.`,
         );
         return text;
       },

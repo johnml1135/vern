@@ -632,6 +632,52 @@ describe("Words tree items", () => {
         tokens: 4,
       }),
     ).toBe("2 words, 4 tokens");
+    // #557: concise per-reason counts on the group row when unfiltered.
+    expect(
+      groupDescription({
+        key: "accepted",
+        words: [{ word: "a", count: 1 }],
+        tokens: 1,
+        buckets: [{ label: "accepted", words: 1, tokens: 1 }],
+      }),
+    ).toBe("1 word, 1 token");
+    expect(
+      groupDescription({
+        key: "unknown",
+        words: [
+          { word: "a", count: 2 },
+          { word: "b", count: 1 },
+        ],
+        tokens: 3,
+        buckets: [
+          { label: "unknown", words: 5, tokens: 12 },
+          { label: "characters the grammar lacks", words: 3, tokens: 4 },
+          { label: "close to a known word", words: 1, tokens: 1 },
+        ],
+      }),
+    ).toBe("2 words, 3 tokens \u00b7 Unknown 5, Characters the grammar lacks 3, +1 more");
+    expect(
+      groupDescription({
+        key: "other-language",
+        words: [{ word: "a", count: 2 }],
+        tokens: 2,
+        buckets: [{ label: "another script", words: 2, tokens: 6 }],
+      }),
+    ).toBe("1 word, 2 tokens \u00b7 Another script 2");
+    expect(
+      groupDescription(
+        {
+          key: "unknown",
+          words: [{ word: "a", count: 1 }],
+          tokens: 1,
+          buckets: [
+            { label: "unknown", words: 5, tokens: 12 },
+            { label: "characters the grammar lacks", words: 3, tokens: 4 },
+          ],
+        },
+        { reasonFiltered: true },
+      ),
+    ).toBe("1 word, 1 token");
   });
 });
 
