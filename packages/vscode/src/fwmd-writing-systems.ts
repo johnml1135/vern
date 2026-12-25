@@ -123,6 +123,11 @@ export class FwmdWritingSystems {
     this.host = host;
   }
 
+  /** The writing-system tags currently supplied to FieldWorks Markdown. */
+  writingSystemIds(): string[] {
+    return Object.keys(this.current);
+  }
+
   update(): Promise<void> {
     if (this.disposed) return Promise.resolve();
     const chosen = this.host.projectChosen();

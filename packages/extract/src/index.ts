@@ -32,6 +32,7 @@ export {
   type TextSource,
   type UsfmBlockContext,
 } from "./blocks/index.ts";
+export { holdsGloss } from "./blocks/read.ts";
 export {
   CODE_LANGUAGES,
   type CodeExtractors,
@@ -60,6 +61,12 @@ export {
 } from "./formats.ts";
 export { FWMD_EXTENSIONS, fwmdFrontMatter, isFwmdFile, parseFrontMatter } from "./fwmd-file.ts";
 export { jsonExtractor } from "./json.ts";
+export {
+  type BlockAt,
+  type DocContext,
+  type FwmdDiagnostic,
+  readFwmdDiagnosticsSteps,
+} from "./markdown.ts";
 export { fwmdExtractor, markdownExtractor } from "./markdown-extractors.ts";
 export {
   AnnotatedTextBuilder,

@@ -1373,6 +1373,7 @@ export function activate(context: vscode.ExtensionContext): VernApi {
 
   registerFwmd(context, {
     editors,
+    openDocs,
     pickers: {
       grammars: async () => {
         await syncExtras();

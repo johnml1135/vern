@@ -21,7 +21,7 @@ fwmd: 1
 [அவன் சென்றான்]{lang=ta} means [he went]{lang=en}.
 ```
 
-Use your project's writing-system id after `lang=`. What the project declares for `ta` is also used for `ta-Taml` and for `ta-IN`, but not for `ta-Latn` or `ta-fonipa`; a tag that does not match gets FieldWorks Markdown's own font without a word.
+Use your project's writing-system id after `lang=`. What the project declares for `ta` is also used for `ta-Taml` and for `ta-IN`, but not for `ta-Latn` or `ta-fonipa`; when a tag just misses a writing system the project supplies, Vern warns about it and names the project ids that were not used for it.
 
 ## 2. Choose your project
 

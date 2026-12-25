@@ -100,6 +100,17 @@ function toDiagnostics(text: string, at: BlockAt, found: readonly FwmdDiagnostic
   });
 }
 
+export type { BlockAt, DocContext, FwmdDiagnostic };
+
+/** Raw diagnostics from FWMD's own checker (`markdown-it-fwmd/runs`) for a whole file or one block. */
+export function* readFwmdDiagnosticsSteps(
+  text: string,
+  at: BlockAt,
+): Generator<void, readonly FwmdDiagnostic[]> {
+  const { diagnostics } = yield* readBlockSteps(text, at);
+  return diagnostics;
+}
+
 /** Reads a whole file or one block of it, a step at a time. */
 export function* readPieceSteps(text: string, at: BlockAt): Generator<void, Extraction> {
   const { runs, diagnostics } = yield* readBlockSteps(text, at);
