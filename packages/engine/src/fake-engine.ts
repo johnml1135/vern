@@ -716,10 +716,9 @@ export class FakeEngine implements PanGlossEngine {
     if (this.#data.lexiconEntries === undefined) {
       return fail("unsupported_op", "this fake has no lexiconEntry");
     }
-    const lower = (xs?: string[]) => xs?.map((x) => x.toLowerCase()) ?? [];
-    const wantEntries = lower(opts.entryIds);
-    const wantSenses = lower(opts.senseIds);
-    const wantMsas = lower(opts.msaIds);
+    const wantEntries = opts.entryIds ?? [];
+    const wantSenses = opts.senseIds ?? [];
+    const wantMsas = opts.msaIds ?? [];
     const matched = new Map<string, LexiconEntryItem>();
     const missingIds: string[] = [];
     const filterWs = (rec: Record<string, string>) => {
@@ -739,20 +738,23 @@ export class FakeEngine implements PanGlossEngine {
           }
         : e;
     for (const id of wantEntries) {
-      const hit = this.#data.lexiconEntries.find((e) => e.id.toLowerCase() === id);
+      const needle = id.toLowerCase();
+      const hit = this.#data.lexiconEntries.find((e) => e.id.toLowerCase() === needle);
       if (hit) matched.set(hit.id, project(hit));
       else missingIds.push(id);
     }
     for (const id of wantSenses) {
+      const needle = id.toLowerCase();
       const hit = this.#data.lexiconEntries.find((e) =>
-        e.senses.some((s) => s.id.toLowerCase() === id),
+        e.senses.some((s) => s.id.toLowerCase() === needle),
       );
       if (hit) matched.set(hit.id, project(hit));
       else missingIds.push(id);
     }
     for (const id of wantMsas) {
+      const needle = id.toLowerCase();
       const hit = this.#data.lexiconEntries.find((e) =>
-        e.msas.some((m) => m.id.toLowerCase() === id),
+        e.msas.some((m) => m.id.toLowerCase() === needle),
       );
       if (hit) matched.set(hit.id, project(hit));
       else missingIds.push(id);
@@ -817,12 +819,6 @@ export class FakeEngine implements PanGlossEngine {
         return opts.wholeWord ? nf.split(/\s+/).some((tok) => tok === nq) : nf.includes(nq);
       });
     });
-    const counts: LexiconFacetCounts = { kind: {}, category: {}, slot: {} };
-    for (const r of matchedQuery) {
-      counts.kind[r.kind] = (counts.kind[r.kind] ?? 0) + 1;
-      if (r.category) counts.category[r.category] = (counts.category[r.category] ?? 0) + 1;
-      if (r.slot) counts.slot[r.slot] = (counts.slot[r.slot] ?? 0) + 1;
-    }
     const entrySet = opts.entryGuids
       ? new Set(opts.entryGuids.map((g) => g.toLowerCase()))
       : undefined;
@@ -830,20 +826,40 @@ export class FakeEngine implements PanGlossEngine {
       ? new Set(opts.senseGuids.map((g) => g.toLowerCase()))
       : undefined;
     const msaSet = opts.msaGuids ? new Set(opts.msaGuids.map((g) => g.toLowerCase())) : undefined;
-    const filtered = matchedQuery.filter((r) => {
-      if (opts.kind && r.kind !== opts.kind) return false;
-      if (opts.category && r.category?.toLowerCase() !== opts.category.toLowerCase()) return false;
-      if (opts.slot && r.slot?.toLowerCase() !== opts.slot.toLowerCase()) return false;
+    // Live v0.52.0 applies GUID scope before computing cross-filter facet counts.
+    const guidMatched = matchedQuery.filter((r) => {
       if (entrySet && (!r.entryGuid || !entrySet.has(r.entryGuid.toLowerCase()))) return false;
       if (senseSet && (!r.senseGuid || !senseSet.has(r.senseGuid.toLowerCase()))) return false;
       if (msaSet && (!r.msaGuid || !msaSet.has(r.msaGuid.toLowerCase()))) return false;
       return true;
     });
+    const counts: LexiconFacetCounts = { kind: {}, category: {}, slot: {} };
+    for (const r of guidMatched) {
+      counts.kind[r.kind] = (counts.kind[r.kind] ?? 0) + 1;
+      if (r.category) counts.category[r.category] = (counts.category[r.category] ?? 0) + 1;
+      if (r.slot) counts.slot[r.slot] = (counts.slot[r.slot] ?? 0) + 1;
+    }
+    const filtered = guidMatched.filter((r) => {
+      if (opts.kind && r.kind !== opts.kind) return false;
+      if (opts.category && r.category?.toLowerCase() !== opts.category.toLowerCase()) return false;
+      if (opts.slot && r.slot?.toLowerCase() !== opts.slot.toLowerCase()) return false;
+      return true;
+    });
+    const projectRow = (r: LexiconSearchRow): LexiconSearchRow => {
+      if (!opts.glossWs || !r.glosses) return r;
+      const ws = opts.glossWs;
+      const { gloss: _old, ...rest } = r;
+      return {
+        ...rest,
+        glossWs: ws,
+        ...(ws in r.glosses ? { gloss: r.glosses[ws] as string } : {}),
+      };
+    };
     const limit = opts.limit ?? 50;
     return {
       ok: true,
       value: {
-        rows: filtered.slice(0, limit),
+        rows: filtered.slice(0, limit).map(projectRow),
         totalMatched: filtered.length,
         didYouMean: null,
         counts,

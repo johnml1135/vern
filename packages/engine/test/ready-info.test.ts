@@ -116,8 +116,8 @@ describe("readyInfo", () => {
       ],
       grammars: [
         {
-          grammarId: "pg1:aa:bb:0.51.0+1234",
-          grammarIdParts: { semantic: "aa", writingSystems: "bb", engineBuild: "0.51.0+1234" },
+          grammarId: "pg1:aa:bb:0.52.0+1234",
+          grammarIdParts: { semantic: "aa", writingSystems: "bb", engineBuild: "0.52.0+1234" },
           languages: ["ar", 5],
           default: true,
           configHash: "cc",
@@ -168,8 +168,8 @@ describe("readyInfo", () => {
       ],
       grammars: [
         {
-          grammarId: "pg1:aa:bb:0.51.0+1234",
-          grammarIdParts: { semantic: "aa", writingSystems: "bb", engineBuild: "0.51.0+1234" },
+          grammarId: "pg1:aa:bb:0.52.0+1234",
+          grammarIdParts: { semantic: "aa", writingSystems: "bb", engineBuild: "0.52.0+1234" },
           languages: ["ar"],
           default: true,
           configHash: "cc",

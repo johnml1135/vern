@@ -199,7 +199,7 @@ async function waitForScreen(client: ServeClient, seconds = 90): Promise<void> {
 // Every recorded transcript was recorded from this binary on the witness; replaying each request
 // live must give the recorded reply, so the recordings cannot drift from what the pin does.
 describe.skipIf(!bin || !fwdata)("live transcripts", () => {
-  for (const name of ["witness", "segment", "lexicon", "spelling"]) {
+  for (const name of ["witness", "segment", "lexicon", "spelling", "lexicon-entry"]) {
     it(`replays ${name}.transcript.jsonl as recorded`, async () => {
       // spelling was recorded on the witness copy plus the SPELLING_MARKS wordforms (scripts/witness-copy.mjs).
       let project = fwdata as string;

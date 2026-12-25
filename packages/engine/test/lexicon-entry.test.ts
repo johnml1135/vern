@@ -229,10 +229,10 @@ describe("CachingEngine, PooledEngine, and FakeEngine lexiconEntry", () => {
     const inner = new FakeEngine({ analyses: {}, known: [], lexiconEntries: entries });
     await inner.loadProject("/p");
     const cached = new CachingEngine(inner);
-    const first = await cached.lexiconEntry({ entryIds: ["e1", "missing"], glossWs: "en" });
+    const first = await cached.lexiconEntry({ entryIds: ["e1", "DEAD-BEEF"], glossWs: "en" });
     const second = await cached.lexiconEntry({ senseIds: ["s1"] });
     expect(first.ok && first.value.entries[0]?.senses[0]?.gloss).toEqual({ en: "go" });
-    expect(first.ok && first.value.missingIds).toEqual(["missing"]);
+    expect(first.ok && first.value.missingIds).toEqual(["DEAD-BEEF"]);
     expect(second.ok && second.value.entries[0]?.senses[0]?.gloss).toEqual({
       en: "go",
       fr: "aller",

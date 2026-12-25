@@ -1,3 +1,5 @@
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
@@ -261,6 +263,79 @@ describe("ServeEngine.lexiconSearch (live transcript)", () => {
     }
   });
 
+  it("forwards glossWs, entryGuids, senseGuids, and msaGuids through KNOWN_FIELDS onto the wire (PanGloss #1715)", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "vern-ls-v052-"));
+    const transcript = join(dir, "ls.transcript.jsonl");
+    const lines = [
+      { type: "transcript", pin: "v0.52.0", schema: "pangloss.serve", schemaVersion: 4 },
+      {
+        type: "ready",
+        schema: "pangloss.serve",
+        schemaVersion: 4,
+        loadMs: 1,
+        diagnostics: [],
+        engine: { version: "0.52.0", build: "pangloss/0.52.0+test" },
+        capabilities: ["lexiconSearch"],
+      },
+      {
+        request: {
+          op: "lexiconSearch",
+          query: "",
+          glossWs: "fr",
+          entryGuids: ["e1"],
+          senseGuids: ["s1"],
+          msaGuids: ["m1"],
+          limit: 5,
+        },
+        response: {
+          type: "result",
+          op: "lexiconSearch",
+          rows: [
+            {
+              entryGuid: "e1",
+              senseGuid: "s1",
+              msaGuid: "m1",
+              kind: "root",
+              form: "ga",
+              lexemeForm: "ga",
+              headword: "ga",
+              gloss: "aller",
+              glossWs: "fr",
+              glosses: { en: "go", fr: "aller" },
+              matchKind: "exact",
+              matchedField: "form",
+              matchedSpans: [],
+              score: 0,
+            },
+          ],
+          totalMatched: 1,
+          didYouMean: null,
+          counts: { kind: { root: 1 }, category: {}, slot: {} },
+        },
+      },
+    ];
+    writeFileSync(transcript, `${lines.map((l) => JSON.stringify(l)).join("\n")}\n`);
+    const e = new ServeEngine({ command: process.execPath, prefixArgs: [fake] });
+    try {
+      expect(await e.loadProject(transcript)).toEqual({ ok: true, value: undefined });
+      const res = await e.lexiconSearch("", {
+        glossWs: "fr",
+        entryGuids: ["e1"],
+        senseGuids: ["s1"],
+        msaGuids: ["m1"],
+        limit: 5,
+      });
+      expect(res.ok && res.value.rows[0]).toMatchObject({
+        gloss: "aller",
+        glossWs: "fr",
+        glosses: { en: "go", fr: "aller" },
+      });
+    } finally {
+      await e.dispose();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it("validates empty category/slot and aborted signals before sending", async () => {
     const e = new ServeEngine({ command: process.execPath, prefixArgs: [fake] });
     expect((await e.lexiconSearch("a", { category: "" })).ok).toBe(false);
@@ -359,20 +434,56 @@ describe("CachingEngine, PooledEngine, and FakeEngine lexiconSearch", () => {
     expect(res.ok && res.value.totalMatched).toBe(0);
   });
 
-  it("FakeEngine filters lexiconSearch by entryGuids, senseGuids, and msaGuids case-insensitively", async () => {
-    const inner = new FakeEngine({ analyses: {}, known: [], lexiconRows: rows });
+  it("FakeEngine filters lexiconSearch by GUIDs before counts and projects glossWs", async () => {
+    const multiRows: LexiconSearchRow[] = [
+      {
+        entryGuid: "e1",
+        senseGuid: "s1",
+        msaGuid: "m1",
+        kind: "root",
+        form: "செல்",
+        gloss: "go",
+        glosses: { en: "go", fr: "aller" },
+        category: "v",
+        matchedField: "form",
+        matchedSpans: [],
+        score: 0,
+      },
+      {
+        entryGuid: "e2",
+        senseGuid: "s2",
+        msaGuid: "m2",
+        kind: "prefix",
+        form: "ta-",
+        gloss: "TA",
+        category: "n",
+        slot: "prefixSlot",
+        matchedField: "form",
+        matchedSpans: [],
+        score: 0,
+      },
+    ];
+    const inner = new FakeEngine({ analyses: {}, known: [], lexiconRows: multiRows });
     await inner.loadProject("/p");
-    expect((await inner.lexiconSearch("", { entryGuids: ["E1"] })).ok).toBe(true);
     const hit = await inner.lexiconSearch("", {
       entryGuids: ["E1"],
       senseGuids: ["S1"],
       msaGuids: ["M1"],
-      glossWs: "en",
+      glossWs: "fr",
     });
-    expect(hit.ok && hit.value.totalMatched).toBe(1);
+    expect(hit.ok).toBe(true);
+    if (hit.ok) {
+      expect(hit.value.totalMatched).toBe(1);
+      expect(hit.value.counts).toEqual({ kind: { root: 1 }, category: { v: 1 }, slot: {} });
+      expect(hit.value.rows[0]).toMatchObject({ glossWs: "fr", gloss: "aller" });
+    }
+    const missingWs = await inner.lexiconSearch("", { entryGuids: ["E1"], glossWs: "de" });
+    expect(missingWs.ok && missingWs.value.rows[0]?.gloss).toBeUndefined();
+    expect(missingWs.ok && missingWs.value.rows[0]?.glossWs).toBe("de");
     const miss = await inner.lexiconSearch("", { entryGuids: ["nope"] });
     expect(miss.ok && miss.value.totalMatched).toBe(0);
-    expect(inner.lexiconSearchCalls[1]?.opts.glossWs).toBe("en");
+    expect(miss.ok && miss.value.counts).toEqual({ kind: {}, category: {}, slot: {} });
+    expect(inner.lexiconSearchCalls[0]?.opts.glossWs).toBe("fr");
   });
 
   it("PooledEngine forwards lexiconSearch", async () => {

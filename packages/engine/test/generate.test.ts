@@ -1,3 +1,5 @@
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
@@ -238,6 +240,64 @@ describe("ServeEngine.generate (live transcript)", () => {
       signal: ac.signal,
     });
     expect(!cancelled.ok && cancelled.error.code).toBe("cancelled");
+  });
+
+  it("omits msaClass on the wire when undefined and preserves formGuid (PanGloss #1748)", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "vern-gen-no-msa-"));
+    const transcript = join(dir, "gen.transcript.jsonl");
+    const lines = [
+      { type: "transcript", pin: "v0.52.0", schema: "pangloss.serve", schemaVersion: 4 },
+      {
+        type: "ready",
+        schema: "pangloss.serve",
+        schemaVersion: 4,
+        loadMs: 1,
+        diagnostics: [],
+        engine: { version: "0.52.0", build: "pangloss/0.52.0+test" },
+        capabilities: ["generate"],
+      },
+      {
+        request: {
+          op: "generate",
+          request: {
+            schemaVersion: 1,
+            root: { entryGuid: "e1", msaGuid: "m1" },
+            morphemes: [{ entryGuid: "e2", msaGuid: "m2", formGuid: "f2" }],
+          },
+        },
+        response: {
+          type: "result",
+          op: "generate",
+          complete: true,
+          stopReason: null,
+          workUnits: 1,
+          seedChoices: 1,
+          traceSteps: 0,
+          limits: { generationCap: 50_000_000, maxSeeds: 10_000, maxTraceSteps: 50_000 },
+          seeds: [
+            {
+              seedKey: "r0/p0",
+              allomorphs: [],
+              surfaces: [{ surface: "taga", derivations: 1 }],
+              traceTruncated: false,
+            },
+          ],
+        },
+      },
+    ];
+    writeFileSync(transcript, `${lines.map((l) => JSON.stringify(l)).join("\n")}\n`);
+    const e = new ServeEngine({ command: process.execPath, prefixArgs: [fake] });
+    try {
+      expect(await e.loadProject(transcript)).toEqual({ ok: true, value: undefined });
+      const res = await e.generate({
+        root: { entryGuid: "e1", msaGuid: "m1", msaClass: undefined },
+        morphemes: [{ entryGuid: "e2", msaGuid: "m2", msaClass: undefined, formGuid: "f2" }],
+      });
+      expect(res.ok && res.value.seeds[0]?.surfaces[0]?.surface).toBe("taga");
+    } finally {
+      await e.dispose();
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
 
