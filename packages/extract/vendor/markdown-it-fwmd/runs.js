@@ -1,4 +1,4 @@
-// markdown-it-fwmd/runs (+ fwmdSyntax, matchWritingSystem) of johnml1135/Fieldworks-Markdown at 66a2e3782b796e403c1c55f387db423b095fe86e. MIT; see LICENSE.
+// markdown-it-fwmd/runs (+ fwmdSyntax, matchWritingSystem) of johnml1135/Fieldworks-Markdown at d4124a9af44cc77b9787058d071bf03573485472. MIT; see LICENSE.
 // Built by scripts/vendor-fwmd-runs.mjs. Do not edit.
 var __create = Object.create;
 var __defProp = Object.defineProperty;
@@ -41,8 +41,8 @@ var require_markdown_it_bracketed_spans = __commonJS({
           return false;
         }
         var labelStart = state.pos + 1;
-        var labelEnd2 = state.md.helpers.parseLinkLabel(state, state.pos, false);
-        if (labelEnd2 < 0) {
+        var labelEnd = state.md.helpers.parseLinkLabel(state, state.pos, false);
+        if (labelEnd < 0) {
           return false;
         }
         var tokens = state.tokens;
@@ -50,10 +50,10 @@ var require_markdown_it_bracketed_spans = __commonJS({
         if (tokens_len === 0 && state.level > 0 || tokens_len > 0 && (tokens[tokens_len - 1].nesting < 1 && tokens[tokens_len - 1].level !== state.level || tokens[tokens_len - 1].nesting > 0 && tokens[tokens_len - 1].level >= state.level)) {
           return false;
         }
-        var pos = labelEnd2 + 1;
+        var pos = labelEnd + 1;
         if (pos < max && state.src.charCodeAt(pos) === 123) {
           state.pos = labelStart;
-          state.posMax = labelEnd2;
+          state.posMax = labelEnd;
           state.push("span_open", "span", 1);
           state.md.inline.tokenize(state);
           state.push("span_close", "span", -1);
@@ -749,102 +749,6 @@ function lineBlocks(text) {
   const found = attrBlocks(text, 0);
   return found && !text.slice(found.end).trim() ? found.pairs : void 0;
 }
-function parenPairs(text) {
-  const pairs = /* @__PURE__ */ new Map();
-  const open = [];
-  for (let i = 0; i < text.length; i++) {
-    const c = text[i];
-    if (c === "\\") i++;
-    else if (c === "(") open.push(i);
-    else if (c === ")" && open.length) pairs.set(open.pop(), i);
-  }
-  return pairs;
-}
-function destReader(text) {
-  const unbroken = /(?:\\[\s\S]|[^\\\s])*\\?/y;
-  let stop = -1;
-  return (open, close) => {
-    let s = open + 1;
-    while (s < close && /\s/.test(text[s])) s++;
-    if (text[s] === "<") {
-      const e = text.indexOf(">", s);
-      if (e > 0 && e < close) return [s + 1, e];
-    }
-    if (s > stop) {
-      unbroken.lastIndex = s;
-      unbroken.exec(text);
-      stop = unbroken.lastIndex;
-    }
-    return [s, Math.min(stop, close)];
-  };
-}
-var LINE_START = /^(?:[ \t>#*+-]|\d{1,9}[.)])*$/;
-function scanInline(text, isNote) {
-  const spans = [];
-  const links = [];
-  const images = [];
-  const loose = [];
-  const taken = /* @__PURE__ */ new Set();
-  const take = (block) => {
-    for (let b = block; b; b = blockAt(text, b.close)) taken.add(b.open);
-    return block;
-  };
-  const parens = parenPairs(text);
-  const destOf = destReader(text);
-  const stack = [];
-  for (let i = 0; i < text.length; i++) {
-    const c = text[i];
-    if (c === "\\") {
-      i++;
-      continue;
-    }
-    if (c === "`") {
-      let n = 1;
-      while (text[i + n] === "`") n++;
-      const close = new RegExp("(?<!`)`{" + n + "}(?!`)").exec(text.slice(i + n));
-      i = close ? i + n + close.index + n - 1 : i + n - 1;
-      if (close) take(blockAt(text, i + 1));
-    } else if (c === "{") {
-      const block = taken.has(i) ? void 0 : blockAt(text, i);
-      if (!block) continue;
-      if (!LINE_START.test(text.slice(0, i))) loose.push(block);
-      take(block);
-      i = block.close - 1;
-    } else if (c === "[") {
-      stack.push({ at: i, image: i > 0 && text[i - 1] === "!" });
-    } else if (c === "]") {
-      const o = stack.pop();
-      if (!o || isNote?.(text.slice(o.at, i + 1))) continue;
-      if (o.image && !(text[i + 1] === "{" && blockAt(text, i + 1))) {
-        if (text[i + 1] === "(") {
-          const close = parens.get(i + 1);
-          if (close !== void 0) {
-            const [destStart, destEnd] = destOf(i + 1, close);
-            images.push({ open: o.at, destStart, destEnd, block: take(blockAt(text, close + 1)) });
-          }
-        }
-        continue;
-      }
-      if (text[i + 1] === "{") {
-        const block = take(blockAt(text, i + 1));
-        if (block) spans.push({ open: o.at, block });
-      } else if (text[i + 1] === "(") {
-        const close = parens.get(i + 1);
-        if (close !== void 0) {
-          const [destStart, destEnd] = destOf(i + 1, close);
-          links.push({ open: o.at, destStart, destEnd, block: take(blockAt(text, close + 1)) });
-        }
-      }
-    } else if (c === "<") {
-      const m = /^<([A-Za-z][A-Za-z0-9+.-]{1,31}:[^\s<>]*|[^\s<>@]+@[^\s<>]+)>/.exec(text.slice(i));
-      if (m) links.push({ open: i, destStart: i + 1, destEnd: i + m[0].length - 1 });
-    }
-  }
-  spans.sort((a, b) => a.open - b.open);
-  links.sort((a, b) => a.open - b.open);
-  images.sort((a, b) => a.open - b.open);
-  return { spans, links, images, loose };
-}
 var Region = class {
   constructor(lines, first, end) {
     this.lines = lines;
@@ -876,9 +780,366 @@ var Region = class {
   }
 };
 
+// src/positions.ts
+function append(segs, start, length) {
+  const n = segs.length;
+  if (n && start >= 0 && segs[n - 3] >= 0 && segs[n - 2] === segs[n - 1] && segs[n - 3] + segs[n - 2] === start) {
+    segs[n - 2] += length;
+    segs[n - 1] += length;
+  } else segs.push(start, length, length);
+}
+function truncate(segs, count) {
+  let start = -1;
+  while (count > 0 && segs.length) {
+    const n = segs.length;
+    if (segs[n - 1] <= count) {
+      start = segs[n - 3];
+      count -= segs[n - 1];
+      segs.length = n - 3;
+    } else {
+      segs[n - 1] -= count;
+      segs[n - 2] -= count;
+      start = segs[n - 3] >= 0 ? segs[n - 3] + segs[n - 2] : -1;
+      count = 0;
+    }
+  }
+  return start;
+}
+function sliceSegments(seg, from, to) {
+  const out = [];
+  let at = 0;
+  for (let i = 0; i < seg.length; i += 3) {
+    const [start, size, length] = [seg[i], seg[i + 1], seg[i + 2]];
+    const a = Math.max(from, at);
+    const b = Math.min(to, at + length);
+    if (a < b) {
+      if (a === at && b === at + length) out.push(start, size, length);
+      else if (size === length) out.push(start < 0 ? -1 : start + a - at, b - a, b - a);
+      else out.push(-1, 0, b - a);
+    }
+    at += length;
+  }
+  return out;
+}
+function wrapInlineRule(md, name, wrap2) {
+  const rule = md.inline.ruler.__rules__.find((r) => r.name === name);
+  if (rule) rule.fn = wrap2(rule.fn);
+}
+function inlineDest(state, labelEnd, endPos) {
+  if (state.src.charCodeAt(labelEnd + 1) !== 40 || state.src.charCodeAt(endPos - 1) !== 41) return void 0;
+  let p = labelEnd + 2;
+  while (p < endPos) {
+    const code = state.src.charCodeAt(p);
+    if (code !== 32 && code !== 9 && code !== 10) break;
+    p++;
+  }
+  const res = state.md.helpers.parseLinkDestination(state.src, p, endPos);
+  if (!res.ok) return void 0;
+  if (state.src.charCodeAt(p) === 60) return [p + 1, res.pos - 1];
+  return [p, res.pos];
+}
+function place(state) {
+  let at = -1;
+  let used = 0;
+  for (const t of state.tokens) {
+    if (t.seg || t.at === void 0) continue;
+    if (t.type === "text_special") {
+      t.seg = [t.at, t.markup.length, t.content.length];
+    } else if (t.type === "text") {
+      if (t.at !== at) {
+        at = t.at;
+        used = 0;
+      }
+      t.seg = [t.at + used, t.content.length, t.content.length];
+      used += t.content.length;
+    } else if (t.type === "softbreak" || t.type === "hardbreak") {
+      t.seg = [state.src.charCodeAt(t.at) === 10 ? t.at : t.at + 1, 1, 1];
+    } else if (t.type === "html_inline") {
+      t.start = t.at;
+      t.end = t.at + t.content.length;
+    } else if (t.type === "fwmd_note_ref") {
+      const len = t.content ? t.content.length : t.meta?.raw?.length ?? 0;
+      t.start = t.at;
+      t.end = t.at + len;
+    }
+  }
+}
+function join(state) {
+  const tokens = state.tokens;
+  for (const t of tokens) if (t.type === "text" && !t.content) t.seg = [];
+  for (let i = 0; i + 1 < tokens.length; i++) {
+    if (tokens[i].type !== "text" || tokens[i + 1].type !== "text") continue;
+    const into = tokens[i].seg || [];
+    for (const v of tokens[i + 1].seg || []) into.push(v);
+    tokens[i + 1].seg = into;
+  }
+}
+function itemColumns(state) {
+  const { line, src } = state;
+  const start = state.bMarks[line] + state.tShift[line];
+  let pos = start;
+  while (src[pos] >= "0" && src[pos] <= "9") pos++;
+  pos++;
+  const indent = state.sCount[line];
+  const after = indent + pos - start;
+  let column = after;
+  for (; pos < state.eMarks[line]; pos++) {
+    if (src[pos] === "	") column += 4 - (column + state.bsCount[line]) % 4;
+    else if (src[pos] === " ") column++;
+    else break;
+  }
+  const space = pos >= state.eMarks[line] || column - after > 4 ? 1 : column - after;
+  return { indent, content: after + space };
+}
+var rowTracked = /* @__PURE__ */ new WeakSet();
+function trackBlockRows(md) {
+  if (rowTracked.has(md)) return;
+  rowTracked.add(md);
+  const Base = md.block.State;
+  class RowState extends Base {
+    push(type, tag, nesting) {
+      const self = this;
+      const t = super.push(type, tag, nesting);
+      if (type === "list_item_open") t.meta = itemColumns(self);
+      else if (type === "tr_open") {
+        self.row = t;
+        self.cell = 0;
+      } else if (type === "inline" && self.parentType === "table" && self.row?.map) {
+        const line = self.row.map[0];
+        const lineStart = self.src.lastIndexOf("\n", self.eMarks[line] - 1) + 1;
+        t.meta = { row: line, from: self.bMarks[line] + self.tShift[line] - lineStart, cell: self.cell++ };
+      }
+      return t;
+    }
+  }
+  md.block.State = RowState;
+}
+var inlineTracked = /* @__PURE__ */ new WeakSet();
+function trackPositions(md) {
+  trackBlockRows(md);
+  if (inlineTracked.has(md)) return;
+  inlineTracked.add(md);
+  const Base = md.inline.State;
+  class PositionState extends Base {
+    push(type, tag, nesting) {
+      const trimmed = this.trimmedStart;
+      const t = super.push(type, tag, nesting);
+      t.at = this.pos;
+      if (type === "link_open" || type === "span_open") t.labelEnd = this.posMax;
+      if (type === "hardbreak" || type === "softbreak") {
+        t.start = trimmed >= 0 ? trimmed : this.step;
+      }
+      return t;
+    }
+    pushPending() {
+      const segs = this.segs;
+      this.segs = [];
+      this.trimmedStart = -1;
+      const t = super.pushPending();
+      t.seg = segs;
+      return t;
+    }
+  }
+  Object.defineProperty(PositionState.prototype, "pending", {
+    get() {
+      return this.held;
+    },
+    set(value) {
+      const before = this.held === void 0 ? 0 : this.held.length;
+      this.held = value;
+      const segs = this.segs || (this.segs = []);
+      const added = value.length - before;
+      if (added > 0) {
+        this.trimmedStart = -1;
+        const s = this.step;
+        append(segs, this.pos === s || this.pos === s + added ? s : -1, added);
+      } else if (added < 0) {
+        this.trimmedStart = truncate(segs, -added);
+      }
+    }
+  });
+  md.inline.State = PositionState;
+  wrapInlineRule(md, "backticks", (read) => (state, silent) => {
+    if (silent) return read(state, silent);
+    const start = state.pos;
+    const before = state.tokens.length;
+    if (!read(state, silent)) return false;
+    const t = state.tokens[state.tokens.length - 1];
+    if (state.tokens.length > before && t && t.type === "code_inline" && t.at !== void 0) {
+      const innerStart = t.at + t.markup.length;
+      const innerEnd = state.pos - t.markup.length;
+      const inner = state.src.slice(innerStart, innerEnd);
+      const padded = /^ (.+) $/.test(inner.replace(/\n/g, " "));
+      const cStart = innerStart + (padded ? 1 : 0);
+      const cLen = innerEnd - (padded ? 1 : 0) - cStart;
+      t.start = start;
+      t.end = state.pos;
+      t.seg = [cStart, cLen, t.content.length];
+    }
+    return true;
+  });
+  wrapInlineRule(md, "autolink", (read) => (state, silent) => {
+    if (silent) return read(state, silent);
+    const before = state.tokens.length;
+    if (!read(state, silent)) return false;
+    let idx = before;
+    while (idx < state.tokens.length && state.tokens[idx].type !== "link_open") idx++;
+    const linkOpen = state.tokens[idx];
+    if (linkOpen?.type === "link_open" && linkOpen.info === "auto" && linkOpen.at !== void 0) {
+      linkOpen.start = linkOpen.at;
+      linkOpen.end = state.pos;
+      linkOpen.dest = [linkOpen.at + 1, state.pos - 1];
+      const textTok = state.tokens[idx + 1];
+      if (textTok?.type === "text") {
+        textTok.seg = [linkOpen.at + 1, state.pos - 1 - (linkOpen.at + 1), textTok.content.length];
+      }
+      const closeTok = state.tokens[idx + 2];
+      if (closeTok?.type === "link_close") closeTok.end = state.pos;
+    }
+    return true;
+  });
+  wrapInlineRule(md, "link", (read) => (state, silent) => {
+    if (silent) return read(state, silent);
+    const start = state.pos;
+    const before = state.tokens.length;
+    if (!read(state, silent)) return false;
+    let idx = before;
+    while (idx < state.tokens.length && state.tokens[idx].type !== "link_open") idx++;
+    const open = state.tokens[idx];
+    if (open?.type === "link_open") {
+      open.start = start;
+      open.end = state.pos;
+      if (open.labelEnd !== void 0) open.dest = inlineDest(state, open.labelEnd, state.pos);
+    }
+    return true;
+  });
+  wrapInlineRule(md, "image", (read) => (state, silent) => {
+    if (silent) return read(state, silent);
+    const start = state.pos;
+    const before = state.tokens.length;
+    if (!read(state, silent)) return false;
+    const img = state.tokens[state.tokens.length - 1];
+    if (state.tokens.length > before && img?.type === "image") {
+      const labelEnd = start + 2 + img.content.length;
+      img.start = start;
+      img.end = state.pos;
+      img.labelEnd = labelEnd;
+      img.dest = inlineDest(state, labelEnd, state.pos);
+    }
+    return true;
+  });
+  wrapInlineRule(md, "bracketed-spans", (read) => (state, silent) => {
+    if (silent) return read(state, silent);
+    const start = state.pos;
+    const before = state.tokens.length;
+    if (!read(state, silent)) return false;
+    let idx = before;
+    while (idx < state.tokens.length && state.tokens[idx].type !== "span_open") idx++;
+    const open = state.tokens[idx];
+    if (open?.type === "span_open") {
+      open.start = start;
+      open.end = state.pos;
+    }
+    return true;
+  });
+  for (const ruleName of ["newline", "escape"]) {
+    wrapInlineRule(md, ruleName, (read) => (state, silent) => {
+      if (silent) return read(state, silent);
+      const before = state.tokens.length;
+      if (!read(state, silent)) return false;
+      const t = state.tokens[state.tokens.length - 1];
+      if (state.tokens.length > before && t && (t.type === "softbreak" || t.type === "hardbreak")) {
+        t.end = state.pos;
+      }
+      return true;
+    });
+  }
+  md.inline.ruler.before("text", "runs_step", (state, silent) => {
+    if (!silent) state.step = state.pos;
+    return false;
+  });
+  md.inline.ruler2.before("balance_pairs", "runs_place", (state) => {
+    place(state);
+    return false;
+  });
+  md.inline.ruler2.before("fragments_join", "runs_join", (state) => {
+    join(state);
+    return false;
+  });
+}
+function checkSegments(children) {
+  for (const t of children) {
+    if (t.type !== "text" && t.type !== "text_special") continue;
+    let total = 0;
+    for (let k = 2; t.seg && k < t.seg.length; k += 3) total += t.seg[k];
+    if (total !== t.content.length) t.lost = true;
+  }
+}
+var same = (content, source) => content === source || content === "�" && source === "\0";
+function alignLine(where, from, content, line) {
+  if (!line) return;
+  const shift = line.text.trimEnd().length - content.trimEnd().length;
+  for (let i = 0; i < content.length; i++) {
+    const at = shift + i;
+    if (at >= 0 && at < line.text.length && same(content[i], line.text[at])) where[from + i] = line.start + at;
+  }
+}
+function placeLines(content, lines, first, atx) {
+  const where = new Int32Array(content.length).fill(-1);
+  if (atx) {
+    const line = lines[first];
+    const m = line && /^(?:[^#[]*\[\^(?:\\.|[^\]\\])*\]:)?[^#]*#+\s*/.exec(line.text);
+    if (m) {
+      for (let i = 0; i < content.length; i++) {
+        if (same(content[i], line.text[m[0].length + i])) where[i] = line.start + m[0].length + i;
+      }
+    }
+    return where;
+  }
+  let from = 0;
+  content.split("\n").forEach((part, i) => {
+    alignLine(where, from, part, lines[first + i]);
+    from += part.length;
+    const next = lines[first + i + 1];
+    if (from < content.length && next) where[from] = lines[first + i].start + lines[first + i].text.length;
+    from++;
+  });
+  return where;
+}
+function cellsOf(text, from) {
+  const row = text.slice(from);
+  const lead = from + row.length - row.trimStart().length;
+  const line = row.trim();
+  const cells = [];
+  let cell = { text: "", at: [] };
+  for (let i = 0; i < line.length; i++) {
+    if (line[i] === "|") {
+      if (line[i - 1] !== "\\") {
+        cells.push(cell);
+        cell = { text: "", at: [] };
+        continue;
+      }
+      cell.text = cell.text.slice(0, -1);
+      cell.at.pop();
+    }
+    cell.text += line[i];
+    cell.at.push(lead + i);
+  }
+  cells.push(cell);
+  if (cells.length && cells[0].text === "") cells.shift();
+  if (cells.length && cells[cells.length - 1].text === "") cells.pop();
+  return cells.map((c) => {
+    const start = c.text.length - c.text.trimStart().length;
+    const t = c.text.trim();
+    return { text: t, at: c.at.slice(start, start + t.length) };
+  });
+}
+
 // src/attrs.ts
-function noteRaw(t, raw) {
-  t.meta = { ...t.meta, fwmdRaw: [...t.meta?.fwmdRaw || [], raw] };
+function noteRaw(t, raw, seg) {
+  const meta = { ...t.meta, fwmdRaw: [...t.meta?.fwmdRaw || [], raw] };
+  if (seg && seg.length) meta.fwmdRawSegs = [...t.meta?.fwmdRawSegs || [], seg];
+  t.meta = meta;
 }
 function addAttrs(t, pairs) {
   if (!pairs.length) return;
@@ -998,22 +1259,6 @@ function applyAttrLines(tokens) {
     }
   }
 }
-function sliceSegments(seg, from, to) {
-  const out = [];
-  let at = 0;
-  for (let i = 0; i < seg.length; i += 3) {
-    const [start, size, length] = [seg[i], seg[i + 1], seg[i + 2]];
-    const a = Math.max(from, at);
-    const b = Math.min(to, at + length);
-    if (a < b) {
-      if (a === at && b === at + length) out.push(start, size, length);
-      else if (size === length) out.push(start < 0 ? -1 : start + a - at, b - a, b - a);
-      else out.push(-1, 0, b - a);
-    }
-    at += length;
-  }
-  return out;
-}
 var WORD_CHAR = /[\p{L}\p{M}\p{N}]/u;
 function wordStart(text) {
   let at = text.length;
@@ -1045,7 +1290,7 @@ function wrap(state, out, from, pairs, raw) {
   out.splice(from, 0, open);
   out.push(close);
 }
-function attach(state, out, pairs, raw) {
+function attach(state, out, pairs, raw, seg) {
   let i = out.length - 1;
   while (i >= 0 && out[i].type === "text" && !out[i].content) i--;
   const last = out[i];
@@ -1054,18 +1299,19 @@ function attach(state, out, pairs, raw) {
     dropped.hidden = true;
     dropped.level = last ? last.level + 1 : 0;
     dropped.meta = { raw };
+    if (seg && seg.length) dropped.seg = seg;
     out.push(dropped);
     return true;
   }
   if (last.type === "html_inline") return false;
   if (last.type === "image" || last.type === "code_inline") {
     addAttrs(last, pairs);
-    noteRaw(last, raw);
+    noteRaw(last, raw, seg);
     return true;
   }
   if (last.type === "softbreak" || last.type === "hardbreak" || last.type === "fwmd_note_ref") {
     wrap(state, out, i, pairs, raw);
-    noteRaw(out[i], raw);
+    noteRaw(out[i], raw, seg);
     return true;
   }
   if (last.type === "text" || last.type === "text_special") {
@@ -1078,7 +1324,7 @@ function attach(state, out, pairs, raw) {
     out.push(tail, ...after.slice(1));
     const at = out.indexOf(tail);
     wrap(state, out, at, pairs, raw);
-    noteRaw(out[at], raw);
+    noteRaw(out[at], raw, seg);
     return true;
   }
   let open = i - 1;
@@ -1086,11 +1332,11 @@ function attach(state, out, pairs, raw) {
   if (open < 0) return false;
   if (WRAPPED.has(last.type)) {
     wrap(state, out, open, pairs, raw);
-    noteRaw(out[open], raw);
+    noteRaw(out[open], raw, seg);
   } else {
     addAttrs(out[open], pairs);
     if (out[open].meta?.fwmdBlock) out[open].meta = { ...out[open].meta, fwmdBlock: out[open].meta.fwmdBlock + raw };
-    noteRaw(out[open], raw);
+    noteRaw(out[open], raw, seg);
   }
   return true;
 }
@@ -1107,7 +1353,8 @@ function inlineAttrs(state, children) {
       const found = attrBlocks(content, at);
       if (!found) continue;
       if (at > from) out.push(textPiece(state, child, from, at));
-      from = attach(state, out, found.pairs, content.slice(at, found.end)) ? found.end : at;
+      const rawSeg = child.seg ? sliceSegments(child.seg, at, found.end) : void 0;
+      from = attach(state, out, found.pairs, content.slice(at, found.end), rawSeg) ? found.end : at;
       at = found.end - 1;
     }
     if (!from) out.push(child);
@@ -1221,7 +1468,7 @@ function attrSyntax(md) {
 }
 
 // src/notes.ts
-function labelEnd(src, at, max) {
+function noteLabelEnd(src, at, max) {
   if (src.charCodeAt(at) !== 91 || src.charCodeAt(at + 1) !== 94) return -1;
   let visible = false;
   for (let i = at + 2; i < max; i++) {
@@ -1269,7 +1516,7 @@ function definitionRule(state, startLine, endLine, silent) {
   if (state.sCount[startLine] - state.blkIndent >= 4) return false;
   const start = state.bMarks[startLine] + state.tShift[startLine];
   const max = state.eMarks[startLine];
-  const close = labelEnd(state.src, start, max);
+  const close = noteLabelEnd(state.src, start, max);
   if (close < 0 || state.src[close + 1] !== ":") return false;
   if (state.level >= state.md.options.maxNesting * 0.8) return false;
   if (silent) return true;
@@ -1337,7 +1584,7 @@ function referenceRule(state, silent) {
   if (!notes) return false;
   const bang = state.src.charCodeAt(state.pos) === 33;
   const at = bang ? state.pos + 1 : state.pos;
-  const close = labelEnd(state.src, at, state.posMax);
+  const close = noteLabelEnd(state.src, at, state.posMax);
   if (close < 0) return false;
   const label = noteKey(state.md, state.src.slice(at + 1, close));
   if (!Object.prototype.hasOwnProperty.call(notes, label) || owners.get(state.tokens) === label) return false;
@@ -1436,25 +1683,28 @@ var states = /* @__PURE__ */ new WeakMap();
 function divsOf(state) {
   let divs = states.get(state);
   if (!divs) {
-    divs = { open: [], closers: [], quotes: [], found: /* @__PURE__ */ new Map() };
+    divs = { open: [], closers: [], quotes: [], colons: [], found: /* @__PURE__ */ new Map() };
     const lines = state.src.split("\n");
     for (let i = 0; i < lines.length; i++) {
       if (!CLOSER.test(lines[i])) continue;
       divs.closers.push(i);
       divs.quotes[i] = quoteMarks(lines[i]);
+      divs.colons[i] = lines[i].lastIndexOf(":") - lines[i].indexOf(":") + 1;
     }
     states.set(state, divs);
   }
   return divs;
 }
-function closedBy(state, { open, quotes }, line) {
+function closedBy(state, { open, quotes, colons: lengths }, line) {
   if (!open.length || quotes[line] === void 0) return -1;
-  const colons = lineText(state, line).trim().length;
+  const colons = lengths[line];
   if (colons < open[open.length - 1].min) return -1;
   for (let k = open.length - 1; k >= 0; k--) {
     const { len, col, quotes: around } = open[k];
+    if (colons < len) continue;
     const rel = state.sCount[line] - col;
-    if (colons >= len && quotes[line] === around && rel >= 0 && rel < 4) return k;
+    if (quotes[line] === around && rel >= 0 && rel < 4) return k;
+    if (quotes[line] < around || quotes[line] === around && rel < 0) return -1;
   }
   return -1;
 }
@@ -1527,12 +1777,13 @@ function divRule(state, startLine, endLine, silent) {
     level: state.level,
     quotes: quoteMarks(state.src.slice(lineStart, state.bMarks[startLine] + state.tShift[startLine]))
   };
+  const same2 = !!around && around.len === div.len && around.col === div.col && around.quotes === div.quotes;
   const tokens = state.tokens.length;
-  const parse = (end2) => {
+  const parse = (end2, next2) => {
     state.parentType = "div";
     state.lineMax = end2;
     state.line = startLine + 1;
-    div.next = void 0;
+    div.next = next2;
     state.md.block.tokenize(state, startLine + 1, end2);
   };
   const known = divs.found.get(startLine);
@@ -1541,7 +1792,7 @@ function divRule(state, startLine, endLine, silent) {
   divs.open.push(div);
   if (end === void 0) {
     const restoreLines = keepLineEnds(state);
-    parse(endLine);
+    parse(endLine, same2 ? around.next : void 0);
     end = div.end;
     closed = !!div.own;
     if (div.inside) {
@@ -1550,7 +1801,7 @@ function divRule(state, startLine, endLine, silent) {
       parse(end);
     }
     divs.found.set(startLine, { end: end ?? endLine, closed, col: state.blkIndent });
-  } else parse(end);
+  } else parse(end, same2 ? around.next : void 0);
   divs.open.pop();
   const next = end === void 0 ? Math.min(state.line, endLine) : state.line < end ? state.line : closed ? end + 1 : end;
   open.meta = { fence: len, closed };
@@ -1563,6 +1814,18 @@ function divRule(state, startLine, endLine, silent) {
   return true;
 }
 var htmlSeen = /* @__PURE__ */ new WeakMap();
+var LIST_MARK = /(?:[-+*]|\d{1,9}[.)])[ \t]+/y;
+function hasOpener(text) {
+  if (!text.includes(":::")) return false;
+  let i = 0;
+  for (; ; ) {
+    while (text[i] === " " || text[i] === "	" || text[i] === ">") i++;
+    LIST_MARK.lastIndex = i;
+    if (!LIST_MARK.test(text)) break;
+    i = LIST_MARK.lastIndex;
+  }
+  return OPEN.test(text.slice(i));
+}
 function hiddenOpenersRule(state, startLine, endLine, silent) {
   if (state.md.options.html || state.sCount[startLine] - state.blkIndent >= 4) return false;
   const h = htmlBlock(lineText(state, startLine), silent);
@@ -1570,7 +1833,8 @@ function hiddenOpenersRule(state, startLine, endLine, silent) {
   let seen = htmlSeen.get(state);
   if (!seen) {
     const openers = [];
-    for (let i = 0; i < state.bMarks.length - 1; i++) if (OPEN.test(lineText(state, i))) openers.push(i);
+    const lines = state.src.split("\n");
+    for (let i = 0; i < lines.length; i++) if (hasOpener(lines[i])) openers.push(i);
     htmlSeen.set(state, seen = { openers, none: [] });
   }
   const lastOpener = seen.openers[seen.openers.length - 1];
@@ -1586,7 +1850,7 @@ function hiddenOpenersRule(state, startLine, endLine, silent) {
         if (text !== "") next++;
         break;
       }
-      if (OPEN.test(text)) opener = true;
+      if (hasOpener(text)) opener = true;
     }
   }
   if (!opener) {
@@ -1736,6 +2000,123 @@ function canCutBefore(line, lineAt) {
     if (!list && !attrs) return "yes";
   }
   return "yes";
+}
+var UNSAFE_EDIT = /[\x00-\x1f\x7f]|[^\S ]|[\\<>{}[\]()"`'~:=+\-*_#|?!/^]/;
+var UNSAFE_START = /[\s>`~#\-+*_=:{}[\]<|\\"'().!?]/;
+var UNSAFE_LINE = /\||<\/|-->|\?>|\]\]>|]:/;
+var MAX_REF_LABEL_SCAN = 2001;
+var isSpaceOrTab = (c) => c === 32 || c === 9;
+var isDigit = (c) => c >= 48 && c <= 57;
+var isLineBreak = (c) => c === 10 || c === 13;
+function firstNonSpaceOf(text, lineStart, lineEnd) {
+  let i = lineStart;
+  while (i < lineEnd && isSpaceOrTab(text.charCodeAt(i))) i++;
+  return i;
+}
+function contentStartOf(text, lineStart, lineEnd) {
+  let i = lineStart;
+  for (; ; ) {
+    while (i < lineEnd && isSpaceOrTab(text.charCodeAt(i))) i++;
+    if (i >= lineEnd) return lineEnd;
+    const c = text.charCodeAt(i);
+    if (c === 62) {
+      i++;
+      continue;
+    }
+    if (c === 45 || c === 43 || c === 42) {
+      if (i + 1 < lineEnd && isSpaceOrTab(text.charCodeAt(i + 1))) {
+        i += 2;
+        continue;
+      }
+      break;
+    }
+    if (isDigit(c)) {
+      let j = i;
+      while (j < lineEnd && j - i < 9 && isDigit(text.charCodeAt(j))) j++;
+      if (j < lineEnd && (text.charCodeAt(j) === 46 || text.charCodeAt(j) === 41) && j + 1 < lineEnd && isSpaceOrTab(text.charCodeAt(j + 1))) {
+        i = j + 2;
+        continue;
+      }
+      break;
+    }
+    break;
+  }
+  return i;
+}
+function lineBefore(text, lineStart, bodyFrom) {
+  if (lineStart <= bodyFrom) return void 0;
+  let end = lineStart - 1;
+  if (text.charCodeAt(end) === 10 && end > bodyFrom && text.charCodeAt(end - 1) === 13) end--;
+  let start = end;
+  while (start > bodyFrom && !isLineBreak(text.charCodeAt(start - 1))) start--;
+  return [start, end];
+}
+function canSkipFindCuts(prevText, nextText, at) {
+  const offset = at?.offset ?? 0;
+  const bodyStart = at?.bodyStart ?? 0;
+  if (offset < bodyStart) return false;
+  if (prevText === nextText) return true;
+  const bodyFrom = offset === 0 && prevText.charCodeAt(0) === 65279 ? 1 : 0;
+  const max = Math.min(prevText.length, nextText.length);
+  let p = 0;
+  while (p < max && prevText.charCodeAt(p) === nextText.charCodeAt(p)) p++;
+  if (offset === 0 && p === 0) return false;
+  let q = 0;
+  while (q < max - p && prevText.charCodeAt(prevText.length - 1 - q) === nextText.charCodeAt(nextText.length - 1 - q)) {
+    q++;
+  }
+  const oldTo = prevText.length - q;
+  const newTo = nextText.length - q;
+  if (UNSAFE_EDIT.test(prevText.slice(p, oldTo)) || UNSAFE_EDIT.test(nextText.slice(p, newTo))) return false;
+  let lineStart = p;
+  while (lineStart > bodyFrom && !isLineBreak(prevText.charCodeAt(lineStart - 1))) lineStart--;
+  let oldLineEnd = oldTo;
+  while (oldLineEnd < prevText.length && !isLineBreak(prevText.charCodeAt(oldLineEnd))) oldLineEnd++;
+  if (p > lineStart && prevText.charCodeAt(p - 1) === 92) return false;
+  const cs = contentStartOf(prevText, lineStart, oldLineEnd);
+  if (cs >= oldLineEnd || p <= cs) return false;
+  const lead = prevText.charAt(cs);
+  if (UNSAFE_START.test(lead)) return false;
+  if (isDigit(lead.charCodeAt(0))) {
+    let k = cs;
+    while (k < oldLineEnd && isDigit(prevText.charCodeAt(k))) k++;
+    if (k >= oldLineEnd || p <= k) return false;
+    const after = prevText.charCodeAt(k);
+    if (after === 46 || after === 41) return false;
+  }
+  const newLineEnd = oldLineEnd + (nextText.length - prevText.length);
+  if (UNSAFE_LINE.test(prevText.slice(cs, oldLineEnd)) || UNSAFE_LINE.test(nextText.slice(cs, newLineEnd))) {
+    return false;
+  }
+  for (let i = cs; i < p; i++) {
+    const ch = prevText.charCodeAt(i);
+    if (ch === 34 || ch === 39 || ch === 41) return false;
+  }
+  let prev = lineBefore(prevText, lineStart, bodyFrom);
+  if (prev !== void 0) {
+    const close = prevText.indexOf("]:", prev[0]);
+    if (close >= 0 && close < prev[1]) return false;
+  }
+  let labelChars = 0;
+  while (prev !== void 0 && labelChars <= MAX_REF_LABEL_SCAN) {
+    const [ps, pe] = prev;
+    const fns = firstNonSpaceOf(prevText, ps, pe);
+    if (fns >= pe) break;
+    let pcs = contentStartOf(prevText, ps, pe);
+    while (pcs + 1 < pe && prevText.charCodeAt(pcs) === 91 && prevText.charCodeAt(pcs + 1) === 94) {
+      const noteClose = prevText.indexOf("]:", pcs + 2);
+      if (noteClose < 0 || noteClose >= pe || prevText.indexOf("]", pcs + 2) !== noteClose) break;
+      pcs = contentStartOf(prevText, noteClose + 2, pe);
+    }
+    if (pcs < pe && prevText.charCodeAt(pcs) === 91) {
+      const rb = prevText.indexOf("]", pcs + 1);
+      const esc = prevText.indexOf("\\]", pcs + 1);
+      if (rb < 0 || rb >= pe || esc >= 0 && esc < pe) return false;
+    }
+    labelChars += pe - fns + 1;
+    prev = lineBefore(prevText, ps, bodyFrom);
+  }
+  return true;
 }
 
 // src/attr-values.ts
@@ -2168,32 +2549,61 @@ function checkTokens(tokens, ctx, srcLines, whole) {
     const open = text === void 0 ? -1 : text.indexOf("{");
     return open < 0 ? {} : { region: new Region(srcLines, lineOf(t) - 1, lineOf(t)), block: blockAt(text, open) };
   };
-  const scans = /* @__PURE__ */ new Map();
-  const noteMarks = /* @__PURE__ */ new Map();
-  for (const t of tokens) for (const c of t.children || []) if (c.type === "fwmd_note_ref") noteMarks.set(c.meta.raw, c.meta.label);
-  let note;
-  const isMark = (raw) => noteMarks.has(raw) && noteMarks.get(raw) !== note;
-  const scanOf = (first, end, copy) => {
-    const key = first + ":" + end + ":" + copy;
-    let sc = scans.get(key);
-    if (!sc) {
-      const region = new Region(srcLines, first, end);
-      sc = { region, ...scanInline(region.text, isMark), s: 0, l: 0, im: 0 };
-      scans.set(key, sc);
+  const attrBlockOf = (c, region, where) => {
+    const segs = c.meta?.fwmdRawSegs;
+    if (!segs?.length) return void 0;
+    const blocks = [];
+    for (const seg of segs) {
+      const s = seg[0];
+      if (s === void 0 || s < 0 || s >= where.length || where[s] < 0) continue;
+      const b = blockAt(region.text, where[s]);
+      if (b) blocks.push(b);
     }
-    return sc;
+    if (!blocks.length) return void 0;
+    return blocks.length === 1 ? blocks[0] : { open: blocks[0].open, close: blocks[0].close, toks: blocks.flatMap((b) => b.toks) };
+  };
+  const destOf = (c, region, where) => {
+    const d = c.dest;
+    if (!d) return void 0;
+    const [a, b] = d;
+    if (a < 0 || a >= where.length || where[a] < 0) return void 0;
+    const start = where[a];
+    if (b <= a) return { start, end: start, text: "" };
+    if (b - 1 >= where.length || where[b - 1] < 0) return void 0;
+    const end = where[b - 1] + 1;
+    return { start, end, text: region.text.slice(start, end) };
+  };
+  const regionCache = /* @__PURE__ */ new Map();
+  const regionOf = (first, end) => {
+    const key = first + ":" + end;
+    let entry = regionCache.get(key);
+    if (!entry) {
+      const region = new Region(srcLines, first, end);
+      const lines = [];
+      let pos = 0;
+      for (let i = first; i < end && i < srcLines.length; i++) {
+        lines.push({ text: srcLines[i], start: pos });
+        pos += srcLines[i].length + 1;
+      }
+      entry = { region, lines };
+      regionCache.set(key, entry);
+    }
+    return entry;
   };
   let blockMap = [ctx.offset, ctx.offset + 1];
   let blockStart = 1;
+  let atx = false;
   let outside = [blockStart, blockMap];
+  let cachedRowKey = "";
+  let cachedCells = [];
   for (const t of tokens) {
     if (t.type === "fwmd_note_use_open") {
       outside = [blockStart, blockMap];
-      note = t.meta.label;
     } else if (t.type === "fwmd_note_use_close") {
       [blockStart, blockMap] = outside;
-      note = void 0;
     }
+    if (t.type === "heading_open") atx = t.markup[0] === "#";
+    else if (t.type === "heading_close") atx = false;
     if (t.map && t.type !== "inline") {
       blockStart = lineOf(t);
       blockMap = [ctx.offset + t.map[0], ctx.offset + t.map[1]];
@@ -2204,26 +2614,40 @@ function checkTokens(tokens, ctx, srcLines, whole) {
     const ch = t.children;
     let line = t.map ? lineOf(t) : blockStart;
     const [first, end] = t.map ? [ctx.offset + t.map[0], ctx.offset + t.map[1]] : blockMap;
-    const sc = scanOf(first, end, t.meta?.copy);
+    const { region, lines } = regionOf(first, end);
+    const meta = t.meta;
+    let where;
+    if (meta && meta.row !== void 0 && meta.from !== void 0 && meta.cell !== void 0) {
+      const rowIdx = ctx.offset + meta.row - first;
+      const rowLine = lines[rowIdx];
+      const rowKey = `${first}:${end}:${rowIdx}:${meta.from}`;
+      if (rowKey !== cachedRowKey) {
+        cachedRowKey = rowKey;
+        cachedCells = rowLine ? cellsOf(rowLine.text, meta.from) : [];
+      }
+      const cell = cachedCells[meta.cell];
+      where = new Int32Array(t.content.length).fill(-1);
+      if (rowLine && cell) {
+        for (let i = 0; i < t.content.length; i++) {
+          if (same(t.content[i], rowLine.text[cell.at[i]])) where[i] = rowLine.start + cell.at[i];
+        }
+      }
+    } else {
+      where = placeLines(t.content, lines, 0, atx);
+    }
     for (let i = 0; i < ch.length; i++) {
       const c = ch[i];
       if (c.type === "softbreak" || c.type === "hardbreak") line++;
       else if (c.type === "span_open") {
-        const raw = c.meta?.fwmdBlock;
-        let e;
-        if (raw === void 0) e = sc.spans[sc.s++];
-        else {
-          const k = sc.loose.findIndex((b) => raw === sc.region.text.slice(b.open, b.open + raw.length));
-          if (k >= 0) e = { block: sc.loose.splice(k, 1)[0] };
-        }
-        const loc = e ? { block: e.block, region: sc.region } : {};
+        const block = attrBlockOf(c, region, where);
+        const loc = block ? { block, region } : {};
         resolve2(c, line, loc);
       } else if (c.type === "image") {
-        const e = sc.images[sc.im++];
-        const f = mk({ region: sc.region });
+        const block = attrBlockOf(c, region, where);
+        const f = mk({ region });
         const guid = c.attrGet("guid");
         if (guid !== null && !GUID2.test(guid)) {
-          const k = e?.block?.toks.find((x) => x.kind === "kv" && x.name === "guid" && x.value === guid);
+          const k = block?.toks.find((x) => x.kind === "kv" && x.name === "guid" && x.value === guid);
           report(
             "error",
             "fwmd.link.bad-guid",
@@ -2234,12 +2658,13 @@ function checkTokens(tokens, ctx, srcLines, whole) {
           );
         }
       } else if (c.type === "link_open") {
-        const e = sc.links[sc.l++];
-        const f = mk({ region: sc.region });
-        const dest = e ? sc.region.text.slice(e.destStart, e.destEnd) : "";
+        const block = attrBlockOf(c, region, where);
+        const f = mk({ region });
+        const d = destOf(c, region, where);
+        const dest = d ? d.text : "";
         const guid = c.attrGet("guid");
         if (guid !== null && !GUID2.test(guid)) {
-          const k = e?.block?.toks.find((x) => x.kind === "kv" && x.name === "guid" && x.value === guid);
+          const k = block?.toks.find((x) => x.kind === "kv" && x.name === "guid" && x.value === guid);
           report(
             "error",
             "fwmd.link.bad-guid",
@@ -2259,7 +2684,7 @@ function checkTokens(tokens, ctx, srcLines, whole) {
             line,
             `/objects/ path is not a GUID: ${oid[1]}`,
             void 0,
-            e && j >= 0 ? f.at(e.destStart + j + 9, e.destEnd) : void 0
+            d && j >= 0 ? f.at(d.start + j + 9, d.end) : void 0
           );
         }
         if (whole && href.length > 1 && href.startsWith("#") && numbers[href.slice(1)] === void 0) {
@@ -2272,7 +2697,7 @@ function checkTokens(tokens, ctx, srcLines, whole) {
               line,
               `no gloss example has id ${href.slice(1)}`,
               void 0,
-              e && dest.startsWith("#") ? f.at(e.destStart, e.destEnd) : void 0
+              d && dest.startsWith("#") ? f.at(d.start, d.end) : void 0
             );
           }
         }
@@ -2280,110 +2705,6 @@ function checkTokens(tokens, ctx, srcLines, whole) {
     }
   }
   return out;
-}
-
-// src/positions.ts
-function append(segs, start, length) {
-  const n = segs.length;
-  if (n && start >= 0 && segs[n - 3] >= 0 && segs[n - 2] === segs[n - 1] && segs[n - 3] + segs[n - 2] === start) {
-    segs[n - 2] += length;
-    segs[n - 1] += length;
-  } else segs.push(start, length, length);
-}
-function truncate(segs, count) {
-  while (count > 0 && segs.length) {
-    const n = segs.length;
-    if (segs[n - 1] <= count) {
-      count -= segs[n - 1];
-      segs.length = n - 3;
-    } else {
-      segs[n - 1] -= count;
-      segs[n - 2] -= count;
-      count = 0;
-    }
-  }
-}
-function place(state) {
-  let at = -1;
-  let used = 0;
-  for (const t of state.tokens) {
-    if (t.seg || t.at === void 0) continue;
-    if (t.type === "text_special") {
-      t.seg = [t.at, t.markup.length, t.content.length];
-    } else if (t.type === "text") {
-      if (t.at !== at) {
-        at = t.at;
-        used = 0;
-      }
-      t.seg = [t.at + used, t.content.length, t.content.length];
-      used += t.content.length;
-    } else if (t.type === "softbreak" || t.type === "hardbreak") {
-      t.seg = [state.src.charCodeAt(t.at) === 10 ? t.at : t.at + 1, 1, 1];
-    }
-  }
-}
-function join(state) {
-  const tokens = state.tokens;
-  for (const t of tokens) if (t.type === "text" && !t.content) t.seg = [];
-  for (let i = 0; i + 1 < tokens.length; i++) {
-    if (tokens[i].type !== "text" || tokens[i + 1].type !== "text") continue;
-    const into = tokens[i].seg || [];
-    for (const v of tokens[i + 1].seg || []) into.push(v);
-    tokens[i + 1].seg = into;
-  }
-}
-function trackPositions(md) {
-  const Base = md.inline.State;
-  class PositionState extends Base {
-    push(type, tag, nesting) {
-      const t = super.push(type, tag, nesting);
-      t.at = this.pos;
-      return t;
-    }
-    pushPending() {
-      const segs = this.segs;
-      this.segs = [];
-      const t = super.pushPending();
-      t.seg = segs;
-      return t;
-    }
-  }
-  Object.defineProperty(PositionState.prototype, "pending", {
-    get() {
-      return this.held;
-    },
-    set(value) {
-      const before = this.held === void 0 ? 0 : this.held.length;
-      this.held = value;
-      const segs = this.segs || (this.segs = []);
-      const added = value.length - before;
-      if (added > 0) {
-        const s = this.step;
-        append(segs, this.pos === s || this.pos === s + added ? s : -1, added);
-      } else if (added < 0) truncate(segs, -added);
-    }
-  });
-  md.inline.State = PositionState;
-  md.inline.ruler.before("text", "runs_step", (state, silent) => {
-    if (!silent) state.step = state.pos;
-    return false;
-  });
-  md.inline.ruler2.before("balance_pairs", "runs_place", (state) => {
-    place(state);
-    return false;
-  });
-  md.inline.ruler2.before("fragments_join", "runs_join", (state) => {
-    join(state);
-    return false;
-  });
-}
-function checkSegments(children) {
-  for (const t of children) {
-    if (t.type !== "text" && t.type !== "text_special") continue;
-    let total = 0;
-    for (let k = 2; t.seg && k < t.seg.length; k += 3) total += t.seg[k];
-    if (total !== t.content.length) t.lost = true;
-  }
 }
 
 // src/runs.ts
@@ -2411,7 +2732,6 @@ function makeParser(fwmd) {
     md.core.ruler.disable("fwmd_front_matter");
   }
   noteSyntax(md);
-  noteRows(md);
   trackPositions(md);
   md.core.ruler.at("inline", inlineStep);
   md.core.ruler.disable("text_join");
@@ -2619,101 +2939,12 @@ function findCuts(block, at) {
   }
   return held ? found : null;
 }
-function alignLine(where, from, content, line) {
-  if (!line) return;
-  const shift = line.text.trimEnd().length - content.trimEnd().length;
-  for (let i = 0; i < content.length; i++) {
-    const at = shift + i;
-    if (at >= 0 && at < line.text.length && same(content[i], line.text[at])) where[from + i] = line.start + at;
+function updateCuts(prevText, prevCuts, nextText, at) {
+  if (prevCuts.length === 0) {
+    if (prevText === nextText) return [];
+    if (canSkipFindCuts(prevText, nextText, { offset: at.offset, bodyStart: at.context.bodyStart })) return [];
   }
-}
-var same = (content, source) => content === source || content === "�" && source === "\0";
-function placeLines(content, lines, first, atx) {
-  const where = new Int32Array(content.length).fill(-1);
-  if (atx) {
-    const line = lines[first];
-    const m = line && /^(?:[^#[]*\[\^(?:\\.|[^\]\\])*\]:)?[^#]*#+\s*/.exec(line.text);
-    if (m) {
-      for (let i = 0; i < content.length; i++) {
-        if (same(content[i], line.text[m[0].length + i])) where[i] = line.start + m[0].length + i;
-      }
-    }
-    return where;
-  }
-  let from = 0;
-  content.split("\n").forEach((part, i) => {
-    alignLine(where, from, part, lines[first + i]);
-    from += part.length;
-    const next = lines[first + i + 1];
-    if (from < content.length && next) where[from] = lines[first + i].start + lines[first + i].text.length;
-    from++;
-  });
-  return where;
-}
-function cellsOf(text, from) {
-  const row = text.slice(from);
-  const lead = from + row.length - row.trimStart().length;
-  const line = row.trim();
-  const cells = [];
-  let cell = { text: "", at: [] };
-  for (let i = 0; i < line.length; i++) {
-    if (line[i] === "|") {
-      if (line[i - 1] !== "\\") {
-        cells.push(cell);
-        cell = { text: "", at: [] };
-        continue;
-      }
-      cell.text = cell.text.slice(0, -1);
-      cell.at.pop();
-    }
-    cell.text += line[i];
-    cell.at.push(lead + i);
-  }
-  cells.push(cell);
-  if (cells.length && cells[0].text === "") cells.shift();
-  if (cells.length && cells[cells.length - 1].text === "") cells.pop();
-  return cells.map((c) => {
-    const start = c.text.length - c.text.trimStart().length;
-    const t = c.text.trim();
-    return { text: t, at: c.at.slice(start, start + t.length) };
-  });
-}
-function itemColumns(state) {
-  const { line, src } = state;
-  const start = state.bMarks[line] + state.tShift[line];
-  let pos = start;
-  while (src[pos] >= "0" && src[pos] <= "9") pos++;
-  pos++;
-  const indent = state.sCount[line];
-  const after = indent + pos - start;
-  let column = after;
-  for (; pos < state.eMarks[line]; pos++) {
-    if (src[pos] === "	") column += 4 - (column + state.bsCount[line]) % 4;
-    else if (src[pos] === " ") column++;
-    else break;
-  }
-  const space = pos >= state.eMarks[line] || column - after > 4 ? 1 : column - after;
-  return { indent, content: after + space };
-}
-function noteRows(md) {
-  const Base = md.block.State;
-  class RowState extends Base {
-    push(type, tag, nesting) {
-      const self = this;
-      const t = super.push(type, tag, nesting);
-      if (type === "list_item_open") t.meta = itemColumns(self);
-      else if (type === "tr_open") {
-        self.row = t;
-        self.cell = 0;
-      } else if (type === "inline" && self.parentType === "table" && self.row?.map) {
-        const line = self.row.map[0];
-        const lineStart = self.src.lastIndexOf("\n", self.eMarks[line] - 1) + 1;
-        t.meta = { row: line, from: self.bMarks[line] + self.tShift[line] - lineStart, cell: self.cell++ };
-      }
-      return t;
-    }
-  }
-  md.block.State = RowState;
+  return findCuts(nextText, at);
 }
 var Builder = class {
   runs = [];
@@ -2951,6 +3182,7 @@ function readBlock(block, at) {
 export {
   advanceDivs,
   canCutBefore,
+  canSkipFindCuts,
   findCuts,
   fwmdSyntax,
   isGlossFenceLine,
@@ -2959,5 +3191,6 @@ export {
   readBlock,
   readBlockSteps,
   readContext,
-  readDefinitions
+  readDefinitions,
+  updateCuts
 };

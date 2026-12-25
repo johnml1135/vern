@@ -1,6 +1,8 @@
-export { canCutBefore, type CutAnswer, type LineAt } from './cut.js';
+export { canCutBefore, canSkipFindCuts, type CutAnswer, type LineAt } from './cut.js';
 import type { Diagnostic } from './check.js';
 import { WsProps } from './ws.js';
+import { type OpenItem } from './positions.js';
+export type { OpenItem } from './positions.js';
 export type { Diagnostic } from './check.js';
 export type RunKind = 'prose' | 'tx' | 'mb' | 'ge' | 'ps' | 'ft' | 'lt' | 'nt';
 export interface Run {
@@ -52,12 +54,6 @@ export type DivStack = readonly OpenDiv[];
 export interface FenceState {
     char: '`' | '~';
     length: number;
-}
-/** A list item around a cut: its marker (`-`, `+`, `*`, `.` or `)`) and the columns of the marker and of its text. */
-export interface OpenItem {
-    marker: string;
-    indent: number;
-    content: number;
 }
 /**
  * What a piece that starts at a cut of findCuts() is inside of, besides divs: a list, with the items around its
@@ -151,6 +147,16 @@ export declare function advanceDivs(block: string, at: PieceStart & {
  * start further back.
  */
 export declare function findCuts(block: string, at: PieceStart & {
+    line?: number;
+}): Cut[] | null;
+/**
+ * The cuts of `nextText` at `at`, reusing `prevCuts` when it is empty and the edit from `prevText` to `nextText`
+ * cannot introduce a cut under markdown-it-fwmd's block rules (see `canSkipFindCuts()`). Otherwise delegates to
+ * `findCuts(nextText, at)`.
+ *
+ * `prevText` and `prevCuts` must come from the same `at` (same `context`, `offset`, `line`, `divs`, and `inside`).
+ */
+export declare function updateCuts(prevText: string, prevCuts: readonly Cut[], nextText: string, at: PieceStart & {
     line?: number;
 }): Cut[] | null;
 /**
