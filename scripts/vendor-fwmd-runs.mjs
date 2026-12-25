@@ -74,7 +74,7 @@ try {
   // The types: the compiler's own declarations for what runs.d.ts reaches, plus the two re-exports added above.
   const types = join(tmp, "types");
   run("npx", ["tsc", "-p", "tsconfig.esm.json", "--emitDeclarationOnly", "--outDir", types], pkg);
-  for (const name of ["runs", "check", "cut", "ws", "yaml"])
+  for (const name of ["runs", "check", "cut", "positions", "ws", "yaml"])
     copyFileSync(join(types, `${name}.d.ts`), join(out, `${name}.d.ts`));
   writeFileSync(
     join(out, "runs.d.ts"),

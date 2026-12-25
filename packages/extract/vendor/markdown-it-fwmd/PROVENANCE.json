@@ -8,6 +8,7 @@
     "cut-points.json": "aa240419ae58670fbbfb490d22dce7a2fc5350ed7050b254423b562eef238caa",
     "cut.d.ts": "b0fd03e4aab41bbb9d3d4e2ff1ac22a951cfd3e58d686f3034e4b9e8aebda708",
     "expected-runs.json": "8cb7aa060e18819eb42885776a921cd39ca0aa2fd548ee45cfe2672a043338a3",
+    "positions.d.ts": "c5385285c50f97e3a18ac14e62045fec55beab4f8326e3f5988776b07a721e27",
     "runs.d.ts": "f6e3c0bd3eecf8def006b0053f1844ac68d14eb3a83d9fbc729e48400a0561f4",
     "runs.js": "cf761675dce425f0ff29290f4bce727d6727016e5eaa86212edd180a580218a0",
     "shared-types.d.cts": "5b46a267ec7929e6eb2fbf226097ad8f628e1fa4d22eadeec887cb525a804224",
