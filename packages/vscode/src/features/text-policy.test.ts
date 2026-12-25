@@ -1001,6 +1001,7 @@ describe("Text Policy feature", () => {
     expect(pick.value).toBe("glottal");
     await answer(pick, "stop");
     await until(() => readFileSync(path, "utf8").includes('to = "ʔ"'));
+    expect(pick.value).toBe("");
     expect(readFileSync(path, "utf8")).toBe(
       'format = "pangloss-text-policy/v1"\nlanguage = "ngq"\n\n[normalization.equivalences]\nadd = [\n  { id = "saltillo", from = "ʼ", to = "ʔ", note = "stop" },\n]\n',
     );

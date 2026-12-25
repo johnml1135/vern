@@ -347,6 +347,61 @@ describe("editPolicyList: equivalent spellings", () => {
       form: "replace",
     });
   });
+
+  it("handles empty note consistently across add, update, and full-array forms", () => {
+    const arr = `${head}[normalization]\nequivalences = [{ id = "a", from = "x", to = "y", note = "" }, { id = "b", from = "p", to = "q" }]\n`;
+    expect(parseListDeltas(arr).equivalences.replace).toEqual([
+      { id: "a", from: "x", to: "y" },
+      { id: "b", from: "p", to: "q" },
+    ]);
+    const editedB = editPolicyList(arr, "ta", {
+      list: "equivalences",
+      op: "update",
+      rule: { id: "b", from: "p", to: "r" },
+    });
+    expect(parseListDeltas(editedB).equivalences.replace).toEqual([
+      { id: "a", from: "x", to: "y" },
+      { id: "b", from: "p", to: "r" },
+    ]);
+
+    const addedEmpty = editPolicyList(undefined, "ta", {
+      list: "equivalences",
+      op: "add",
+      rule: { id: "a", from: "x", to: "y", note: "" },
+    });
+    expect(parseListDeltas(addedEmpty).equivalences.add).toEqual([{ id: "a", from: "x", to: "y" }]);
+
+    const deltaWithEmpty = `${head}[normalization.equivalences]\nadd = [\n  { id = "a", from = "x", to = "y", note = "" },\n]\n`;
+    const addedSecond = editPolicyList(deltaWithEmpty, "ta", {
+      list: "equivalences",
+      op: "add",
+      rule: { id: "b", from: "p", to: "q", note: "" },
+    });
+    expect(parseListDeltas(addedSecond).equivalences.add).toEqual([
+      { id: "a", from: "x", to: "y" },
+      { id: "b", from: "p", to: "q" },
+    ]);
+  });
+
+  it("marks [normalization.equivalences] mixed with [[normalization.equivalences.add]] as byHand", () => {
+    const mixed = `${head}[normalization.equivalences]\nremove = ["old"]\n\n[[normalization.equivalences.add]]\nid = "a"\nfrom = "x"\nto = "y"\n`;
+    expect(parseListDeltas(mixed).equivalences.byHand).toBe(true);
+    expect(() =>
+      editPolicyList(mixed, "ta", {
+        list: "equivalences",
+        op: "add",
+        rule: { id: "b", from: "p", to: "q" },
+      }),
+    ).toThrow(/does not edit/);
+  });
+
+  it("keeps a standalone comment above the next [[normalization.equivalences]] block when removing the earlier one", () => {
+    const text = `${head}[[normalization.equivalences]]\nid = "a"\nfrom = "x"\nto = "y"\n\n# comment for b\n[[normalization.equivalences]]\nid = "b"\nfrom = "p"\nto = "q"\n`;
+    const out = editPolicyList(text, "ta", { list: "equivalences", op: "remove", id: "a" });
+    expect(out).toBe(
+      `${head}# comment for b\n[[normalization.equivalences]]\nid = "b"\nfrom = "p"\nto = "q"\n`,
+    );
+  });
 });
 
 describe("comments and odd values", () => {

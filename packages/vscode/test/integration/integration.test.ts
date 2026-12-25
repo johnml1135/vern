@@ -2928,6 +2928,134 @@ suite("vern integration on the tam sample", () => {
     await vscode.commands.executeCommand("workbench.action.closeAllEditors");
   });
 
+  test("Vern: Text Policy reorders contact_languages.ordered, edits an equivalence in place, and edits a hand-written full-array list (#551, #552, #553)", async () => {
+    const policyFile = join(m.workspace, ".pangloss", "text-policy.ta.toml");
+    rmSync(policyFile, { force: true });
+    const doc = await vscode.workspace.openTextDocument(file(m.story.file));
+    await vscode.window.showTextDocument(doc);
+    await until(() => api.spellStatusText() === "$(check) Spell: on", "Spell: on", 120_000);
+    const sent = () =>
+      api.outputTrace().filter((l) => l.includes("now holds the workspace text policy")).length;
+
+    const closePicker = async (closed: Thenable<unknown>) => {
+      let open = true;
+      void closed.then(() => {
+        open = false;
+      });
+      await until(
+        () => {
+          if (open) void vscode.commands.executeCommand("workbench.action.closeQuickOpen");
+          return !open;
+        },
+        "the picker to close",
+        30_000,
+      );
+    };
+
+    const watched = watchPolicy();
+    // 1. Hand-written full-array lists + reordering + in-place equivalence edit (#551, #552, #553).
+    const initialSent = sent();
+    writeFileSync(
+      policyFile,
+      'format = "pangloss-text-policy/v1"\nlanguage = "ta"\n\n[segmentation]\njoiners = ["\'"]\n\n[contact_languages]\nordered = ["en", "fr"]\n\n[[normalization.equivalences]]\nid = "saltillo"\nfrom = "ʼ"\nto = "\'"\nnote = "glottal"\n',
+    );
+    await until(watched.reported, "the watcher to report the hand-written full-array file", 30_000);
+    await until(
+      () => sent() > initialSent,
+      "PanGloss to load the initial full-array policy",
+      30_000,
+    );
+
+    const before = sent();
+    const traceStart1 = api.outputTrace().length;
+    const closed1 = vscode.commands.executeCommand("vern.textPolicy.edit", {
+      edit: [
+        { list: "joiners", op: "add", value: "-" },
+        { list: "contactLanguages", op: "replace", values: ["fr", "en"] },
+        {
+          list: "equivalences",
+          op: "update",
+          rule: { id: "saltillo", from: "ʼ", to: "ʔ", note: "updated" },
+        },
+      ],
+    });
+    await until(
+      () => existsSync(policyFile) && readFileSync(policyFile, "utf8").includes('note = "updated"'),
+      "all three in-place edits to be written",
+      30_000,
+    );
+    assert.strictEqual(
+      readFileSync(policyFile, "utf8"),
+      'format = "pangloss-text-policy/v1"\nlanguage = "ta"\n\n[segmentation]\njoiners = ["\'", "-"]\n\n[contact_languages]\nordered = ["fr", "en"]\n\n[[normalization.equivalences]]\nid = "saltillo"\nfrom = "ʼ"\nto = "ʔ"\nnote = "updated"\n',
+      "full-array and [[normalization.equivalences]] forms preserved in place",
+    );
+    await until(() => sent() > before, "PanGloss to accept the updated full-array policy", 30_000);
+    await closePicker(closed1);
+    assert.ok(
+      !api
+        .outputTrace()
+        .slice(traceStart1)
+        .some((l) => l.includes("did not take")),
+      "PanGloss must accept the full-array in-place edits without refusal",
+    );
+
+    // 2. Reordering from no file writes [contact_languages.ordered] replace, and editing a lower-layer rule writes remove+add (#551, #552).
+    const clearsBefore = policyClears();
+    rmSync(policyFile, { force: true });
+    await until(
+      () => policyClears().some((l) => !clearsBefore.includes(l)),
+      "the watcher to clear the first policy",
+      30_000,
+    );
+    const before2 = sent();
+    const traceStart2 = api.outputTrace().length;
+    const closed2 = vscode.commands.executeCommand("vern.textPolicy.edit", {
+      edit: [
+        { list: "contactLanguages", op: "replace", values: ["en", "fr"] },
+        {
+          list: "equivalences",
+          op: "update",
+          rule: { id: "saltillo", from: "ʼ", to: "ʔ", note: "replaced" },
+        },
+      ],
+    });
+    await until(
+      () =>
+        existsSync(policyFile) &&
+        readFileSync(policyFile, "utf8").includes('remove = ["saltillo"]'),
+      "replace and remove+add edits to be written",
+      30_000,
+    );
+    assert.strictEqual(
+      readFileSync(policyFile, "utf8"),
+      'format = "pangloss-text-policy/v1"\nlanguage = "ta"\n\n[contact_languages.ordered]\nreplace = ["en", "fr"]\n\n[normalization.equivalences]\nadd = [\n  { id = "saltillo", from = "ʼ", to = "ʔ", note = "replaced" },\n]\nremove = ["saltillo"]\n',
+      "replace form for reorder and remove+add with same id for equivalence update",
+    );
+    await until(
+      () => sent() > before2,
+      "PanGloss to accept the replace and remove+add policy",
+      30_000,
+    );
+    await closePicker(closed2);
+    assert.ok(
+      !api
+        .outputTrace()
+        .slice(traceStart2)
+        .some((l) => l.includes("did not take")),
+      "PanGloss must accept the replace and remove+add edits without refusal",
+    );
+
+    watched.dispose();
+    const clearsAfter = policyClears();
+    rmSync(policyFile, { force: true });
+    await until(
+      () => policyClears().some((l) => !clearsAfter.includes(l)),
+      "the watcher to clear the second policy",
+      30_000,
+    );
+    await vscode.commands.executeCommand("workbench.action.closeAllEditors");
+  });
+
   test("Edit Policy Rule on a real policy row of the Words view opens the Text Policy picker on that rule's switch (#525)", async () => {
     const policyFile = join(m.workspace, ".pangloss", "text-policy.ta.toml");
     const note = join(m.workspace, "policy-525.md");

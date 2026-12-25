@@ -46,6 +46,8 @@ A language other than the project's default is not the one PanGloss holds in thi
 Press Enter on **Word-joining characters**, **Equivalent spellings** or **Other languages mixed in**. The list opens in the same window:
 
 - **Add** (the first row after *Back*): type the value in the box at the top and press Enter. For an equivalent spelling Vern asks four short questions, one after the other: a name for the rule, the spelling to replace, what to read it as, and a note for the next person (the note may be left empty).
+- **Edit** (the pencil button on an equivalent spelling row): opens two short questions pre-populated with the current replacement (`to`) and note. For a rule from before, Vern writes `remove` plus `add` with the same `id` in one write; for a rule added in this file or in a full list, Vern updates the entry in place.
+- **Reorder** (the up and down arrow buttons on **Other languages mixed in** rows): moves a language earlier or later in the order. Reordering replaces the language pack's list (using `replace` form, or keeping full-array form if the file already uses one); the line at the top and the button tooltips say so.
 - Every value the list holds now is a row. Press Enter on one to take it out.
 - A value this file removed from the list from before shows as a row too; press Enter on it to put it back. (For equivalent spellings that row is for reading only; put a rule back by editing the file.)
 - **Use the list from before** drops this file's changes to the list.
@@ -77,9 +79,9 @@ Vern does only the bookkeeping of its own delta: taking out a value this file ad
 **Things to know**
 
 - Comments you wrote inside a list's table stay under its header; they go only when the whole table goes (when you pick *Use the list from before*, or the last value is taken out).
-- A list the file writes another way (a full list such as `joiners = ["'"]`, `replace`, or entries that are not text) is shown with *written by hand in the file*; Vern does not edit it, because turning it into a delta would change what you wrote. Change it in the file.
-- For a language other than the project's default, the list shows only what the file adds and removes. To remove a value of the list from before you type it; PanGloss does not check it until it has a session for that language.
-- The order of **Other languages mixed in** is the order they are tried in. New values go on the end; to change the order, edit the file.
+- A list the file writes as a full array (`joiners = ["'"]`, `ordered = ["en", "ta"]`, `[[normalization.equivalences]]`, `equivalences = [...]`) or as a `replace` table is edited in place and keeps its form; emptying a full list writes `[]` so it still overrides the list from before, and *Use the list from before* removes the override. Forms Vern cannot rewrite safely (inline delta tables such as `joiners = { add = ["'"] }`, sub-tables such as `[[normalization.equivalences.add]]`, or entries that are not text) are shown with *written by hand in the file*; change those in the file.
+- For a language other than the project's default, the list shows only what the file adds and removes (or its full list, when written as one). To remove a value of the list from before you type it; PanGloss does not check it until it has a session for that language.
+- The order of **Other languages mixed in** is the order they are tried in. Use the up and down arrow buttons to change the order (replacing the pack's list), or edit the file.
 
 ## 4. Edit the file by hand, or share it
 
@@ -135,7 +137,7 @@ A USFM book with references, footnote codes and names in capitals. Turns **ALL-C
 
 ### Linguist
 
-Reads the "from" column to know why a form was or was not marked. Adds `'` as a word-joining character, an equivalent spelling for the saltillo with a note, and English as a language mixed in, all from the list, and sees PanGloss's answer after each. Works. Gaps: the order of mixed-in languages cannot be changed in the list (only appended to); a list written by hand as a full list is shown but not edited; an equivalence cannot be changed in place (take it out and add it again); the characters PanGloss strips from the edge of a word (`strippable_edge_chars`) are not in the list, because the picker never showed them.
+Reads the "from" column to know why a form was or was not marked. Adds `'` as a word-joining character, an equivalent spelling for the saltillo with a note (and edits its replacement or note in place with one write), and English as a language mixed in (reordering mixed-in languages with the arrow buttons, replacing the pack's list), edits hand-written full-array lists in place while keeping their form, and sees PanGloss's answer after each. Works. Gap: the characters PanGloss strips from the edge of a word (`strippable_edge_chars`) are not in the list, because the picker never showed them.
 
 ### Academic
 

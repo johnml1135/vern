@@ -1,4 +1,5 @@
 import {
+  type ListEdit,
   type NonWordRuleKey,
   type PanGlossEngine,
   type TextPolicyOutcome,
@@ -176,6 +177,8 @@ export function register(context: vscode.ExtensionContext, deps: TextPolicyDeps)
     key?: NonWordRuleKey;
     /** Puts a value in a list as the picker's prompt does (for a keybinding or a test); the picker then shows the result. */
     add?: TextPolicyListAdd | TextPolicyListAdd[];
+    /** Applies a list edit directly (reorder, update, add, remove, reset) through the same path as the picker. */
+    edit?: ListEdit | ListEdit[];
   }): Promise<void> {
     const root = deps.workspaceFolder();
     if (!root) {
@@ -238,6 +241,7 @@ export function register(context: vscode.ExtensionContext, deps: TextPolicyDeps)
       if (view.kind === "list") {
         const id = view.id;
         pick.title = `Vern: Text Policy · ${LIST_TEXT[id].label}`;
+        if (changed) pick.value = "";
         const effective =
           outcome === undefined
             ? undefined
@@ -291,22 +295,21 @@ export function register(context: vscode.ExtensionContext, deps: TextPolicyDeps)
     const first = arg?.key ? pick.items.find((i) => i.key === arg.key) : undefined;
     if (first) pick.activeItems = [first];
 
-    if (arg?.add) {
-      const adds = Array.isArray(arg.add) ? arg.add : [arg.add];
-      for (const a of adds)
-        await controller.applyList(
-          root,
-          tag,
-          "rule" in a
-            ? { list: "equivalences", op: "add", rule: a.rule }
-            : { list: a.list, op: "add", value: a.value },
-          hooks,
-        );
-      // Show the list just added to, with the rows next to it: the pictures show the feature, not the top of the list.
-      const last = adds[adds.length - 1];
-      const at = pick.items.find(
-        (i) => i.list === (last && "rule" in last ? "equivalences" : last?.list),
-      );
+    if (arg?.add || arg?.edit) {
+      const adds = arg.add ? (Array.isArray(arg.add) ? arg.add : [arg.add]) : [];
+      const edits: ListEdit[] = [
+        ...adds.map(
+          (a): ListEdit =>
+            "rule" in a
+              ? { list: "equivalences", op: "add", rule: a.rule }
+              : { list: a.list, op: "add", value: a.value },
+        ),
+        ...(arg.edit ? (Array.isArray(arg.edit) ? arg.edit : [arg.edit]) : []),
+      ];
+      for (const e of edits) await controller.applyList(root, tag, e, hooks);
+      // Show the list just edited, with the rows next to it: the pictures show the feature, not the top of the list.
+      const last = edits[edits.length - 1];
+      const at = pick.items.find((i) => i.list === last?.list);
       if (at) pick.activeItems = [at];
     }
 
@@ -325,6 +328,8 @@ export function register(context: vscode.ExtensionContext, deps: TextPolicyDeps)
             void render();
           } else if (picker.view.kind === "ask") {
             void render();
+          } else {
+            pick.value = "";
           }
           return;
         }

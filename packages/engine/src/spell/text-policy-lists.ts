@@ -69,6 +69,8 @@ const sectionHeaderOf = (section: string): RegExp =>
   new RegExp(`^\\s*\\[\\s*${section}\\s*\\]\\s*(#.*)?$`);
 const arrayTableHeaderOf = (field: keyof typeof TABLE): RegExp =>
   new RegExp(`^\\s*\\[\\[\\s*${TABLE[field][0]}\\s*\\.\\s*${TABLE[field][1]}\\s*\\]\\]\\s*(#.*)?$`);
+const subTableHeaderOf = (field: keyof typeof TABLE): RegExp =>
+  new RegExp(`^\\s*\\[\\[?\\s*${TABLE[field][0]}\\s*\\.\\s*${TABLE[field][1]}\\s*\\.`);
 
 function parseDoc(text: string): Table {
   parseTextPolicyDelta(text); // the format, and the errors PanGloss would also give
@@ -102,7 +104,7 @@ function readRule(r: unknown): Equivalence | undefined {
     id: r.id,
     from: r.from,
     to: r.to,
-    ...(r.note !== undefined ? { note: r.note } : {}),
+    ...(r.note !== undefined && r.note !== "" ? { note: r.note } : {}),
   };
 }
 
@@ -154,7 +156,10 @@ function readEquivalences(doc: Table, lines: readonly string[]): EquivalenceDelt
     return { add: [], remove: [], replace: rules, form: "array" };
   }
   if (!isTable(v)) return { add: [], remove: [], byHand: true };
-  if (!lines.some((l) => headerOf("equivalences").test(l)))
+  if (
+    !lines.some((l) => headerOf("equivalences").test(l)) ||
+    lines.some((l) => subTableHeaderOf("equivalences").test(l))
+  )
     return { add: [], remove: [], byHand: true };
   const keys = Object.keys(v);
   if (keys.includes("replace")) {
@@ -397,6 +402,15 @@ function findArrayTableBlocks(lines: readonly string[], field: keyof typeof TABL
     if (end < 0) end = lines.length;
     let keep = end;
     while (keep > i + 1 && (lines[keep - 1] ?? "").trim() === "") keep--;
+    // Keep standalone comments immediately preceding the next header attached to that header.
+    if (end < lines.length) {
+      let c = keep;
+      while (c > i + 1 && /^\s*#/.test(lines[c - 1] ?? "")) c--;
+      if (c < keep) {
+        while (c > i + 1 && (lines[c - 1] ?? "").trim() === "") c--;
+        keep = c;
+      }
+    }
     blocks.push({ start: i, keep });
   }
   return blocks;
@@ -445,7 +459,7 @@ function nextDelta(current: ListDeltas, edit: ListEdit): ListDelta | Equivalence
     if (d.replace !== undefined) {
       if (edit.op === "add") {
         // Appended as asked: a duplicate id is PanGloss's to refuse.
-        return { add: [], remove: [], replace: [...d.replace, edit.rule], form: d.form };
+        return { add: [], remove: [], replace: [...d.replace, cleanRule(edit.rule)], form: d.form };
       }
       if (edit.op === "update") {
         const cleaned = cleanRule(edit.rule);
@@ -465,7 +479,7 @@ function nextDelta(current: ListDeltas, edit: ListEdit): ListDelta | Equivalence
     }
     if (edit.op === "add") {
       // Appended as asked: a duplicate id is PanGloss's to refuse.
-      return { add: [...d.add, edit.rule], remove: d.remove };
+      return { add: [...d.add, cleanRule(edit.rule)], remove: d.remove };
     }
     if (edit.op === "update") {
       const cleaned = cleanRule(edit.rule);
