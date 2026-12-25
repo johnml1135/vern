@@ -386,14 +386,13 @@ export function extractUsfmBlock(raw: string, offset = 0, _context?: UsfmBlockCo
       // whenever the raw suffix is non-empty and does not start with `" "` or `"|"` (e.g. `\t`,
       // `\n`, `\r\n`, `\u00a0`). Strip it before resolving offsets so `span.map`, `span.raw`,
       // and diagnostic ranges stay exact against `src`.
-      if (text.charCodeAt(0) === 92) {
+      if (!src.startsWith(text, start) && text.charCodeAt(0) === 92) {
         const ms = UNCLOSED_MILESTONE_RE.exec(text);
         if (ms && text[ms[0].length] === " ") {
           const withoutSynthetic = text.slice(0, ms[0].length) + text.slice(ms[0].length + 1);
-          const unshifted = resolveTextOffset(src, withoutSynthetic, guess, cursor);
-          if (src.startsWith(withoutSynthetic, unshifted)) {
+          if (guess >= 0 && src.startsWith(withoutSynthetic, guess)) {
             text = withoutSynthetic;
-            start = unshifted;
+            start = guess;
           }
         }
       }
@@ -531,7 +530,13 @@ export function extractUsfmBlock(raw: string, offset = 0, _context?: UsfmBlockCo
       // `UsfmTokenizer` reports `Milestone`/`MilestoneEnd` whenever the next `\` is `\*`, even
       // when unparsed attributes or prose sit in between (`\qt-s |sid="q" tolu\*`). In that case
       // the following `Text` token starts immediately at `afterMarker` in `src`.
-      if (nextText !== undefined && nextText.length > 0 && src.startsWith(nextText, afterMarker)) {
+      if (
+        next &&
+        nextText !== undefined &&
+        nextText.length > 0 &&
+        tokGuess(next.lineNumber, next.columnNumber) === afterMarker &&
+        src.startsWith(nextText, afterMarker)
+      ) {
         finishTokenEnd(afterMarker);
         pendingMilestoneAttrs = { marker: rawMarker, start: tokStart };
         if (note) note.gap = true;

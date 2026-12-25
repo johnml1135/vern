@@ -250,6 +250,28 @@ describe("usfm #491: unfinished milestones", () => {
     ).toEqual([]);
     expect(usfmExtractor.extract('\\v 1 baka \\qt-s |sid="q"\\*tolu\\*').diagnostics).toEqual([]);
     expect(usfmExtractor.extract("\\v 1 baka \\qt-s\\*tolu\\*").diagnostics).toEqual([]);
+    expect(usfmExtractor.extract('\\v 1 baka \\qt-s |sid="q" \\* \\p two').diagnostics).toEqual([]);
+    expect(usfmExtractor.extract("\\v 1 baka \\qt-s \\* \\w w\\w*").diagnostics).toEqual([]);
+    expect(usfmExtractor.extract("\\v 1 baka \\qt-s\n\\*\n\\p two").diagnostics).toEqual([]);
+    expect(usfmExtractor.extract("\\v 1 baka \\qt-s\t\\*\t").diagnostics).toEqual([]);
+    const literalAttrAfter = usfmExtractor.extract('\\v 1 baka \\qt-s |sid="q"\\* |sid="q"');
+    expect(literalAttrAfter.diagnostics).toEqual([]);
+    expect(texts(literalAttrAfter.spans)).toEqual(['baka  |sid="q"']);
+  });
+
+  it("does not jump to a later token when a double-space unclosed milestone already matches at start", () => {
+    const raw = "\\v 1 baka \\qt-s  x \\qt-s x ";
+    const { spans, diagnostics } = usfmExtractor.extract(raw);
+    expect(texts(spans)).toEqual(["baka x x"]);
+    const s = spans[0] as NonNullable<(typeof spans)[0]>;
+    const firstX = s.text.indexOf("x");
+    const secondX = s.text.indexOf("x", firstX + 1);
+    expect(s.map.rangeToRaw([firstX, firstX + 1])).toEqual([17, 18]);
+    expect(s.map.rangeToRaw([secondX, secondX + 1])).toEqual([25, 26]);
+    expect(diagnostics.map((d) => d.raw)).toEqual([
+      [10, 15],
+      [19, 24],
+    ]);
   });
 
   it("keeps exact UTF-16 offsets when an unclosed stylesheet milestone is followed by \\t, \\n, \\r\\n, or NBSP", () => {
