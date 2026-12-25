@@ -68,6 +68,29 @@ export function register(context: vscode.ExtensionContext, deps: TextPolicyDeps)
     workspaceFolder: deps.workspaceFolder,
     loadedEngines: deps.loadedEngines,
     requestsFor: deps.requestsFor,
+    patchPolicy: async (request) => {
+      const engine = await deps.engine();
+      if (!engine) {
+        return {
+          ok: false,
+          error: {
+            code: "unavailable",
+            message:
+              "No PanGloss engine is available to edit the text policy. Open a project first.",
+          },
+        };
+      }
+      if (!engine.patchTextPolicy) {
+        return {
+          ok: false,
+          error: {
+            code: "unsupported_op",
+            message: "This PanGloss cannot edit text policies; update PanGloss.",
+          },
+        };
+      }
+      return engine.patchTextPolicy(request);
+    },
     warn: (message, target) => {
       if (!target) {
         void vscode.window.showWarningMessage(message);

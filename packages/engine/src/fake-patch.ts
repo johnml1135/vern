@@ -49,6 +49,40 @@ function trailingComment(line: string): string {
   return "";
 }
 
+/** Finds the closing `]` of a TOML array starting at `startLine`, ignoring brackets inside strings and comments. */
+function findArrayCloseLine(lines: readonly string[], startLine: number): number {
+  let depth = 0;
+  let inQuote: '"' | "'" | undefined;
+  let escaped = false;
+  for (let li = startLine; li < lines.length; li++) {
+    const line = lines[li] as string;
+    for (let i = 0; i < line.length; i++) {
+      const ch = line[i] as string;
+      if (inQuote) {
+        if (escaped) {
+          escaped = false;
+        } else if (ch === "\\" && inQuote === '"') {
+          escaped = true;
+        } else if (ch === inQuote) {
+          inQuote = undefined;
+        }
+      } else if (ch === "#") {
+        break;
+      } else if (ch === '"' || ch === "'") {
+        inQuote = ch;
+      } else if (ch === "[") {
+        depth++;
+      } else if (ch === "]") {
+        depth--;
+        if (depth === 0) return li;
+      }
+    }
+    inQuote = undefined;
+    escaped = false;
+  }
+  return -1;
+}
+
 /** Replaces or inserts a TOML multi-line array for `key` while preserving comments, BOM, and line endings. */
 function patchTomlArray(
   source: string,
@@ -66,15 +100,13 @@ function patchTomlArray(
   const start = lines.findIndex((l) => startRe.test(l));
   if (start >= 0) {
     // Keep comment lines inside the existing array block and any trailing comment on the closing line.
-    let end = start;
+    const close = findArrayCloseLine(lines, start);
+    const end = close >= 0 ? close : lines.length - 1;
     const keptComments: string[] = [];
-    while (end < lines.length && !lines[end]?.includes("]")) {
-      if (end > start && lines[end]?.trim().startsWith("#")) {
-        keptComments.push(lines[end] as string);
-      }
-      end++;
+    for (let i = start + 1; i < end; i++) {
+      if (lines[i]?.trim().startsWith("#")) keptComments.push(lines[i] as string);
     }
-    const closeComment = end < lines.length ? trailingComment(lines[end] as string) : "";
+    const closeComment = close >= 0 ? trailingComment(lines[close] as string) : "";
     const replacement =
       words.length === 0 && keptComments.length === 0
         ? [`${key} = []${closeComment}`]
@@ -227,6 +259,34 @@ function isBarePolicy(body: string): boolean {
   return true;
 }
 
+const formatStrings = (values: readonly string[]): string =>
+  `[${values.map((s) => JSON.stringify(s)).join(", ")}]`;
+
+const removeEmptySection = (lines: string[], secStart: number): void => {
+  const anyHeader = /^\s*\[/;
+  let secEnd = lines.length;
+  for (let i = secStart + 1; i < lines.length; i++) {
+    if (anyHeader.test(lines[i] as string)) {
+      secEnd = i;
+      break;
+    }
+  }
+  const hasContent = lines
+    .slice(secStart + 1, secEnd)
+    .some((l) => l.trim() !== "" && !l.trim().startsWith("#"));
+  if (hasContent) return;
+  let keep = secEnd;
+  while (keep > secStart + 1 && lines[keep - 1]?.trim() === "") keep--;
+  lines.splice(secStart, keep - secStart);
+  if (
+    secStart > 0 &&
+    lines[secStart - 1]?.trim() === "" &&
+    (secStart >= lines.length || lines[secStart]?.trim() === "")
+  ) {
+    lines.splice(secStart - 1, 1);
+  }
+};
+
 function setSectionKey(
   source: string,
   section: string,
@@ -239,7 +299,7 @@ function setSectionKey(
   const escapedSection = section.replaceAll(".", "\\.");
   const headerRe = new RegExp(`^\\s*\\[\\s*${escapedSection}\\s*\\]\\s*(#.*)?$`);
   const anyHeader = /^\s*\[/;
-  const keyRe = new RegExp(`^\\s*${key}\\s*=`);
+  const keyRe = new RegExp(`^(\\s*)${key}(\\s*=\\s*)(.*?)(\\s*(?:#.*)?)$`);
   const secStart = lines.findIndex((l) => headerRe.test(l));
   if (secStart < 0) {
     if (tomlValue === undefined) return `${lines.join(eol)}${eol}`;
@@ -254,13 +314,36 @@ function setSectionKey(
       break;
     }
   }
-  const keyAt = lines.findIndex((l, i) => i > secStart && i < secEnd && keyRe.test(l));
+  let keyAt = -1;
+  for (let i = secStart + 1; i < secEnd; i++) {
+    if (keyRe.test(lines[i] as string)) {
+      keyAt = i;
+      break;
+    }
+  }
   if (tomlValue === undefined) {
-    if (keyAt >= 0) lines.splice(keyAt, 1);
+    if (keyAt >= 0) {
+      const startLine = lines[keyAt] as string;
+      const eqIdx = startLine.indexOf("=");
+      const rhs = startLine.slice(eqIdx + 1).trimStart();
+      const end = rhs.startsWith("[") ? Math.max(keyAt, findArrayCloseLine(lines, keyAt)) : keyAt;
+      lines.splice(keyAt, end - keyAt + 1);
+      removeEmptySection(lines, secStart);
+    }
   } else if (keyAt >= 0) {
-    lines[keyAt] = `${key} = ${tomlValue}`;
+    const startLine = lines[keyAt] as string;
+    const eqIdx = startLine.indexOf("=");
+    const lhs = startLine.slice(0, eqIdx);
+    const rhs = startLine.slice(eqIdx + 1);
+    const wsAfterEq = rhs.match(/^\s*/)?.[0] ?? " ";
+    const isArray = rhs.trimStart().startsWith("[");
+    const end = isArray ? Math.max(keyAt, findArrayCloseLine(lines, keyAt)) : keyAt;
+    const tail = trailingComment(lines[end] as string);
+    lines.splice(keyAt, end - keyAt + 1, `${lhs}=${wsAfterEq}${tomlValue}${tail}`);
   } else {
-    lines.splice(secEnd, 0, `${key} = ${tomlValue}`);
+    let last = secEnd - 1;
+    while (last > secStart && lines[last]?.trim() === "") last--;
+    lines.splice(last + 1, 0, `${key} = ${tomlValue}`);
   }
   return `${lines.join(eol)}${eol}`;
 }
@@ -346,9 +429,30 @@ export function fakePatchTextPolicy(
     values: string[] | undefined,
   ) => {
     const sec = ensureNestedTable(doc, path);
-    if (values === undefined) delete sec[opKey];
-    else sec[opKey] = values;
-    body = setSectionKey(body, section, opKey, values ? JSON.stringify(values) : undefined, eol);
+    if (values === undefined || values.length === 0) {
+      delete sec[opKey];
+      body = setSectionKey(body, section, opKey, undefined, eol);
+    } else {
+      sec[opKey] = values;
+      body = setSectionKey(body, section, opKey, formatStrings(values), eol);
+    }
+  };
+  const readArrayField = (path: readonly string[]): string[] | undefined => {
+    const parent = getNestedTable(doc, path.slice(0, -1));
+    const val = parent?.[path[path.length - 1] as string];
+    return Array.isArray(val) ? val.filter((x): x is string => typeof x === "string") : undefined;
+  };
+  const writeArrayField = (path: readonly string[], values: string[] | undefined) => {
+    const parentName = path[0] as string;
+    const keyName = path[1] as string;
+    const parent = ensureNestedTable(doc, [parentName]);
+    if (values === undefined) {
+      delete parent[keyName];
+      body = setSectionKey(body, parentName, keyName, undefined, eol);
+    } else {
+      parent[keyName] = values;
+      body = setSectionKey(body, parentName, keyName, formatStrings(values), eol);
+    }
   };
 
   for (const edit of edits) {
@@ -383,6 +487,21 @@ export function fakePatchTextPolicy(
       }
       case "listAdd": {
         const { path, section } = listLocation(edit.list);
+        const full = readArrayField(path);
+        if (full !== undefined) {
+          if (!full.includes(edit.value)) writeArrayField(path, [...full, edit.value]);
+          break;
+        }
+        const rem = readDelta(path, "remove");
+        if (rem.includes(edit.value)) {
+          writeDelta(
+            path,
+            section,
+            "remove",
+            rem.filter((v) => v !== edit.value),
+          );
+          break;
+        }
         const cur = readDelta(path, "add");
         if (!cur.includes(edit.value)) cur.push(edit.value);
         writeDelta(path, section, "add", cur);
@@ -390,6 +509,24 @@ export function fakePatchTextPolicy(
       }
       case "listRemove": {
         const { path, section } = listLocation(edit.list);
+        const full = readArrayField(path);
+        if (full !== undefined) {
+          writeArrayField(
+            path,
+            full.filter((v) => v !== edit.value),
+          );
+          break;
+        }
+        const added = readDelta(path, "add");
+        if (added.includes(edit.value)) {
+          writeDelta(
+            path,
+            section,
+            "add",
+            added.filter((v) => v !== edit.value),
+          );
+          break;
+        }
         const cur = readDelta(path, "remove");
         if (!cur.includes(edit.value)) cur.push(edit.value);
         writeDelta(path, section, "remove", cur);
@@ -397,6 +534,11 @@ export function fakePatchTextPolicy(
       }
       case "listReplace": {
         const { path, section } = listLocation(edit.list);
+        const full = readArrayField(path);
+        if (full !== undefined) {
+          writeArrayField(path, [...edit.values]);
+          break;
+        }
         writeDelta(path, section, "add", undefined);
         writeDelta(path, section, "remove", undefined);
         writeDelta(path, section, "replace", edit.values);
@@ -404,6 +546,11 @@ export function fakePatchTextPolicy(
       }
       case "listReset": {
         const { path, section } = listLocation(edit.list);
+        const full = readArrayField(path);
+        if (full !== undefined) {
+          writeArrayField(path, undefined);
+          break;
+        }
         writeDelta(path, section, "add", undefined);
         writeDelta(path, section, "remove", undefined);
         writeDelta(path, section, "replace", undefined);
@@ -418,45 +565,87 @@ export function fakePatchTextPolicy(
         const baseEqs = Array.isArray(norm.equivalences)
           ? [...(norm.equivalences as Array<Record<string, unknown>>)]
           : undefined;
-        const formatRules = (arr: Array<Record<string, unknown>>) =>
-          `[${arr
-            .map((r) => {
-              const fields = [
-                `id = ${JSON.stringify(r.id)}`,
-                `from = ${JSON.stringify(r.from)}`,
-                `to = ${JSON.stringify(r.to)}`,
-                ...(typeof r.note === "string" ? [`note = ${JSON.stringify(r.note)}`] : []),
-              ];
-              return `{ ${fields.join(", ")} }`;
-            })
-            .join(", ")}]`;
+        const cleanRule = (r: { id: string; from: string; to: string; note?: string | null }) => ({
+          id: r.id,
+          from: r.from,
+          to: r.to,
+          ...(typeof r.note === "string" && r.note !== "" ? { note: r.note } : {}),
+        });
+        const formatRule = (r: Record<string, unknown>) => {
+          const fields = [
+            `id = ${JSON.stringify(r.id)}`,
+            `from = ${JSON.stringify(r.from)}`,
+            `to = ${JSON.stringify(r.to)}`,
+            ...(typeof r.note === "string" && r.note !== ""
+              ? [`note = ${JSON.stringify(r.note)}`]
+              : []),
+          ];
+          return `{ ${fields.join(", ")} }`;
+        };
+        const formatRulesInline = (arr: Array<Record<string, unknown>>) =>
+          `[${arr.map(formatRule).join(", ")}]`;
+        const formatRulesBlock = (arr: Array<Record<string, unknown>>) =>
+          arr.length === 0
+            ? "[]"
+            : `[${eol}${arr.map((r) => `  ${formatRule(r)},`).join(eol)}${eol}]`;
         if (edit.op === "equivalenceReset") {
           delete norm.equivalences;
           body = setSectionKey(body, section, "add", undefined, eol);
           body = setSectionKey(body, section, "remove", undefined, eol);
+          body = setSectionKey(body, section, "replace", undefined, eol);
           body = setSectionKey(body, "normalization", "equivalences", undefined, eol);
-        } else if (edit.op === "equivalenceUpdate" && baseEqs) {
-          const idx = baseEqs.findIndex((r) => r.id === edit.rule.id);
-          if (idx >= 0) baseEqs[idx] = { ...edit.rule };
-          else baseEqs.push({ ...edit.rule });
+        } else if (baseEqs !== undefined) {
+          if (edit.op === "equivalenceAdd") {
+            baseEqs.push(cleanRule(edit.rule));
+          } else if (edit.op === "equivalenceUpdate") {
+            const cleaned = cleanRule(edit.rule);
+            const idx = baseEqs.findIndex((r) => r.id === cleaned.id);
+            if (idx >= 0) baseEqs[idx] = cleaned;
+            else baseEqs.push(cleaned);
+          } else {
+            const filtered = baseEqs.filter((r) => r.id !== edit.id);
+            baseEqs.length = 0;
+            baseEqs.push(...filtered);
+          }
           norm.equivalences = baseEqs;
-          body = setSectionKey(body, "normalization", "equivalences", formatRules(baseEqs), eol);
+          body = setSectionKey(
+            body,
+            "normalization",
+            "equivalences",
+            formatRulesInline(baseEqs),
+            eol,
+          );
         } else {
           const eqTable = ensureNestedTable(doc, ["normalization", "equivalences"]);
           if (edit.op === "equivalenceRemove") {
-            const rem = Array.isArray(eqTable.remove) ? [...(eqTable.remove as string[])] : [];
-            if (!rem.includes(edit.id)) rem.push(edit.id);
-            eqTable.remove = rem;
-            body = setSectionKey(body, section, "remove", JSON.stringify(rem), eol);
-          } else {
             const added = Array.isArray(eqTable.add)
               ? [...(eqTable.add as Array<Record<string, unknown>>)]
               : [];
-            const idx = added.findIndex((r) => r.id === edit.rule.id);
-            if (idx >= 0) added[idx] = { ...edit.rule };
-            else added.push({ ...edit.rule });
+            if (added.some((r) => r.id === edit.id)) {
+              const nextAdded = added.filter((r) => r.id !== edit.id);
+              if (nextAdded.length === 0) {
+                delete eqTable.add;
+                body = setSectionKey(body, section, "add", undefined, eol);
+              } else {
+                eqTable.add = nextAdded;
+                body = setSectionKey(body, section, "add", formatRulesBlock(nextAdded), eol);
+              }
+            } else {
+              const rem = Array.isArray(eqTable.remove) ? [...(eqTable.remove as string[])] : [];
+              if (!rem.includes(edit.id)) rem.push(edit.id);
+              eqTable.remove = rem;
+              body = setSectionKey(body, section, "remove", formatStrings(rem), eol);
+            }
+          } else {
+            const cleaned = cleanRule(edit.rule);
+            const added = Array.isArray(eqTable.add)
+              ? [...(eqTable.add as Array<Record<string, unknown>>)]
+              : [];
+            const idx = added.findIndex((r) => r.id === cleaned.id);
+            if (idx >= 0) added[idx] = cleaned;
+            else added.push(cleaned);
             eqTable.add = added;
-            body = setSectionKey(body, section, "add", formatRules(added), eol);
+            body = setSectionKey(body, section, "add", formatRulesBlock(added), eol);
           }
         }
         break;

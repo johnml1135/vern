@@ -48,6 +48,7 @@ async function world() {
         mode: "set" as const,
         document: `format = "pangloss-text-policy/v1"\nlanguage = "${t}"\n`,
       })),
+    patchPolicy: (req) => oldEngine.patchTextPolicy(req),
     warn: () => {},
     log: () => {},
     inputs: workspaceInputs,

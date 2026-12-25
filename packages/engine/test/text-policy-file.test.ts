@@ -3,8 +3,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import {
+  listEditToTextPolicyEdit,
+  parseListDeltas,
   parseTextPolicyDelta,
-  setNonWordRule,
   TextPolicyError,
   textPolicyPath,
   textPolicyRequests,
@@ -57,79 +58,76 @@ describe("parseTextPolicyDelta", () => {
   });
 });
 
-describe("setNonWordRule (sparse delta)", () => {
-  it("makes a new file with the format, the language and only the one key", () => {
-    expect(setNonWordRule(undefined, "swh", "camelCase", true)).toBe(
-      `${FORMAT}\nlanguage = "swh"\n\n[non_word_rules]\ncamel_case = true\n`,
-    );
-    expect(setNonWordRule("  \n", "swh", "urls", false)).toBe(
-      `${FORMAT}\nlanguage = "swh"\n\n[non_word_rules]\nurls = false\n`,
-    );
-    // Nothing to drop from no file: no file.
-    expect(setNonWordRule(undefined, "swh", "urls", undefined)).toBeUndefined();
-  });
-
-  it("changes one value in place and keeps comments, order, spacing and every other table", () => {
-    const text = [
-      "# my policy",
-      FORMAT,
-      'language = "swh"',
-      "",
-      "[normalization]",
-      'unicode = "none"   # keep',
-      "",
-      "[non_word_rules]",
-      "# web things",
-      "urls   =   false   # for now",
-      "emails = true",
-      "",
-      "[segmentation]",
-      'joiners = ["\'"]',
-      "",
-    ].join("\n");
-    const out = setNonWordRule(text, "swh", "urls", true) as string;
-    expect(out).toBe(text.replace("urls   =   false   # for now", "urls   =   true   # for now"));
-    // A key the table lacks goes at the end of that table, not at the end of the file.
-    const added = setNonWordRule(text, "swh", "hashtags", true) as string;
-    expect(added).toBe(text.replace("emails = true\n", "emails = true\nhashtags = true\n"));
-    expect(parseTextPolicyDelta(added).nonWordRules).toEqual({
-      urls: false,
-      emails: true,
-      hashtags: true,
+describe("listEditToTextPolicyEdit", () => {
+  it("maps every UI ListEdit 1:1 to a PanGloss TextPolicyEdit", () => {
+    expect(listEditToTextPolicyEdit({ list: "joiners", op: "add", value: "'" })).toEqual({
+      op: "listAdd",
+      list: "joiners",
+      value: "'",
+    });
+    expect(listEditToTextPolicyEdit({ list: "joiners", op: "remove", value: "-" })).toEqual({
+      op: "listRemove",
+      list: "joiners",
+      value: "-",
+    });
+    expect(
+      listEditToTextPolicyEdit({ list: "contactLanguages", op: "replace", values: ["ta", "en"] }),
+    ).toEqual({
+      op: "listReplace",
+      list: "contactLanguages",
+      values: ["ta", "en"],
+    });
+    expect(listEditToTextPolicyEdit({ list: "contactLanguages", op: "reset" })).toEqual({
+      op: "listReset",
+      list: "contactLanguages",
+    });
+    const rule = { id: "saltillo", from: "ʼ", to: "'", note: "glottal" };
+    expect(listEditToTextPolicyEdit({ list: "equivalences", op: "add", rule })).toEqual({
+      op: "equivalenceAdd",
+      rule,
+    });
+    expect(listEditToTextPolicyEdit({ list: "equivalences", op: "update", rule })).toEqual({
+      op: "equivalenceUpdate",
+      rule,
+    });
+    expect(
+      listEditToTextPolicyEdit({ list: "equivalences", op: "remove", id: "saltillo" }),
+    ).toEqual({ op: "equivalenceRemove", id: "saltillo" });
+    expect(listEditToTextPolicyEdit({ list: "equivalences", op: "reset" })).toEqual({
+      op: "equivalenceReset",
     });
   });
+});
 
-  it("drops a key (the lower layers show through) and, when only the format and language are left, the file", () => {
-    const two = `${FORMAT}\nlanguage = "swh"\n\n[non_word_rules]\nemails = true\nurls = true\n`;
-    const one = setNonWordRule(two, "swh", "urls", undefined) as string;
-    expect(one).toBe(`${FORMAT}\nlanguage = "swh"\n\n[non_word_rules]\nemails = true\n`);
-    expect(setNonWordRule(one, "swh", "emails", undefined)).toBeUndefined();
-    // A comment is the person's: the file stays.
-    const commented = `# keep me\n${one}`;
-    expect(setNonWordRule(commented, "swh", "emails", undefined)).toBe(
-      `# keep me\n${FORMAT}\nlanguage = "swh"\n\n[non_word_rules]\n`,
-    );
-    // A key that is not there is no change.
-    expect(setNonWordRule(two, "swh", "mentions", undefined)).toBe(two);
-  });
-
-  it("adds the table to a file that has none, and keeps CRLF line ends and a BOM", () => {
-    const text = `${FORMAT}\r\n[segmentation]\r\njoiners = ["'"]\r\n`;
-    expect(setNonWordRule(text, "swh", "urls", true)).toBe(
-      `${text}\r\n[non_word_rules]\r\nurls = true\r\n`,
-    );
-    expect(setNonWordRule(`\uFEFF${FORMAT}\n`, "swh", "urls", true)).toBe(
-      `\uFEFF${FORMAT}\n\n[non_word_rules]\nurls = true\n`,
-    );
-  });
-
-  it("refuses to rewrite a file it cannot read or edit safely, so a hand edit is never lost", () => {
-    expect(() => setNonWordRule("not toml = =", "swh", "urls", true)).toThrow(TextPolicyError);
-    expect(() => setNonWordRule('format = "other"', "swh", "urls", true)).toThrow(TextPolicyError);
-    const inline = `${FORMAT}\nnon_word_rules = { urls = true }\n`;
-    expect(() => setNonWordRule(inline, "swh", "emails", true)).toThrow(/by hand/);
-    const dotted = `${FORMAT}\nnon_word_rules.urls = true\n`;
-    expect(() => setNonWordRule(dotted, "swh", "emails", true)).toThrow(/by hand/);
+describe("parseListDeltas (read-only)", () => {
+  it("reads sparse deltas, full arrays, [[tables]], and marks inline tables as byHand", () => {
+    expect(parseListDeltas(undefined)).toEqual({
+      joiners: { add: [], remove: [] },
+      contactLanguages: { add: [], remove: [] },
+      equivalences: { add: [], remove: [] },
+    });
+    const text = [
+      FORMAT,
+      'language = "swh"',
+      "[segmentation.joiners]",
+      'add = ["\'"]',
+      'remove = ["-"]',
+      "[contact_languages]",
+      'ordered = ["en", "ta"]',
+      "[normalization]",
+      "equivalences = { add = [] }",
+    ].join("\n");
+    expect(parseListDeltas(text)).toEqual({
+      joiners: { add: ["'"], remove: ["-"] },
+      contactLanguages: { add: [], remove: [], replace: ["en", "ta"] },
+      equivalences: { add: [], remove: [], byHand: true },
+    });
+    const tables = `${FORMAT}\n[[normalization.equivalences]]\nid = "eq1"\nfrom = "a"\nto = "b"\n`;
+    expect(parseListDeltas(tables).equivalences).toEqual({
+      add: [],
+      remove: [],
+      replace: [{ id: "eq1", from: "a", to: "b" }],
+    });
   });
 });
 

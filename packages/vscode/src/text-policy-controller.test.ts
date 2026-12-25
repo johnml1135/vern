@@ -200,6 +200,7 @@ describe("TextPolicyController", () => {
       workspaceFolder: () => root,
       loadedEngines: () => [{ project: "/p", engine, vernacular: ["swh"], defaultTag: "swh" }],
       requestsFor: (tags, def) => textPolicyRequests(root, tags, def, () => {}),
+      patchPolicy: (req) => engine.patchTextPolicy(req),
       warn: (m) => warnings.push(m),
       log: () => {},
       inputs,
@@ -228,6 +229,7 @@ describe("TextPolicyController", () => {
       workspaceFolder: () => root,
       loadedEngines: () => [{ project: "/p", engine, vernacular: ["swh"], defaultTag: "swh" }],
       requestsFor: (tags, def) => textPolicyRequests(root, tags, def, () => {}),
+      patchPolicy: (req) => engine.patchTextPolicy(req),
       warn: (m) => warnings.push(m),
       log: () => {},
       inputs,
@@ -262,6 +264,10 @@ describe("TextPolicyController", () => {
       workspaceFolder: () => undefined,
       loadedEngines: () => [],
       requestsFor: () => [],
+      patchPolicy: async () => ({
+        ok: false,
+        error: { code: "unavailable", message: "no engine" },
+      }),
       warn: (m) => warnings.push(m),
       log: () => {},
     });
@@ -287,6 +293,7 @@ describe("TextPolicyController", () => {
         { project: "/p", engine, vernacular: ["swh", "ngq"], defaultTag: "swh" },
       ],
       requestsFor: (tags, def) => textPolicyRequests(root, tags, def, () => {}),
+      patchPolicy: (req) => engine.patchTextPolicy(req),
       warn: (m) => warnings.push(m),
       log: () => {},
       inputs,
@@ -321,6 +328,7 @@ describe("TextPolicyController", () => {
       workspaceFolder: () => root,
       loadedEngines: () => [{ project: "/p", engine, vernacular: ["swh"], defaultTag: "swh" }],
       requestsFor: (tags, def) => textPolicyRequests(root, tags, def, () => {}),
+      patchPolicy: (req) => engine.patchTextPolicy(req),
       warn: (message, target) => warnings.push({ message, ...(target ? { target } : {}) }),
       log: () => {},
     });
@@ -358,6 +366,7 @@ describe("TextPolicyController", () => {
       workspaceFolder: () => root,
       loadedEngines: () => [{ project: "/p", engine, vernacular: ["swh"], defaultTag: "swh" }],
       requestsFor: (tags, def) => textPolicyRequests(root, tags, def, () => {}),
+      patchPolicy: (req) => engine.patchTextPolicy(req),
       warn: (message, target) => warnings.push({ message, ...(target ? { target } : {}) }),
       log: () => {},
     });

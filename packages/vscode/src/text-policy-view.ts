@@ -132,7 +132,7 @@ export function summaryLine(o: TextPolicyOutcome, tag: string): string {
   return `Text policy for ${tag}: ${file}${o.hasPgpackBaseline ? ", with a language-pack baseline" : ""}.`;
 }
 
-/** The three lists the picker edits, by the name `editPolicyList` uses. */
+/** The three lists the picker edits, by the name `TextPolicyEdit` uses. */
 export type ListId = PolicyListField | "equivalences";
 
 export const LIST_TEXT: Record<

@@ -2,7 +2,7 @@ import { copyFileSync, cpSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
-import { editPolicyList, ServeEngine } from "../../src/index.ts";
+import { ServeEngine } from "../../src/index.ts";
 
 // Integration (vern#523): a real PanGloss refuses a text-policy file whose `language` is not the session's, with
 // `bad_request` and `reason: "language"`, and takes one that matches. Vern's `syncTextPolicy` and the serve's start-up read
@@ -116,14 +116,20 @@ describe.skipIf(!bin || !tam)("textPolicy language check on the tam sample gramm
     try {
       const loaded = await engine.loadProject(copy);
       if (!loaded.ok) throw new Error(loaded.error.message);
-      let text = editPolicyList(undefined, "ta", { list: "joiners", op: "add", value: "'" });
-      text = editPolicyList(text, "ta", {
-        list: "equivalences",
-        op: "add",
-        rule: { id: "saltillo", from: "ʼ", to: "'", note: "epenthetic glottal" },
+      const patched = await engine.patchTextPolicy({
+        language: "ta",
+        edits: [
+          { op: "listAdd", list: "joiners", value: "'" },
+          {
+            op: "equivalenceAdd",
+            rule: { id: "saltillo", from: "ʼ", to: "'", note: "epenthetic glottal" },
+          },
+          { op: "listAdd", list: "contactLanguages", value: "en" },
+        ],
       });
-      text = editPolicyList(text, "ta", { list: "contactLanguages", op: "add", value: "en" });
-      const set = await engine.textPolicy({ mode: "set", document: text as string });
+      if (!patched.ok) throw new Error(patched.error.message);
+      const text = patched.value.patchedDocument as string;
+      const set = await engine.textPolicy({ mode: "set", document: text });
       expect(set).toMatchObject({ ok: true, value: { changed: true, hasWorkspaceOverride: true } });
       const got = await engine.textPolicy({});
       if (!got.ok) throw new Error(got.error.message);
@@ -136,15 +142,27 @@ describe.skipIf(!bin || !tam)("textPolicy language check on the tam sample gramm
       ]);
       expect(got.value.provenance.normalization.equivalences).toBe("workspace");
 
-      // A second rule with the same id is written as asked and refused by PanGloss, in its own words.
-      const twice = editPolicyList(text, "ta", {
-        list: "equivalences",
-        op: "add",
-        rule: { id: "saltillo", from: "x", to: "y" },
+      // A second rule with the same id is refused by PanGloss, in its own words.
+      const dup = await engine.patchTextPolicy({
+        document: text,
+        edits: [
+          {
+            op: "equivalenceAdd",
+            rule: { id: "saltillo", from: "x", to: "y" },
+          },
+        ],
       });
-      const refused = await engine.textPolicy({ mode: "set", document: twice as string });
-      expect(refused).toMatchObject({ ok: false, error: { code: "bad_request" } });
-      expect(!refused.ok && refused.error.message).toMatch(/saltillo|duplicate/i);
+      if (dup.ok) {
+        const refused = await engine.textPolicy({
+          mode: "set",
+          document: dup.value.patchedDocument as string,
+        });
+        expect(refused).toMatchObject({ ok: false, error: { code: "bad_request" } });
+        expect(!refused.ok && refused.error.message).toMatch(/saltillo|duplicate/i);
+      } else {
+        expect(dup.error.code).toBe("bad_request");
+        expect(dup.error.message).toMatch(/saltillo|duplicate/i);
+      }
     } finally {
       await engine.dispose?.();
     }

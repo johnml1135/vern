@@ -8,8 +8,7 @@ import {
   type Refusal,
   restorePolicyFile,
   syncTextPolicy,
-  writeNonWordRule,
-  writePolicyList,
+  writePolicyPatch,
 } from "./text-policy-sync.ts";
 
 const dirs: string[] = [];
@@ -31,33 +30,112 @@ async function loaded(held?: string[]): Promise<FakeEngine> {
   return e;
 }
 
-describe("writeNonWordRule", () => {
-  it("makes the file with only the format, the language and the key, then removes it when the key goes", async () => {
+describe("writePolicyPatch", () => {
+  it("delegates to patchTextPolicy, omits document when missing, omits language when present, and removes bare files", async () => {
     const root = tmp();
-    expect((await writeNonWordRule(root, "swh", "urls", true)).result).toBe("written");
-    expect(readFileSync(textPolicyPath(root, "swh"), "utf8")).toBe(doc("urls = true\n"));
-    expect((await writeNonWordRule(root, "swh", "urls", true)).result).toBe("unchanged");
-    expect((await writeNonWordRule(root, "swh", "urls", undefined)).result).toBe("removed");
-    expect(existsSync(textPolicyPath(root, "swh"))).toBe(false);
-    expect((await writeNonWordRule(root, "swh", "urls", undefined)).result).toBe("unchanged");
+    const e = await loaded(["swh"]);
+    const seen: unknown[] = [];
+    const patch = (req: Parameters<FakeEngine["patchTextPolicy"]>[0]) => {
+      seen.push(req);
+      return e.patchTextPolicy(req);
+    };
+    const path = textPolicyPath(root, "swh");
+    expect(
+      (
+        await writePolicyPatch(
+          root,
+          "swh",
+          [{ op: "setNonWordRule", key: "urls", value: true }],
+          patch,
+        )
+      ).result,
+    ).toBe("written");
+    expect(seen[0]).toEqual({
+      language: "swh",
+      edits: [{ op: "setNonWordRule", key: "urls", value: true }],
+    });
+    expect(readFileSync(path, "utf8")).toBe(doc("urls = true\n"));
+    expect(
+      (
+        await writePolicyPatch(
+          root,
+          "swh",
+          [{ op: "setNonWordRule", key: "urls", value: true }],
+          patch,
+        )
+      ).result,
+    ).toBe("unchanged");
+    expect(seen[1]).toEqual({
+      document: doc("urls = true\n"),
+      edits: [{ op: "setNonWordRule", key: "urls", value: true }],
+    });
+    expect(
+      (
+        await writePolicyPatch(
+          root,
+          "swh",
+          [{ op: "setNonWordRule", key: "urls", value: null }],
+          patch,
+        )
+      ).result,
+    ).toBe("removed");
+    expect(existsSync(path)).toBe(false);
+    expect(
+      (
+        await writePolicyPatch(
+          root,
+          "swh",
+          [{ op: "setNonWordRule", key: "urls", value: null }],
+          patch,
+        )
+      ).result,
+    ).toBe("unchanged");
   });
 
-  it("keeps comments and other keys of a hand-written file, and refuses one it cannot rewrite", async () => {
+  it("keeps comments, BOM, CRLF, and other keys, and refuses invalid TOML with TextPolicyError", async () => {
     const root = tmp();
+    const e = await loaded(["swh"]);
+    const patch = (req: Parameters<FakeEngine["patchTextPolicy"]>[0]) => e.patchTextPolicy(req);
     const path = textPolicyPath(root, "swh");
     mkdirSync(join(root, ".pangloss"));
-    const text = `# mine\n${doc("# web\nurls = false  # off for now\n")}\n[segmentation]\njoiners = ["'"]\n`;
+    const text = `\uFEFF# mine\r\n${doc("# web\nurls = false  # off for now\n").replaceAll("\n", "\r\n")}\r\n[segmentation]\r\njoiners = ["'"]\r\n`;
     writeFileSync(path, text);
-    await writeNonWordRule(root, "swh", "urls", true);
-    await writeNonWordRule(root, "swh", "emails", true);
+    await writePolicyPatch(
+      root,
+      "swh",
+      [{ op: "setNonWordRule", key: "urls", value: true }],
+      patch,
+    );
+    await writePolicyPatch(
+      root,
+      "swh",
+      [{ op: "setNonWordRule", key: "emails", value: true }],
+      patch,
+    );
     expect(readFileSync(path, "utf8")).toBe(
-      `# mine\n${doc("# web\nurls = true  # off for now\nemails = true\n")}\n[segmentation]\njoiners = ["'"]\n`,
+      `\uFEFF# mine\r\n${doc("# web\nurls = true  # off for now\nemails = true\n").replaceAll("\n", "\r\n")}\r\n[segmentation]\r\njoiners = ["'"]\r\n`,
     );
     writeFileSync(path, "this is not toml = =");
-    await expect(writeNonWordRule(root, "swh", "urls", true)).rejects.toBeInstanceOf(
-      TextPolicyError,
-    );
+    await expect(
+      writePolicyPatch(root, "swh", [{ op: "setNonWordRule", key: "urls", value: true }], patch),
+    ).rejects.toBeInstanceOf(TextPolicyError);
     expect(readFileSync(path, "utf8")).toBe("this is not toml = =");
+  });
+
+  it("surfaces non-bad_request patch failures as plain Error without modifying disk", async () => {
+    const root = tmp();
+    await expect(
+      writePolicyPatch(
+        root,
+        "swh",
+        [{ op: "setNonWordRule", key: "urls", value: true }],
+        async () => ({
+          ok: false,
+          error: { code: "unavailable", message: "No PanGloss engine is available." },
+        }),
+      ),
+    ).rejects.toThrow("No PanGloss engine is available.");
+    expect(existsSync(textPolicyPath(root, "swh"))).toBe(false);
   });
 });
 
@@ -208,20 +286,28 @@ describe("createPolicySync", () => {
   });
 });
 
-describe("writePolicyList", () => {
+describe("restorePolicyFile", () => {
   it("writes a sparse delta atomically, keeps what was there, and hands back the old text to restore", async () => {
     const root = tmp();
+    const e = await loaded(["swh"]);
+    const patch = (req: Parameters<FakeEngine["patchTextPolicy"]>[0]) => e.patchTextPolicy(req);
     const path = textPolicyPath(root, "swh");
-    const first = await writePolicyList(root, "swh", { list: "joiners", op: "add", value: "'" });
+    const first = await writePolicyPatch(
+      root,
+      "swh",
+      [{ op: "listAdd", list: "joiners", value: "'" }],
+      patch,
+    );
     expect(first).toMatchObject({ result: "written", before: undefined });
     expect(readFileSync(path, "utf8")).toBe(
       'format = "pangloss-text-policy/v1"\nlanguage = "swh"\n\n[segmentation.joiners]\nadd = ["\'"]\n',
     );
-    const second = await writePolicyList(root, "swh", {
-      list: "contactLanguages",
-      op: "remove",
-      value: "fr",
-    });
+    const second = await writePolicyPatch(
+      root,
+      "swh",
+      [{ op: "listRemove", list: "contactLanguages", value: "fr" }],
+      patch,
+    );
     expect(second.before).toContain("[segmentation.joiners]");
     expect(readFileSync(path, "utf8")).toContain('[contact_languages.ordered]\nremove = ["fr"]');
     expect(await restorePolicyFile(root, "swh", second.before, second.after)).toBe(true);
@@ -232,8 +318,15 @@ describe("writePolicyList", () => {
 
   it("restores only while the file still holds what Vern wrote", async () => {
     const root = tmp();
+    const e = await loaded(["swh"]);
+    const patch = (req: Parameters<FakeEngine["patchTextPolicy"]>[0]) => e.patchTextPolicy(req);
     const path = textPolicyPath(root, "swh");
-    const w = await writePolicyList(root, "swh", { list: "joiners", op: "add", value: "'" });
+    const w = await writePolicyPatch(
+      root,
+      "swh",
+      [{ op: "listAdd", list: "joiners", value: "'" }],
+      patch,
+    );
     writeFileSync(path, `${w.after}# edited by hand\n`);
     expect(await restorePolicyFile(root, "swh", w.before, w.after)).toBe(false);
     expect(readFileSync(path, "utf8")).toBe(`${w.after}# edited by hand\n`);
@@ -244,11 +337,13 @@ describe("writePolicyList", () => {
 
   it("refuses a file it cannot rewrite and writes nothing", async () => {
     const root = tmp();
+    const e = await loaded(["swh"]);
+    const patch = (req: Parameters<FakeEngine["patchTextPolicy"]>[0]) => e.patchTextPolicy(req);
     mkdirSync(join(root, ".pangloss"));
     const path = textPolicyPath(root, "swh");
     writeFileSync(path, "this is not toml = =");
     await expect(
-      writePolicyList(root, "swh", { list: "joiners", op: "add", value: "'" }),
+      writePolicyPatch(root, "swh", [{ op: "listAdd", list: "joiners", value: "'" }], patch),
     ).rejects.toBeInstanceOf(TextPolicyError);
     expect(readFileSync(path, "utf8")).toBe("this is not toml = =");
   });

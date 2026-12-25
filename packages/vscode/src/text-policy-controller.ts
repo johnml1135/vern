@@ -3,6 +3,7 @@ import {
   type Equivalence,
   type ListDeltas,
   type ListEdit,
+  listEditToTextPolicyEdit,
   type NonWordRuleKey,
   type PanGlossEngine,
   type PolicyListField,
@@ -17,10 +18,10 @@ import { type RefusalLocation, refusalLocation } from "./refusal-location.ts";
 import {
   createPolicySync,
   type PolicyEngineRef,
+  type PolicyPatcher,
   type Refusal,
   restorePolicyFile,
-  writeNonWordRule,
-  writePolicyList,
+  writePolicyPatch,
 } from "./text-policy-sync.ts";
 import {
   LIST_TEXT,
@@ -69,6 +70,8 @@ export interface TextPolicyControllerDeps {
   loadedEngines(): readonly PolicyEngineRef[];
   /** The `set` requests for the folder's files for these tags, read fresh from disk (the same read a serve gets at start). */
   requestsFor(vernacular: readonly string[], defaultTag: string | undefined): TextPolicyRequest[];
+  /** Patches a `pangloss-text-policy/v1` document through PanGloss (`mode: "patch"`, `#1746`). */
+  patchPolicy: PolicyPatcher;
   /** Shows a warning message to the person, optionally with a refused file target to open at its location. */
   warn(message: string, target?: { path: string; location?: RefusalLocation }): void;
   log(line: string): void;
@@ -592,11 +595,27 @@ export class TextPolicyController {
     value: boolean | undefined,
     hooks: PolicyApplyHooks,
   ): Promise<void> {
-    return this.apply(root, tag, () => writeNonWordRule(root, tag, key, value), hooks);
+    return this.apply(
+      root,
+      tag,
+      () =>
+        writePolicyPatch(
+          root,
+          tag,
+          [{ op: "setNonWordRule", key, value: value ?? null }],
+          this.#deps.patchPolicy,
+        ),
+      hooks,
+    );
   }
 
   applyList(root: string, tag: string, edit: ListEdit, hooks: PolicyApplyHooks): Promise<void> {
-    return this.apply(root, tag, () => writePolicyList(root, tag, edit), hooks);
+    return this.apply(
+      root,
+      tag,
+      () => writePolicyPatch(root, tag, [listEditToTextPolicyEdit(edit)], this.#deps.patchPolicy),
+      hooks,
+    );
   }
 
   /** Creates a picker view-state session bound to `root`/`tag`. */

@@ -425,7 +425,7 @@ describe("CachingEngine non-invalidation & FakeEngine patch parity", () => {
       expect(tp.value.patchedDocument?.startsWith("\uFEFF# top\r\n")).toBe(true);
       expect(tp.value.patchedDocument).toContain("# keep\r\n");
       // Existing nested entries must be preserved, not overwritten.
-      expect(tp.value.patchedDocument).toContain('add = ["\'","-"]');
+      expect(tp.value.patchedDocument).toContain('add = ["\'", "-"]');
       expect(tp.value.patchedDocument).toContain('id = "eq0"');
       expect(tp.value.patchedDocument).toContain('id = "eq1"');
     }

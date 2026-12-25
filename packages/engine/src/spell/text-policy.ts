@@ -1,7 +1,12 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { parse as parseToml } from "smol-toml";
-import { NON_WORD_RULE_KEYS, type NonWordRuleKey, type TextPolicyRequest } from "../types.ts";
+import {
+  NON_WORD_RULE_KEYS,
+  type NonWordRuleKey,
+  type TextPolicyEdit,
+  type TextPolicyRequest,
+} from "../types.ts";
 import { fileTag, PANGLOSS_DIR, tomlErrorLoc } from "./wordlists.ts";
 
 /** The `format` of a text-policy document: the only one PanGloss (and so Vern) reads. */
@@ -79,83 +84,202 @@ export function parseTextPolicyDelta(text: string): TextPolicyDelta {
   return out;
 }
 
-const HEADER = /^\s*\[\s*non_word_rules\s*\]\s*(#.*)?$/;
-const ANY_HEADER = /^\s*\[/;
+/** The list settings of a `pangloss-text-policy/v1` file Vern displays and edits via PanGloss `mode: "patch"`. */
+export type PolicyListField = "joiners" | "contactLanguages";
 
-/** A new sparse-delta file: the format, the language the file is named for and the one key. */
-const fresh = (tag: string, key: NonWordRuleKey, value: boolean): string =>
-  `format = "${TEXT_POLICY_FORMAT}"\nlanguage = ${JSON.stringify(tag)}\n\n[non_word_rules]\n${policyKey(key)} = ${value}\n`;
-
-/** Nothing left but the format, the language and an empty `[non_word_rules]`: no file is needed. */
-const bare = (lines: readonly string[]): boolean =>
-  lines.every((l) => l.trim() === "" || /^\s*(format|language)\s*=/.test(l) || HEADER.test(l));
-
-/**
- * One `[non_word_rules]` switch of a text-policy file set to `value`, or dropped for `undefined` (the lower layers'
- * value shows through again), as new file text. Only that key line moves: comments, order and every other key and
- * table stay as they were. `text` is the file as it is, or undefined when there is none; the answer is undefined when
- * no file is needed any more (nothing is left but the format and the language). A file Vern cannot rewrite safely
- * (invalid, another format, `non_word_rules` written as an inline or dotted table) is a `TextPolicyError`, so a
- * hand-edited file is never overwritten.
- */
-export function setNonWordRule(
-  text: string | undefined,
-  tag: string,
-  key: NonWordRuleKey,
-  value: boolean | undefined,
-): string | undefined {
-  if (text === undefined || text.trim() === "")
-    return value === undefined ? undefined : fresh(tag, key, value);
-  const before = parseTextPolicyDelta(text);
-  const eol = text.includes("\r\n") ? "\r\n" : "\n";
-  const lines = text.replace(/^\uFEFF/, "").split(/\r?\n/);
-  if (lines[lines.length - 1] === "") lines.pop();
-  const bom = text.startsWith("\uFEFF") ? "\uFEFF" : "";
-  const at = lines.findIndex((l) => HEADER.test(l));
-  const hasTable =
-    Object.keys(before.nonWordRules).length > 0 || before.allCapsMinLen !== undefined;
-  if (at < 0 && hasTable)
-    throw new TextPolicyError(
-      "[non_word_rules] is written in a form Vern does not edit; change the file by hand",
-    );
-  const name = policyKey(key);
-  const keyLine = new RegExp(`^(\\s*)${name}(\\s*=\\s*)(true|false)(\\s*(?:#.*)?)$`);
-  if (at < 0) {
-    if (value === undefined) return text;
-    if (lines.length > 0 && (lines[lines.length - 1] ?? "").trim() !== "") lines.push("");
-    lines.push("[non_word_rules]", `${name} = ${value}`);
-  } else {
-    let end = lines.findIndex((l, i) => i > at && ANY_HEADER.test(l));
-    if (end < 0) end = lines.length;
-    const hit = lines.findIndex((l, i) => i > at && i < end && keyLine.test(l));
-    if (hit >= 0 && value === undefined) lines.splice(hit, 1);
-    else if (hit >= 0)
-      lines[hit] = (lines[hit] ?? "").replace(
-        keyLine,
-        (_, a: string, b: string, _v, d: string) => `${a}${name}${b}${value}${d}`,
-      );
-    else if (value !== undefined) {
-      let last = end - 1;
-      while (last > at && (lines[last] ?? "").trim() === "") last--;
-      lines.splice(last + 1, 0, `${name} = ${value}`);
-    }
-  }
-  if (bare(lines)) return undefined;
-  const out = `${bom}${lines.join(eol)}${eol}`;
-  // The rewrite must say exactly one thing more than before: never write a file this cannot read back as intended.
-  const after = parseTextPolicyDelta(out);
-  const want = { ...before.nonWordRules };
-  if (value === undefined) delete want[key];
-  else want[key] = value;
-  if (JSON.stringify(sortKeys(after.nonWordRules)) !== JSON.stringify(sortKeys(want)))
-    throw new TextPolicyError(
-      "Vern could not rewrite the text policy safely; change the file by hand",
-    );
-  return out;
+export interface ListDelta {
+  add: string[];
+  remove: string[];
+  /** Present when the file writes this list as a full array or `{ replace = [...] }` (replaces lower layers). */
+  replace?: string[];
+  /** The file writes this list in a form Vern displays read-only (inline delta table, bad types, unknown keys). */
+  byHand?: true;
 }
 
-const sortKeys = (o: object): [string, unknown][] =>
-  Object.entries(o).sort(([a], [b]) => a.localeCompare(b));
+export interface Equivalence {
+  id: string;
+  from: string;
+  to: string;
+  note?: string;
+}
+
+export interface EquivalenceDelta {
+  add: Equivalence[];
+  remove: string[];
+  /** Present when the file writes equivalences as a full array (`[[...]]`, `equivalences = [...]`) or `{ replace = [...] }`. */
+  replace?: Equivalence[];
+  byHand?: true;
+}
+
+export interface ListDeltas {
+  joiners: ListDelta;
+  contactLanguages: ListDelta;
+  equivalences: EquivalenceDelta;
+}
+
+/** UI-level list edit, mapped 1:1 to a PanGloss `TextPolicyEdit` by `listEditToTextPolicyEdit`. */
+export type ListEdit =
+  | { list: PolicyListField; op: "add" | "remove"; value: string }
+  | { list: "contactLanguages"; op: "replace"; values: string[] }
+  | { list: "equivalences"; op: "add"; rule: Equivalence }
+  | { list: "equivalences"; op: "update"; rule: Equivalence }
+  | { list: "equivalences"; op: "remove"; id: string }
+  | { list: PolicyListField | "equivalences"; op: "reset" };
+
+/** Maps a UI `ListEdit` 1:1 to a PanGloss v0.54.0 `textPolicy` `mode: "patch"` edit (`#1746`). */
+export function listEditToTextPolicyEdit(edit: ListEdit): TextPolicyEdit {
+  if (edit.list === "equivalences") {
+    if (edit.op === "add") return { op: "equivalenceAdd", rule: edit.rule };
+    if (edit.op === "update") return { op: "equivalenceUpdate", rule: edit.rule };
+    if (edit.op === "remove") return { op: "equivalenceRemove", id: edit.id };
+    return { op: "equivalenceReset" };
+  }
+  if (edit.op === "add") return { op: "listAdd", list: edit.list, value: edit.value };
+  if (edit.op === "remove") return { op: "listRemove", list: edit.list, value: edit.value };
+  if (edit.op === "replace") return { op: "listReplace", list: edit.list, values: edit.values };
+  return { op: "listReset", list: edit.list };
+}
+
+const LIST_TABLE: Record<PolicyListField | "equivalences", readonly [string, string]> = {
+  joiners: ["segmentation", "joiners"],
+  contactLanguages: ["contact_languages", "ordered"],
+  equivalences: ["normalization", "equivalences"],
+};
+
+const isStrings = (v: unknown): v is string[] =>
+  Array.isArray(v) && v.every((s) => typeof s === "string");
+
+const headerOf = (field: keyof typeof LIST_TABLE): RegExp =>
+  new RegExp(
+    `^\\s*\\[\\s*${LIST_TABLE[field][0]}\\s*\\.\\s*${LIST_TABLE[field][1]}\\s*\\]\\s*(#.*)?$`,
+  );
+const arrayTableHeaderOf = (field: keyof typeof LIST_TABLE): RegExp =>
+  new RegExp(
+    `^\\s*\\[\\[\\s*${LIST_TABLE[field][0]}\\s*\\.\\s*${LIST_TABLE[field][1]}\\s*\\]\\]\\s*(#.*)?$`,
+  );
+const subTableHeaderOf = (field: keyof typeof LIST_TABLE): RegExp =>
+  new RegExp(`^\\s*\\[\\[?\\s*${LIST_TABLE[field][0]}\\s*\\.\\s*${LIST_TABLE[field][1]}\\s*\\.`);
+const sectionArrayKeyOf = (field: keyof typeof LIST_TABLE): RegExp =>
+  new RegExp(`^\\s*(?:${LIST_TABLE[field][0]}\\s*\\.\\s*)?${LIST_TABLE[field][1]}\\s*=\\s*\\[`);
+
+function atTable(doc: Record<string, unknown>, field: keyof typeof LIST_TABLE): unknown {
+  const [a, b] = LIST_TABLE[field];
+  const outer = doc[a];
+  return isTable(outer) ? outer[b] : undefined;
+}
+
+function readRule(r: unknown): Equivalence | undefined {
+  if (
+    !isTable(r) ||
+    typeof r.id !== "string" ||
+    typeof r.from !== "string" ||
+    typeof r.to !== "string"
+  )
+    return undefined;
+  if (r.note !== undefined && typeof r.note !== "string") return undefined;
+  return {
+    id: r.id,
+    from: r.from,
+    to: r.to,
+    ...(r.note !== undefined && r.note !== "" ? { note: r.note } : {}),
+  };
+}
+
+function readRules(v: unknown): Equivalence[] | undefined {
+  if (!Array.isArray(v)) return undefined;
+  const rules: Equivalence[] = [];
+  for (const r of v) {
+    const parsed = readRule(r);
+    if (!parsed) return undefined;
+    rules.push(parsed);
+  }
+  return rules;
+}
+
+function readStringDelta(
+  doc: Record<string, unknown>,
+  field: PolicyListField,
+  lines: readonly string[],
+): ListDelta {
+  const v = atTable(doc, field);
+  if (v === undefined) return { add: [], remove: [] };
+  if (Array.isArray(v)) {
+    if (!isStrings(v) || !lines.some((l) => sectionArrayKeyOf(field).test(l)))
+      return { add: [], remove: [], byHand: true };
+    return { add: [], remove: [], replace: [...v] };
+  }
+  if (!isTable(v) || !lines.some((l) => headerOf(field).test(l)))
+    return { add: [], remove: [], byHand: true };
+  const keys = Object.keys(v);
+  if (keys.includes("replace")) {
+    if (keys.some((k) => k !== "replace") || !isStrings(v.replace))
+      return { add: [], remove: [], byHand: true };
+    return { add: [], remove: [], replace: [...v.replace] };
+  }
+  if (keys.some((k) => k !== "add" && k !== "remove")) return { add: [], remove: [], byHand: true };
+  const { add = [], remove = [] } = v;
+  if (!isStrings(add) || !isStrings(remove)) return { add: [], remove: [], byHand: true };
+  return { add, remove };
+}
+
+function readEquivalenceDelta(
+  doc: Record<string, unknown>,
+  lines: readonly string[],
+): EquivalenceDelta {
+  const v = atTable(doc, "equivalences");
+  if (v === undefined) return { add: [], remove: [] };
+  if (Array.isArray(v)) {
+    const rules = readRules(v);
+    if (!rules) return { add: [], remove: [], byHand: true };
+    if (
+      lines.some((l) => arrayTableHeaderOf("equivalences").test(l)) ||
+      lines.some((l) => sectionArrayKeyOf("equivalences").test(l))
+    )
+      return { add: [], remove: [], replace: rules };
+    return { add: [], remove: [], byHand: true };
+  }
+  if (
+    !isTable(v) ||
+    !lines.some((l) => headerOf("equivalences").test(l)) ||
+    lines.some((l) => subTableHeaderOf("equivalences").test(l))
+  )
+    return { add: [], remove: [], byHand: true };
+  const keys = Object.keys(v);
+  if (keys.includes("replace")) {
+    if (keys.some((k) => k !== "replace")) return { add: [], remove: [], byHand: true };
+    const rules = readRules(v.replace);
+    if (!rules) return { add: [], remove: [], byHand: true };
+    return { add: [], remove: [], replace: rules };
+  }
+  if (keys.some((k) => k !== "add" && k !== "remove")) return { add: [], remove: [], byHand: true };
+  const { add = [], remove = [] } = v;
+  const rules = readRules(add);
+  if (!rules || !isStrings(remove)) return { add: [], remove: [], byHand: true };
+  return { add: rules, remove };
+}
+
+/**
+ * Read-only list-delta inspector for UI display (all empty for no file). Throws `TextPolicyError` for a document
+ * PanGloss would refuse in `[non_word_rules]` or `format`. All writes go through `engine.patchTextPolicy` (`#1746`).
+ */
+export function parseListDeltas(text: string | undefined): ListDeltas {
+  if (text === undefined || text.trim() === "")
+    return {
+      joiners: { add: [], remove: [] },
+      contactLanguages: { add: [], remove: [] },
+      equivalences: { add: [], remove: [] },
+    };
+  parseTextPolicyDelta(text);
+  const source = text.replace(/^\uFEFF/, "");
+  const doc = parseToml(source) as Record<string, unknown>;
+  const lines = source.split(/\r?\n/);
+  if (lines[lines.length - 1] === "") lines.pop();
+  return {
+    joiners: readStringDelta(doc, "joiners", lines),
+    contactLanguages: readStringDelta(doc, "contactLanguages", lines),
+    equivalences: readEquivalenceDelta(doc, lines),
+  };
+}
 
 /**
  * The `set` requests for a workspace folder's text-policy files, one per tag that has a file, read fresh from disk

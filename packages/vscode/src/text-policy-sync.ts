@@ -1,11 +1,12 @@
 import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
 import {
-  editPolicyList,
-  type ListEdit,
-  type NonWordRuleKey,
   type PanGlossEngine,
-  setNonWordRule,
+  type Result,
+  type TextPolicyEdit,
+  TextPolicyError,
+  type TextPolicyOutcome,
+  type TextPolicyPatchRequest,
   type TextPolicyRequest,
   textPolicyPath,
 } from "@vern/engine";
@@ -166,11 +167,21 @@ async function put(path: string, after: string | undefined): Promise<void> {
   }
 }
 
-/** Rewrites `<root>/.pangloss/text-policy.<tag>.toml` with what `change` makes of it. `before` is what to restore to undo it. */
-async function rewrite(
+/** Delegates lossless TOML patching of `pangloss-text-policy/v1` to PanGloss (`mode: "patch"`, `#1746`). */
+export type PolicyPatcher = (request: TextPolicyPatchRequest) => Promise<Result<TextPolicyOutcome>>;
+
+/**
+ * Applies `edits` to `<root>/.pangloss/text-policy.<tag>.toml` via PanGloss `textPolicy` `mode: "patch"` (`#1746`).
+ * When a file exists and is non-blank, sends `document` (omitting `language` so PanGloss keeps the document's own
+ * language); otherwise omits `document` and sends `language: tag`. Removes the file when PanGloss answers
+ * `removed: true`. Throws `TextPolicyError` on `bad_request` (with structured location) and `Error` on other failures;
+ * nothing is written on error.
+ */
+export async function writePolicyPatch(
   root: string,
   tag: string,
-  change: (before: string | undefined) => string | undefined,
+  edits: readonly TextPolicyEdit[],
+  patch: PolicyPatcher,
 ): Promise<{
   result: "written" | "removed" | "unchanged";
   before: string | undefined;
@@ -183,42 +194,25 @@ async function rewrite(
   } catch (e) {
     if ((e as NodeJS.ErrnoException).code !== "ENOENT") throw e;
   }
-  const after = change(before);
-  if (after === before) return { result: "unchanged", before, after };
+  const hasDoc = before !== undefined && before.trim() !== "";
+  const r = await patch({
+    ...(hasDoc ? { document: before } : { language: tag }),
+    edits: [...edits],
+  });
+  if (!r.ok) {
+    const loc = refusalLocation(r.error);
+    if (r.error.code === "bad_request") throw new TextPolicyError(r.error.message, loc);
+    throw new Error(r.error.message);
+  }
+  const after = r.value.removed ? undefined : r.value.patchedDocument;
+  if (
+    after === before ||
+    (!r.value.documentChanged && (after === before || (!hasDoc && r.value.removed)))
+  ) {
+    return { result: "unchanged", before, after: before };
+  }
   await put(path, after);
   return { result: after === undefined ? "removed" : "written", before, after };
-}
-
-/**
- * Sets (or, for `undefined`, drops) one `[non_word_rules]` switch in `<root>/.pangloss/text-policy.<tag>.toml`, writing
- * only that key: a sparse delta. The file is made when it is missing and removed when nothing but the format and the
- * language would be left. Throws `TextPolicyError` for a file it cannot rewrite safely; nothing is written then.
- */
-export async function writeNonWordRule(
-  root: string,
-  tag: string,
-  key: NonWordRuleKey,
-  value: boolean | undefined,
-): ReturnType<typeof rewrite> {
-  return rewrite(root, tag, (before) => setNonWordRule(before, tag, key, value));
-}
-
-/**
- * Edits one list setting (joiners, other languages mixed in, equivalent spellings) of the same file (as a sparse
- * `{ add, remove }` delta, `replace` list, or full array in place — see `editPolicyList`). `before` is the file's text
- * as it was (undefined: there was none), for `restorePolicyFile` when PanGloss refuses the result; `after` is what Vern
- * wrote. Throws `TextPolicyError` for a file it cannot rewrite safely.
- */
-export async function writePolicyList(
-  root: string,
-  tag: string,
-  edit: ListEdit,
-): Promise<{
-  result: "written" | "removed" | "unchanged";
-  before: string | undefined;
-  after: string | undefined;
-}> {
-  return rewrite(root, tag, (before) => editPolicyList(before, tag, edit));
 }
 
 /**
