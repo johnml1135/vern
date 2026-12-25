@@ -145,6 +145,13 @@ describe("RootFinderController", () => {
     expect(s.rows[0]?.words.map((w) => w.word)).toEqual(["kitabu", "vitabu", "kitabuni"]);
     expect(s.rows[0]?.words[0]?.parse).toBe("kitab");
     expect(engine.stemsCalls[0]?.limit).toBe(5);
+    expect(engine.stemsCalls[0]?.groupByStem).toBe(true);
+    expect(engine.stemsCalls[0]?.wordCounts).toEqual({
+      kiti: 10,
+      kitabu: 5,
+      vitabu: 2,
+      kitabuni: 1,
+    });
     // Most frequent words go first.
     expect(engine.stemsCalls[0]?.words[0]).toBe("kiti");
   });

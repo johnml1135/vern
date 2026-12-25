@@ -9,12 +9,9 @@ export {
   updateRootInFile,
 } from "./accept.ts";
 export {
-  candidateKey,
-  compareCandidates,
-  groupCandidates,
+  mergeStemCandidates,
   type RootCandidate,
   type RootWord,
-  type WordProposal,
 } from "./candidates.ts";
 export {
   addRoot,

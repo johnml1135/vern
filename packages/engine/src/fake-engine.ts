@@ -668,13 +668,23 @@ export class FakeEngine implements PanGlossEngine {
   }
 
   #lexicon: LexiconDocument | undefined;
-  /** The `stems` requests so far: the words and limit of each. */
-  readonly stemsCalls: { words: string[]; limit: number | undefined }[] = [];
+  /** The `stems` requests so far: the words, limit, and grouping options of each. */
+  readonly stemsCalls: {
+    words: string[];
+    limit: number | undefined;
+    groupByStem?: boolean | undefined;
+    wordCounts?: Record<string, number> | undefined;
+  }[] = [];
   /** How many `lexicon` documents were sent. */
   lexiconCalls = 0;
 
   async stems(words: string[], opts: StemsOptions = {}): Promise<Result<StemsOutcome>> {
-    this.stemsCalls.push({ words: [...words], limit: opts.limit });
+    this.stemsCalls.push({
+      words: [...words],
+      limit: opts.limit,
+      ...(opts.groupByStem !== undefined ? { groupByStem: opts.groupByStem } : {}),
+      ...(opts.wordCounts !== undefined ? { wordCounts: { ...opts.wordCounts } } : {}),
+    });
     if (!this.#loaded) return fail("not_loaded", "no project loaded");
     if (opts.signal?.aborted) return fail("cancelled", "request cancelled");
     const table = this.#data.stems;

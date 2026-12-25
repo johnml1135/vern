@@ -5,22 +5,21 @@ import { afterEach, describe, expect, it } from "vitest";
 import {
   acceptRoots,
   type ClassSignature,
-  candidateKey,
   emptyDocument,
   FakeEngine,
   factsOfClass,
   filterUnknownWords,
-  groupCandidates,
   type LexiconDocument,
+  mergeStemCandidates,
   posSignature,
   proposeStems,
   readRoots,
   ServeEngine,
   SpellEngine,
   STEMS_BATCH_CAPABILITY,
+  type StemCandidate,
   type StemChoice,
   supportsOp,
-  type WordProposal,
 } from "../src/index.ts";
 import type { ServeResult } from "../src/serve-client.ts";
 import { mapStemPreview, mapStems } from "../src/stems.ts";
@@ -40,58 +39,73 @@ const choice = (
   ),
   parse: { morphemes: [tag], rootIndex: 0 },
 });
-const prop = (word: string, count: number, ...choices: StemChoice[]): WordProposal => ({
-  word,
-  count,
-  choices,
+const cand = (
+  stem: string,
+  words: { word: string; count: number; tag?: string }[],
+  cls: ClassSignature = NOUN,
+  ...more: ClassSignature[]
+): StemCandidate => ({
+  stem,
+  wordCount: words.length,
+  tokens: words.reduce((a, w) => a + w.count, 0),
+  classes: [cls, ...more],
+  info: Object.fromEntries(
+    [cls, ...more].map((k) => [k.id, { name: k.pos?.label ?? "", parts: [], sampleRoots: [] }]),
+  ),
+  words: words.map((w) => ({
+    word: w.word,
+    count: w.count,
+    parse: { morphemes: [w.tag ?? stem], rootIndex: 0 },
+  })),
 });
 
-describe("groupCandidates", () => {
-  it("groups by NFC stem across words and ranks by words then tokens", () => {
-    const rows = groupCandidates([
-      prop("kitabu", 2, choice("kitab"), choice("kit", VERB)),
-      prop("kitabuni", 1, choice("kitab")),
-      prop("vitabu", 9, choice("tab")),
-      prop("kiti", 10, choice("kit", VERB)),
-    ]);
-    expect(
-      rows.map((r) => [r.stem, r.classes[0]?.id === NOUN.id ? "N" : "V", r.wordCount, r.tokens]),
-    ).toEqual([
-      ["kit", "V", 2, 12],
-      ["kitab", "N", 2, 3],
-      ["tab", "N", 1, 9],
-    ]);
-    expect(rows[0]?.words.map((w) => w.word)).toEqual(["kiti", "kitabu"]);
+describe("mergeStemCandidates", () => {
+  it("returns the single chunk untouched when merging with an empty accumulator", () => {
+    const first = [
+      cand("kit", [{ word: "kiti", count: 10 }], VERB),
+      cand("tab", [{ word: "vitabu", count: 9 }]),
+    ];
+    expect(mergeStemCandidates([], first)).toEqual(first);
+    expect(mergeStemCandidates(first, [])).toEqual(first);
   });
 
-  it("treats a decomposed and a composed stem as one row and ranks its classes by the words that list them", () => {
-    const composed = "\u00e9";
-    const decomposed = "e\u0301";
-    const rows = groupCandidates([
-      prop("a", 1, choice(composed, NOUN, composed, VERB)),
-      prop("b", 1, choice(decomposed, NOUN)),
-      prop("c", 1, choice(composed, VERB, composed, NOUN)),
+  it("merges disjoint chunks, dedupes duplicate words keeping first parse, and ranks by words then tokens", () => {
+    const chunk1 = [
+      cand("kitab", [{ word: "kitabu", count: 2, tag: "first" }], NOUN),
+      cand("kit", [{ word: "kitabu", count: 2 }], VERB),
+    ];
+    const chunk2 = [
+      cand(
+        "kitab",
+        [
+          { word: "kitabu", count: 99, tag: "second" },
+          { word: "kitabuni", count: 1 },
+        ],
+        VERB,
+      ),
+      cand("tab", [{ word: "vitabu", count: 9 }]),
+      cand("kit", [{ word: "kiti", count: 10 }], VERB, NOUN),
+    ];
+    const merged = mergeStemCandidates(chunk1, chunk2);
+    expect(merged.map((r) => [r.stem, r.classes.map((c) => c.id), r.wordCount, r.tokens])).toEqual([
+      ["kit", [VERB.id, NOUN.id], 2, 12],
+      ["kitab", [NOUN.id, VERB.id], 2, 3],
+      ["tab", [NOUN.id], 1, 9],
     ]);
-    expect(rows).toHaveLength(1);
-    expect(rows[0]?.stem).toBe(composed);
-    expect(rows[0]?.wordCount).toBe(3);
-    // Noun is first for two words, Verb for one: Noun leads and Verb follows.
-    expect(rows[0]?.classes.map((c) => c.id)).toEqual([NOUN.id, VERB.id]);
-    expect(candidateKey(decomposed)).toBe(candidateKey(composed));
+    expect(merged[0]?.words.map((w) => w.word)).toEqual(["kiti", "kitabu"]);
+    expect(merged[1]?.words.find((w) => w.word === "kitabu")?.parse.morphemes).toEqual(["first"]);
+    expect(merged[1]?.words.find((w) => w.word === "kitabu")?.count).toBe(2);
   });
 
-  it("counts a word once per row even when it proposes the row twice", () => {
-    const rows = groupCandidates([
-      prop("w", 4, choice("s", NOUN, "first"), choice("s", NOUN, "second")),
-    ]);
-    expect(rows).toHaveLength(1);
-    expect(rows[0]).toMatchObject({ wordCount: 1, tokens: 4 });
-    expect(rows[0]?.words[0]?.parse.morphemes).toEqual(["first"]);
-  });
-
-  it("is the same for any input order of equal rows", () => {
-    const a = groupCandidates([prop("x", 1, choice("b")), prop("y", 1, choice("a"))]);
-    const b = groupCandidates([prop("y", 1, choice("a")), prop("x", 1, choice("b"))]);
+  it("is deterministic for any input order of equal rows", () => {
+    const a = mergeStemCandidates(
+      [cand("b", [{ word: "x", count: 1 }])],
+      [cand("a", [{ word: "y", count: 1 }])],
+    );
+    const b = mergeStemCandidates(
+      [cand("a", [{ word: "y", count: 1 }])],
+      [cand("b", [{ word: "x", count: 1 }])],
+    );
     expect(a.map((r) => r.stem)).toEqual(["a", "b"]);
     expect(b.map((r) => r.stem)).toEqual(["a", "b"]);
   });
@@ -102,18 +116,35 @@ describe("proposeStems", () => {
     Object.fromEntries(Array.from({ length: n }, (_, i) => [`w${i}`, [choice(`s${i}`)]]));
   const words = (n: number) => Array.from({ length: n }, (_, i) => `w${i}`);
 
-  it("chunks the words, keeps input order and sends the limit", async () => {
+  it("chunks the words, sends groupByStem + chunk wordCounts, keeps input order and returns candidates", async () => {
     const e = new FakeEngine({ analyses: {}, known: [], stems: table(7) });
     await e.loadProject("p");
     const seen: string[][] = [];
+    const wordCounts = Object.fromEntries(words(7).map((w, i) => [w, i + 1]));
     const r = await proposeStems(e, words(7), {
       chunk: 3,
       limit: 5,
+      wordCounts,
       onChunk: (c) => seen.push(c.map((x) => x.word)),
     });
     expect(r.ok && r.value.results.map((x) => x.word)).toEqual(words(7));
     expect(e.stemsCalls.map((c) => c.words.length)).toEqual([3, 3, 1]);
     expect(e.stemsCalls.every((c) => c.limit === 5)).toBe(true);
+    expect(e.stemsCalls.every((c) => c.groupByStem === true)).toBe(true);
+    expect(e.stemsCalls.map((c) => c.wordCounts)).toEqual([
+      { w0: 1, w1: 2, w2: 3 },
+      { w3: 4, w4: 5, w5: 6 },
+      { w6: 7 },
+    ]);
+    expect(r.ok && r.value.candidates.map((c) => [c.stem, c.tokens])).toEqual([
+      ["s6", 7],
+      ["s5", 6],
+      ["s4", 5],
+      ["s3", 4],
+      ["s2", 3],
+      ["s1", 2],
+      ["s0", 1],
+    ]);
     expect(seen).toEqual([["w0", "w1", "w2"], ["w3", "w4", "w5"], ["w6"]]);
   });
 
@@ -397,8 +428,11 @@ describe("ServeEngine stems and lexicon", () => {
 console.log(JSON.stringify({type:"ready",schema:"pangloss.serve",schemaVersion:4,loadMs:1,diagnostics:[],capabilities:${JSON.stringify(caps)}}));
 require("readline").createInterface({input:process.stdin}).on("line",l=>{
   const r=JSON.parse(l);fs.appendFileSync(${JSON.stringify(log)},l+"\\n");
-  if(r.op==="stems")console.log(JSON.stringify({id:r.id,type:"result",op:"stems",complete:true,classInfo:{[${JSON.stringify(NOUN.id)}]:{name:"noun",parts:[],sampleRoots:[]}},
-    results:r.words.map(w=>({word:w,form:"written",status:"choices",complete:true,choices:[{stem:w.slice(0,2),classes:[${JSON.stringify(NOUN)}],parse:{morphemes:[w.slice(0,2)],rootIndex:0}}]}))}));
+  if(r.op==="stems"){
+    const results=r.words.map(w=>({word:w,form:"written",status:"choices",complete:true,choices:[{stem:w.slice(0,2),classes:[${JSON.stringify(NOUN)}],parse:{morphemes:[w.slice(0,2)],rootIndex:0}}]}));
+    const candidates=r.groupByStem?r.words.map(w=>({stem:w.slice(0,2),wordCount:1,tokens:(r.wordCounts&&r.wordCounts[w])??1,classes:[${JSON.stringify(NOUN)}],words:[{word:w,count:(r.wordCounts&&r.wordCounts[w])??1,parse:{morphemes:[w.slice(0,2)],rootIndex:0}}]})):undefined;
+    console.log(JSON.stringify({id:r.id,type:"result",op:"stems",complete:true,classInfo:{[${JSON.stringify(NOUN.id)}]:{name:"noun",parts:[],sampleRoots:[]}},results,...(candidates!==undefined?{candidates}:{})}));
+  }
   else if(r.op==="lexicon")console.log(JSON.stringify({id:r.id,type:"result",op:"lexicon",revision:"rev_1",changed:true,exactMatch:true,compatibleMigration:false,inactiveEntries:[],supersededEntries:[],grammarFingerprint:"sha256_x",entryCount:0,inactive:[]}));
   else console.log(JSON.stringify({id:r.id,type:"result",op:r.op}))})`;
 
@@ -482,16 +516,37 @@ require("readline").createInterface({input:process.stdin}).on("line",l=>{
     await s.done();
   });
 
-  it("proposeStems runs through the real ServeEngine, sending its timeoutMs on every chunk", async () => {
+  it("proposeStems runs through the real ServeEngine, sending groupByStem, wordCounts, and timeoutMs on every chunk", async () => {
     const s = await serve(["stems", "lexicon"]);
     const words = Array.from({ length: 5 }, (_, i) => `w${i}x`);
-    const r = await proposeStems(s.e, words, { chunk: 2 });
+    const wordCounts = Object.fromEntries(words.map((w, i) => [w, i + 1]));
+    const r = await proposeStems(s.e, words, { chunk: 2, wordCounts });
     expect(r.ok && r.value.results.map((x) => x.word)).toEqual(words);
+    expect(r.ok && r.value.candidates.map((c) => [c.stem, c.tokens])).toEqual([
+      ["w4", 5],
+      ["w3", 4],
+      ["w2", 3],
+      ["w1", 2],
+      ["w0", 1],
+    ]);
     const sent = readFileSync(s.log, "utf8")
       .trim()
       .split("\n")
-      .map((l) => JSON.parse(l) as { timeoutMs?: number });
+      .map(
+        (l) =>
+          JSON.parse(l) as {
+            timeoutMs?: number;
+            groupByStem?: boolean;
+            wordCounts?: Record<string, number>;
+          },
+      );
     expect(sent.map((x) => x.timeoutMs)).toEqual([10_000, 10_000, 10_000]);
+    expect(sent.every((x) => x.groupByStem === true)).toBe(true);
+    expect(sent.map((x) => x.wordCounts)).toEqual([
+      { w0x: 1, w1x: 2 },
+      { w2x: 3, w3x: 4 },
+      { w4x: 5 },
+    ]);
     await s.done();
   });
 

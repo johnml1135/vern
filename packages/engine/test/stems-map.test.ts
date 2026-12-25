@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import { FakeEngine } from "../src/fake-engine.ts";
-import { groupCandidates } from "../src/roots/candidates.ts";
 import { posSignature } from "../src/roots/document.ts";
 import type { ServeResult } from "../src/serve-client.ts";
 import {
@@ -228,7 +227,7 @@ describe("mapStems / mapStemPreview morphemeInfo (PanGloss v0.45.0, #1432)", () 
     expect(!missingProto.ok && missingProto.error.code).toBe("bad_reply");
   });
 
-  it("preserves morphemeInfo through groupCandidates and FakeEngine", async () => {
+  it("preserves morphemeInfo through stems({ groupByStem: true, wordCounts }) and FakeEngine", async () => {
     const info = { [GUID]: { form: "ta-", gloss: "2SG", kind: "prefix" } };
     const e = new FakeEngine({
       analyses: {},
@@ -245,8 +244,13 @@ describe("mapStems / mapStemPreview morphemeInfo (PanGloss v0.45.0, #1432)", () 
       },
     });
     await e.loadProject("/p");
-    const stems = await e.stems(["tada"]);
+    const stems = await e.stems(["tada"], { groupByStem: true, wordCounts: { tada: 3 } });
     expect(stems.ok && stems.value.results[0]?.choices[0]?.morphemeInfo).toEqual(info);
+    expect(stems.ok && stems.value.candidates?.[0]?.words[0]).toMatchObject({
+      word: "tada",
+      count: 3,
+      morphemeInfo: info,
+    });
     const preview = await e.stemPreview("tada", "dada", NOUN);
     expect(preview).toEqual({
       ok: true,
@@ -256,9 +260,5 @@ describe("mapStems / mapStemPreview morphemeInfo (PanGloss v0.45.0, #1432)", () 
         morphemeInfo: info,
       },
     });
-    const rows = groupCandidates([
-      { word: "tada", count: 3, choices: stems.ok ? (stems.value.results[0]?.choices ?? []) : [] },
-    ]);
-    expect(rows[0]?.words[0]?.morphemeInfo).toEqual(info);
   });
 });

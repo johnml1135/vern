@@ -7,18 +7,17 @@ import {
   type EngineError,
   filterUnknownWords,
   formatStemParse,
-  groupCandidates,
   type MorphemeDisplayInfo,
   type PanGlossEngine,
   proposeStems,
   type Result,
   type RootCandidate,
   STEMS_BATCH_CAPABILITY,
+  type StemCandidate,
   type StemParse,
   supportsOp,
   type WordFacts,
   type WordPattern,
-  type WordProposal,
 } from "@vern/engine";
 import type {
   RootAcceptFailure,
@@ -93,7 +92,8 @@ export class RootFinderController {
   #status: RootFinderState["status"] = "idle";
   #matching: WordFacts[] | undefined;
   #progress = { done: 0, total: 0 };
-  #proposals = new Map<string, WordProposal>();
+  /** Grouped candidates returned by PanGloss `stems({ groupByStem: true, wordCounts })`. */
+  #candidates: StemCandidate[] = [];
   /** Words that parse now (after an accept) or that were ignored: no row shows them. */
   readonly #settled = new Set<string>();
   readonly #rejected = new Set<string>();
@@ -183,7 +183,7 @@ export class RootFinderController {
     }
     const inHand =
       this.#status === "running" || this.#status === "cancelled" || this.#status === "done";
-    if (!inHand && this.#proposals.size === 0) return this.#countWhen(visible);
+    if (!inHand && this.#candidates.length === 0) return this.#countWhen(visible);
     if (visible) return this.#reread(project);
     this.#rereadPending = true;
     return Promise.resolve();
@@ -257,7 +257,7 @@ export class RootFinderController {
     this.#run?.abort();
     this.#run = undefined;
     this.#epoch++;
-    this.#proposals.clear();
+    this.#candidates = [];
     this.#settled.clear();
     this.#rejected.clear();
     this.#notes = [];
@@ -336,7 +336,7 @@ export class RootFinderController {
     const mine = new AbortController();
     this.#run = mine;
     const epoch = ++this.#epoch;
-    this.#proposals.clear();
+    this.#candidates = [];
     this.#settled.clear();
     this.#rejected.clear();
     this.#notes = [];
@@ -373,21 +373,18 @@ export class RootFinderController {
     this.#progress = { done: 0, total: words.length };
     this.#deps.changed();
     const outcome = await proposeStems(engine.value, words, {
+      wordCounts: Object.fromEntries(counts),
       signal: mine.signal,
-      onChunk: (chunk, handled) => {
+      onChunk: (_chunk, handled, candidates) => {
         if (epoch !== this.#epoch) return;
-        for (const r of chunk)
-          this.#proposals.set(r.word, {
-            word: r.word,
-            count: counts.get(r.word) ?? 0,
-            choices: r.choices,
-          });
+        this.#candidates = candidates;
         this.#progress = { done: handled, total: words.length };
         this.#deps.changed();
       },
     });
     if (epoch !== this.#epoch) return;
     if (!outcome.ok) return this.#end(mine, outcome.error);
+    this.#candidates = outcome.value.candidates;
     const { undecided, unavailable, cancelled: stopped, stopReason } = outcome.value;
     if (unavailable > 0 && unavailable === outcome.value.results.length + undecided.length)
       this.#notes.push("This grammar can't propose roots (no lexical pattern entry).");
@@ -476,8 +473,7 @@ export class RootFinderController {
       return { ok: false, error: { code: "project_changed", message: OTHER_PROJECT } };
     const rows = new Map(this.#rows().map((r) => [r.key, r]));
     const classes = new Map<string, ClassSignature>();
-    for (const p of this.#proposals.values())
-      for (const c of p.choices) for (const k of c.classes) classes.set(k.id, k);
+    for (const c of this.#candidates) for (const k of c.classes) classes.set(k.id, k);
     const chosen: {
       item: { stem: string; gloss: string; class: ClassSignature };
       row: RootCandidate;
@@ -610,26 +606,54 @@ export class RootFinderController {
   }
 
   /**
-   * The grouped rows now: settled words, words no longer read as this language's and rejected rows left out, counts
-   * recomputed.
+   * Projects PanGloss's grouped candidates for the UI: settled words, words no longer read as this language's, and
+   * rejected rows are left out. When no words were removed from the candidates, PanGloss's order and counts stand.
    */
-  #rows(): ReturnType<typeof groupCandidates> {
+  #rows(): RootCandidate[] {
     const read = this.#matching && new Set(this.#matching.map((w) => w.word));
-    const live = [...this.#proposals.values()].filter(
-      (p) => !this.#settled.has(p.word) && (!read || read.has(p.word)),
-    );
-    return groupCandidates(live).filter((r) => !this.#rejected.has(r.key));
+    const rows: RootCandidate[] = [];
+    let filtered = false;
+    for (const c of this.#candidates) {
+      if (this.#rejected.has(c.stem)) continue;
+      const words = c.words.filter(
+        (w) => !this.#settled.has(w.word) && (!read || read.has(w.word)),
+      );
+      if (words.length === 0) {
+        filtered = true;
+        continue;
+      }
+      if (words.length === c.words.length) {
+        rows.push({ ...c, key: c.stem });
+      } else {
+        filtered = true;
+        rows.push({
+          ...c,
+          key: c.stem,
+          words,
+          wordCount: words.length,
+          tokens: words.reduce((sum, w) => sum + w.count, 0),
+        });
+      }
+    }
+    if (filtered) {
+      rows.sort(
+        (a, b) =>
+          b.wordCount - a.wordCount ||
+          b.tokens - a.tokens ||
+          (a.stem < b.stem ? -1 : a.stem > b.stem ? 1 : 0),
+      );
+    }
+    return rows;
   }
 
   state(): RootFinderState {
     const rows = this.#rows();
     const classes = new Map<string, ClassSignature>();
-    for (const r of rows) for (const k of r.classes) classes.set(k.id, k);
-    for (const p of this.#proposals.values())
-      for (const c of p.choices) for (const k of c.classes) classes.set(k.id, k);
     const info: Record<string, ClassInfo> = {};
-    for (const p of this.#proposals.values())
-      for (const c of p.choices) Object.assign(info, c.info);
+    for (const c of this.#candidates) {
+      for (const k of c.classes) classes.set(k.id, k);
+      Object.assign(info, c.info);
+    }
     const picked = new Map(
       classPickerFromCatalog([...classes.values()], info).map((c) => [c.signature.id, c]),
     );
