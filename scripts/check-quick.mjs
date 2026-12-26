@@ -108,6 +108,7 @@ export const READERS = [
       "packages/engine/test/transcript.test.ts",
       "packages/engine/test/v053-client.test.ts",
       "packages/engine/test/v054-client.test.ts",
+      "packages/engine/test/v055-document-stats.test.ts",
       "packages/engine/test/word-lists-op.test.ts",
       "packages/engine/test/word-report.test.ts",
       "packages/engine/test/workspace-search.test.ts",
