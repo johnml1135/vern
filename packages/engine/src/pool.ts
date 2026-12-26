@@ -10,6 +10,8 @@ import type {
   CheckVerdict,
   ClassifyOptions,
   ClassifyOutcome,
+  DocumentStatsOutcome,
+  DocumentStatsRequest,
   EngineState,
   GenerateOutcome,
   GenerateRequest,
@@ -538,6 +540,30 @@ class PooledEngine implements PanGlossEngine {
         : e.textPolicy
           ? e.textPolicy({ ...request, mode: "patch" }, opts)
           : Promise.resolve(fail("unsupported_op", "this engine has no textPolicy")),
+    );
+  }
+
+  documentStats(
+    request: DocumentStatsRequest,
+    opts?: RequestOptions,
+  ): Promise<Result<DocumentStatsOutcome>> {
+    // Closing an id on an unloaded/evicted engine must never spawn a new serve process just to close nothing.
+    if (request.close && !this.#pool.resident(this.#project)) {
+      return Promise.resolve({
+        ok: true,
+        value: {
+          documentId: request.documentId,
+          open: false,
+          openDocs: 0,
+          usedBytes: 0,
+          limits: { maxBytes: 0, maxDocs: 0 },
+        },
+      });
+    }
+    return this.#pool.use(this.#project, (e) =>
+      e.documentStats
+        ? e.documentStats(request, opts)
+        : Promise.resolve(fail("unsupported_op", "this engine has no documentStats")),
     );
   }
 

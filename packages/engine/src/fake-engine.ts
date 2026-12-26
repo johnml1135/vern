@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
+import { DOCUMENT_STATS_MAX_ID_BYTES } from "./document-stats.ts";
 import type { PanGlossEngine } from "./engine.ts";
 import { fakePatchTextPolicy, fakePatchWordLists, formatWordListsToml } from "./fake-patch.ts";
 import { fakeSegment } from "./fake-segment.ts";
@@ -19,6 +20,9 @@ import type {
   ClassifyOutcome,
   ClassifyResult,
   CostTable,
+  DocumentStatsLimits,
+  DocumentStatsOutcome,
+  DocumentStatsRequest,
   EngineState,
   FeatureAbbreviations,
   GenerateOutcome,
@@ -161,6 +165,10 @@ export interface FakeEngineData {
   noTextPolicy?: boolean;
   /** Leave `classify` out of the capabilities, as a PanGloss older than v0.48.0. */
   noClassify?: boolean;
+  /** Leave `documentStats` out of the capabilities, as a PanGloss older than v0.55.0. */
+  noDocumentStats?: boolean;
+  /** Session limits reported by `documentStats`; defaults to `{ maxBytes: 8 MiB, maxDocs: 8 }`. */
+  documentStatsLimits?: DocumentStatsLimits;
   /**
    * What `classify` answers for a word instead of the bucket its `check` verdict maps to (a policy, other-language or
    * likely-typo answer the fake cannot work out). Keyed by the word as sent.
@@ -209,6 +217,7 @@ export class FakeEngine implements PanGlossEngine {
   async loadProject(path: string): Promise<Result<void>> {
     if (path === "") return fail("bad_request", "empty project path");
     this.#loaded = true;
+    this.#openDocs.clear();
     this.#set({
       kind: "ready",
       project: path,
@@ -235,6 +244,7 @@ export class FakeEngine implements PanGlossEngine {
         ...(this.#data.noWordLists ? [] : ["wordLists"]),
         ...(this.#data.noTextPolicy ? [] : ["textPolicy"]),
         ...(this.#data.noClassify ? [] : ["classify"]),
+        ...(this.#data.noDocumentStats ? [] : ["documentStats"]),
         ...(this.#data.noLexicon ? [] : ["lexiconSuppliedRoots"]),
         ...(this.#data.stems
           ? [
@@ -1305,17 +1315,151 @@ export class FakeEngine implements PanGlossEngine {
     };
   }
 
+  /** Every `documentStats` request sent to this fake. */
+  readonly documentStatsCalls: DocumentStatsRequest[] = [];
+  /** Every `documentId` passed to `suggest` (undefined when omitted). */
+  readonly suggestDocumentIds: (string | undefined)[] = [];
+  /** Currently open `documentStats` documents (`documentId -> text`). */
+  readonly #openDocs = new Map<string, string>();
+
+  async documentStats(
+    request: DocumentStatsRequest,
+    opts: RequestOptions = {},
+  ): Promise<Result<DocumentStatsOutcome>> {
+    this.documentStatsCalls.push(request);
+    const effective = opts.signal ?? request.signal;
+    if (!this.#loaded) return fail("not_loaded", "no project loaded");
+    if (effective?.aborted) return fail("cancelled", "documentStats cancelled");
+    if (this.#data.noDocumentStats) {
+      return fail("unsupported_op", "this fake has no documentStats");
+    }
+    const idBytes = Buffer.byteLength(request.documentId, "utf8");
+    if (request.documentId === "" || idBytes > DOCUMENT_STATS_MAX_ID_BYTES) {
+      return fail(
+        "bad_request",
+        `documentStats documentId must be 1..${DOCUMENT_STATS_MAX_ID_BYTES} UTF-8 bytes`,
+      );
+    }
+    if (request.close && (request.edits !== undefined || request.replace !== undefined)) {
+      return fail("bad_request", "documentStats close is exclusive with edits and replace");
+    }
+    if (request.close && (request.include !== undefined || request.maxChecks !== undefined)) {
+      return fail("bad_request", "documentStats close is exclusive with include and maxChecks");
+    }
+    if (request.edits !== undefined && request.replace !== undefined) {
+      return fail("bad_request", "documentStats edits and replace are exclusive");
+    }
+    if (request.language !== undefined && request.grammarId !== undefined) {
+      return fail("bad_request", "documentStats language and grammarId are exclusive");
+    }
+    if (
+      request.maxChecks !== undefined &&
+      (!Number.isInteger(request.maxChecks) || request.maxChecks < 0 || request.maxChecks > 4096)
+    ) {
+      return fail("bad_request", "documentStats maxChecks must be an integer in 0..4096");
+    }
+    const limits = this.#data.documentStatsLimits ?? {
+      maxBytes: 8 * 1024 * 1024,
+      maxDocs: 8,
+    };
+    const usedBytesOf = () => {
+      let total = 0;
+      for (const text of this.#openDocs.values()) total += Buffer.byteLength(text, "utf8");
+      return total;
+    };
+    if (request.close) {
+      this.#openDocs.delete(request.documentId);
+      return {
+        ok: true,
+        value: {
+          documentId: request.documentId,
+          open: false,
+          openDocs: this.#openDocs.size,
+          usedBytes: usedBytesOf(),
+          limits,
+        },
+      };
+    }
+    if (request.replace === undefined && request.edits === undefined) {
+      if (!this.#openDocs.has(request.documentId)) {
+        return fail("bad_request", `documentStats requires replace, edits, or close`);
+      }
+    } else {
+      const existing = this.#openDocs.get(request.documentId);
+      const isNew = existing === undefined;
+      if (isNew && this.#openDocs.size >= limits.maxDocs) {
+        return fail("too_many_open_docs", `at most ${limits.maxDocs} open documents`);
+      }
+      const nextText =
+        request.replace !== undefined
+          ? request.replace
+          : (request.edits ?? []).reduce((acc, e) => `${acc}${e.added}`, existing ?? "");
+      const delta =
+        Buffer.byteLength(nextText, "utf8") -
+        (existing !== undefined ? Buffer.byteLength(existing, "utf8") : 0);
+      if (usedBytesOf() + delta > limits.maxBytes) {
+        return fail("request_too_large", `documentStats exceeds ${limits.maxBytes} bytes`);
+      }
+      this.#openDocs.set(request.documentId, nextText);
+    }
+    const text = this.#openDocs.get(request.documentId) ?? "";
+    const words = text.split(/\s+/).filter(Boolean);
+    const types = new Set(words).size;
+    return {
+      ok: true,
+      value: {
+        documentId: request.documentId,
+        open: true,
+        openDocs: this.#openDocs.size,
+        usedBytes: usedBytesOf(),
+        limits,
+        coverage: {
+          checkedTypes: request.maxChecks === 0 ? 0 : types,
+          incompleteTypes: 0,
+          pendingTypes: request.maxChecks === 0 ? types : 0,
+          ...(request.maxChecks === 0 && types > 0 ? { reason: "pending" as const } : {}),
+          revision: "rev_0",
+          state: request.maxChecks === 0 && types > 0 ? "partial" : "complete",
+          tokens: words.length,
+          types,
+          uncountedTypes: 0,
+          unparsedTypes: 0,
+        },
+        totals: {
+          incompleteTypes: 0,
+          parsedTypes: request.maxChecks === 0 ? 0 : types,
+          tokens: words.length,
+          types,
+          unparsedTypes: 0,
+        },
+      },
+    };
+  }
+
   /** The options of every `suggest` call, so a test can see what was sent. */
   readonly suggestCalls: SuggestOptions[] = [];
 
   async suggest(word: string, opts: SuggestOptions = {}): Promise<Result<SuggestOutcome>> {
     this.suggestCalls.push(opts);
+    this.suggestDocumentIds.push(opts.documentId);
     if (!this.#loaded) return fail("not_loaded", "no project loaded");
     if (opts.signal?.aborted) return fail("cancelled", "request cancelled");
     const table = this.#data.suggestions;
     if (!table) return fail("unsupported_op", "this fake has no suggest");
+    const documentCoverage =
+      opts.documentId !== undefined && this.#openDocs.has(opts.documentId)
+        ? ("complete" as const)
+        : undefined;
     if (this.#data.known.includes(word))
-      return { ok: true, value: { status: "accepted", suggestions: [], complete: true } };
+      return {
+        ok: true,
+        value: {
+          status: "accepted",
+          suggestions: [],
+          complete: true,
+          ...(documentCoverage !== undefined ? { documentCoverage } : {}),
+        },
+      };
     const found = table[word] ?? [];
     return {
       ok: true,
@@ -1323,6 +1467,7 @@ export class FakeEngine implements PanGlossEngine {
         status: found.length ? "suggestions" : "none",
         suggestions: found.map((w) => ({ word: w, kind: "edit" as const, edits: 1 })),
         complete: true,
+        ...(documentCoverage !== undefined ? { documentCoverage } : {}),
       },
     };
   }
@@ -1340,6 +1485,7 @@ export class FakeEngine implements PanGlossEngine {
 
   async dispose(): Promise<void> {
     this.#loaded = false;
+    this.#openDocs.clear();
     this.#set({ kind: "idle" });
   }
 }

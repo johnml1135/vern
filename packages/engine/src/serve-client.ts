@@ -260,6 +260,20 @@ const KNOWN_FIELDS: Record<string, readonly string[]> = {
     "timeoutMs",
     "firstAnswerMs",
     "costTable",
+    "documentId",
+  ],
+  documentStats: [
+    "documentId",
+    "edits",
+    "replace",
+    "close",
+    "language",
+    "grammarId",
+    "include",
+    "maxChecks",
+    "maxWork",
+    "wordTimeoutMs",
+    "maxMemMib",
   ],
   segment: ["mode", "lang", "chars", "text", "spans", "offsetMap", "hyphens"],
   screen: ["words", "queries", "casePolicy"],
@@ -337,6 +351,7 @@ const NESTED_FIELDS: Record<string, readonly string[]> = {
   "wordLists.edits[]": ["op", "list", "words", "onConflict"],
   "textPolicy.edits[]": ["op", "key", "value", "list", "values", "rule", "id"],
   "textPolicy.edits[].rule": ["id", "from", "to", "note"],
+  "documentStats.edits[]": ["added", "removed"],
 };
 
 /** The nested fields serve refuses when empty (`bad_request`), by path. */

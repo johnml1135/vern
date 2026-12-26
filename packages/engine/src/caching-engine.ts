@@ -10,6 +10,8 @@ import type {
   CheckVerdict,
   ClassifyOptions,
   ClassifyOutcome,
+  DocumentStatsOutcome,
+  DocumentStatsRequest,
   EngineState,
   GenerateOutcome,
   GenerateRequest,
@@ -269,6 +271,16 @@ export class CachingEngine implements PanGlossEngine {
     return this.#inner.generate
       ? this.#inner.generate(req, opts)
       : Promise.resolve(fail("unsupported_op", "this engine has no generate"));
+  }
+
+  /** `documentStats` never mutates grammar, word lists, or text policy; pass through uncached without invalidation. */
+  documentStats(
+    request: DocumentStatsRequest,
+    opts?: RequestOptions,
+  ): Promise<Result<DocumentStatsOutcome>> {
+    return this.#inner.documentStats
+      ? this.#inner.documentStats(request, opts)
+      : Promise.resolve(fail("unsupported_op", "this engine has no documentStats"));
   }
 
   /** A new lexicon changes what parses, so every remembered analysis and screen is dropped with it. */

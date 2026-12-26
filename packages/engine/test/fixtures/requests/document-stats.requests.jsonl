@@ -1,0 +1,4 @@
+{"op":"documentStats","documentId":"file:///tmp/vern-doc-stats-sample.md","replace":"taga taga taga taga taga","maxChecks":0}
+{"op":"suggest","word":"tga","documentId":"file:///tmp/vern-doc-stats-sample.md","maxSuggestions":5}
+{"op":"documentStats","documentId":"file:///tmp/vern-doc-stats-sample.md","close":true}
+{"op":"suggest","word":"tga","maxSuggestions":5}

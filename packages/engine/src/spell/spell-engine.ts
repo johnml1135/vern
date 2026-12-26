@@ -325,6 +325,7 @@ export class SpellEngine {
     signal?: AbortSignal,
     languages?: readonly string[],
     onPartial?: (partial: SuggestLookup) => void,
+    documentId?: string,
   ): Promise<SuggestLookup> {
     // A cancel while the table is being asked for ends the ask without a `suggest` request.
     const table = await this.#costTable?.(languages?.[0]);
@@ -332,7 +333,7 @@ export class SpellEngine {
     // PanGloss's own recommended times (`ready.suggestStaging`) are the only ones asked; with none, its defaults apply.
     const staging = this.#staging();
     const stage = staging && onPartial ? { staging, onPartial } : undefined;
-    const r = await this.#suggestWith(word, languages, signal, table, stage);
+    const r = await this.#suggestWith(word, languages, signal, table, stage, documentId);
     if (!r.ok)
       return r.error.code === "unsupported_op"
         ? { kind: "unavailable" }
@@ -352,6 +353,7 @@ export class SpellEngine {
       staging: { firstAnswerMs: number };
       onPartial: (partial: SuggestLookup) => void;
     },
+    documentId?: string,
   ) {
     const staging = this.#staging();
     return this.#engine.suggest(word, {
@@ -372,6 +374,7 @@ export class SpellEngine {
           }
         : {}),
       ...(table ? { costTable: table } : {}),
+      ...(documentId !== undefined ? { documentId } : {}),
       ...(languages?.length ? { languages: [...languages] } : {}),
       ...(signal ? { signal } : {}),
     });

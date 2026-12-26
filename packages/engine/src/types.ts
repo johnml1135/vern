@@ -804,6 +804,88 @@ export interface Suggestion {
  */
 export type ScreenState = "used" | "building" | "absent" | "refused" | "rootsSupplied" | "failed";
 
+/** Explicit coverage state for a live `documentStats` document (`PanGloss v0.55.0`). */
+export type CoverageState = "complete" | "partial";
+
+/** Why a live `documentStats` document's counts are partial (`PanGloss v0.55.0`). */
+export type PartialReason = "pending" | "recount" | "cap";
+
+/** One incremental text edit in a `documentStats` request (`PanGloss v0.55.0`). */
+export interface TextEditRequest {
+  /** Text inserted by the edit, segmented and NFC-normalized with the session's profile. */
+  added: string;
+  /** Text removed by the edit, segmented and NFC-normalized with the session's profile. */
+  removed: string;
+}
+
+/** Active session limits returned by `documentStats` (`PanGloss v0.55.0`). */
+export interface DocumentStatsLimits {
+  /** Maximum tracked bytes across all open documents in a session (`0` disables live counting). */
+  maxBytes: number;
+  /** Maximum number of concurrently open documents in a session (`0` disables live counting). */
+  maxDocs: number;
+}
+
+/** Explicit coverage report for a live document's counts (`documentStats.coverage`). */
+export interface DocumentStatsCoverage {
+  checkedTypes: number;
+  incompleteTypes: number;
+  pendingTypes: number;
+  reason?: PartialReason;
+  revision: string;
+  state: CoverageState;
+  tokens: number;
+  types: number;
+  uncountedTypes: number;
+  unparsedTypes: number;
+}
+
+/** Word/token totals of counted words in a live document (`documentStats.totals`). */
+export interface DocumentStatsTotals {
+  incompleteTypes: number;
+  parsedTypes: number;
+  tokens: number;
+  types: number;
+  unparsedTypes: number;
+}
+
+/** Request payload for serve op `documentStats` (`PanGloss v0.55.0`). */
+export interface DocumentStatsRequest {
+  /** Host document identifier, non-empty and at most 256 UTF-8 bytes. */
+  documentId: string;
+  /** Incremental text edits in order; exclusive with `replace` and `close`. */
+  edits?: TextEditRequest[];
+  /** Whole document text to resync from scratch; exclusive with `edits` and `close`. */
+  replace?: string;
+  /** `true` closes `documentId` and frees its tracked bytes; exclusive with `edits`, `replace`, `include` and `maxChecks`. */
+  close?: true;
+  /** Target grammar by language tag (ASCII case-insensitive); exclusive with `grammarId`. */
+  language?: string;
+  /** Target grammar by `ready.grammars[].grammarId`; exclusive with `language`. */
+  grammarId?: string;
+  /** Optional extra payload: `"stats"` returns the `pangloss.morpheme-stats/2` snapshot. */
+  include?: "stats";
+  /** Most new or pending distinct words to check in this call, 0 to 4096. `0` records additions without parsing. */
+  maxChecks?: number;
+  maxWork?: number;
+  wordTimeoutMs?: number;
+  maxMemMib?: number;
+  signal?: AbortSignal;
+  lane?: RequestLane;
+}
+
+/** The answer to serve op `documentStats` (`PanGloss v0.55.0`). */
+export interface DocumentStatsOutcome {
+  documentId: string;
+  open: boolean;
+  openDocs: number;
+  usedBytes: number;
+  limits: DocumentStatsLimits;
+  coverage?: DocumentStatsCoverage;
+  totals?: DocumentStatsTotals;
+  stopReason?: string;
+}
+
 export interface SuggestOutcome {
   status: "suggestions" | "none" | "accepted" | "unknown-language";
   suggestions: Suggestion[];
@@ -819,6 +901,8 @@ export interface SuggestOutcome {
   maxEditsApplied?: number;
   /** `fieldworks` when an `accepted` answer is a person's FieldWorks "correct" mark, not the grammar or a dictionary. */
   acceptedBy?: "fieldworks";
+  /** Coverage state of the `documentId` requested, absent when `documentId` was omitted (`PanGloss v0.55.0`). */
+  documentCoverage?: CoverageState;
 }
 
 export interface SuggestOptions extends RequestOptions {
@@ -826,6 +910,11 @@ export interface SuggestOptions extends RequestOptions {
   maxSuggestions?: number;
   maxEdits?: number;
   timeoutMs?: number;
+  /**
+   * Optional open `documentStats` document id whose live counts participate in Layer-1 ranking
+   * and whose coverage state is reported in `documentCoverage` (`PanGloss v0.55.0`).
+   */
+  documentId?: string;
   /**
    * Ask for a first answer: PanGloss sends a partial (`stage: 1`) after this many milliseconds if the search is still
    * running, then the final reply. Sent only when `ready.suggestStaging` is present; dropped otherwise, and `onPartial`

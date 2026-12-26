@@ -1,6 +1,10 @@
 export { CachingEngine, DEFAULT_CACHE_LIMIT } from "./caching-engine.ts";
 export * from "./config/index.ts";
 export {
+  DOCUMENT_STATS_MAX_ID_BYTES,
+  mapDocumentStats,
+} from "./document-stats.ts";
+export {
   type BackgroundOps,
   inBackground,
   type PanGlossEngine,

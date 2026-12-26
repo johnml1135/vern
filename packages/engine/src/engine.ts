@@ -6,6 +6,8 @@ import type {
   CheckVerdict,
   ClassifyOptions,
   ClassifyOutcome,
+  DocumentStatsOutcome,
+  DocumentStatsRequest,
   EngineState,
   GenerateOutcome,
   GenerateRequest,
@@ -215,6 +217,15 @@ export interface PanGlossEngine {
     request: TextPolicyRequest,
     opts?: RequestOptions,
   ): Promise<Result<TextPolicyOutcome>>;
+  /**
+   * PanGloss serve op `documentStats` (v0.55.0): maintains live open-document word counts (with
+   * `maxChecks: 0` for zero-parse surface counting) and closes them with `close: true`.
+   * Does not mutate grammar, word lists, or text policy.
+   */
+  documentStats?(
+    request: DocumentStatsRequest,
+    opts?: RequestOptions,
+  ): Promise<Result<DocumentStatsOutcome>>;
   /**
    * Lossless TOML patch on a `pangloss-text-policy/v1` document (`textPolicy` with `mode: "patch"`, PanGloss #1746,
    * v0.54.0). Read-only: does not change session state, cached verdicts, or `inputsStamp`.

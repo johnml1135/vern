@@ -120,6 +120,54 @@ describe.skipIf(!bin || !fwdata)("live suggest with a cost table (#301)", () => 
   });
 });
 
+describe.skipIf(!bin || !fwdata)("live documentStats and suggest.documentId (v0.55.0 #464)", () => {
+  it("opens with maxChecks: 0, boosts repeated word in suggest, reports documentCoverage, and closes", async () => {
+    const engine = new ServeEngine({
+      command: bin as string,
+      readyTimeoutMs: 60_000,
+      guess: false,
+    });
+    try {
+      expect(await engine.loadProject(fwdata as string)).toEqual({ ok: true, value: undefined });
+      expect(supportsOp(engine, "documentStats")).toBe(true);
+      const docId = "file:///tmp/vern-live-doc-stats.md";
+
+      const baseline = await engine.suggest("tga", { maxSuggestions: 5 });
+      if (!baseline.ok) throw new Error(baseline.error.message);
+      expect(baseline.value.documentCoverage).toBeUndefined();
+      expect(baseline.value.suggestions[0]?.word).toBe("ga");
+
+      const opened = await engine.documentStats({
+        documentId: docId,
+        replace: "taga taga taga taga taga",
+        maxChecks: 0,
+      });
+      expect(opened).toMatchObject({
+        ok: true,
+        value: {
+          documentId: docId,
+          open: true,
+          openDocs: 1,
+          coverage: { state: "partial", reason: "pending", tokens: 5, types: 1 },
+        },
+      });
+
+      const boosted = await engine.suggest("tga", { documentId: docId, maxSuggestions: 5 });
+      if (!boosted.ok) throw new Error(boosted.error.message);
+      expect(boosted.value.documentCoverage).toBe("partial");
+      expect(boosted.value.suggestions[0]?.word).toBe("taga");
+
+      const closed = await engine.documentStats({ documentId: docId, close: true });
+      expect(closed).toMatchObject({
+        ok: true,
+        value: { documentId: docId, open: false, openDocs: 0, usedBytes: 0 },
+      });
+    } finally {
+      await engine.dispose();
+    }
+  }, 120_000);
+});
+
 describe.skipIf(!bin || !fwdata)("live screen and search", () => {
   const ROOT_GA = "949b5f1e-7bdb-4516-8559-fd35f7360972";
   const query = (id: string) => ({
@@ -201,7 +249,14 @@ async function waitForScreen(client: ServeClient, seconds = 90): Promise<void> {
 // Every recorded transcript was recorded from this binary on the witness; replaying each request
 // live must give the recorded reply, so the recordings cannot drift from what the pin does.
 describe.skipIf(!bin || !fwdata)("live transcripts", () => {
-  for (const name of ["witness", "segment", "lexicon", "spelling", "lexicon-entry"]) {
+  for (const name of [
+    "witness",
+    "segment",
+    "lexicon",
+    "spelling",
+    "lexicon-entry",
+    "document-stats",
+  ]) {
     it(`replays ${name}.transcript.jsonl as recorded`, async () => {
       // spelling was recorded on the witness copy plus the SPELLING_MARKS wordforms (scripts/witness-copy.mjs).
       let project = fwdata as string;

@@ -1,5 +1,6 @@
 import { statSync } from "node:fs";
 import type { ConfigLimits } from "./config/types.ts";
+import { DOCUMENT_STATS_MAX_ID_BYTES, mapDocumentStats } from "./document-stats.ts";
 import { type PanGlossEngine, type SentLexicon, supportsOp } from "./engine.ts";
 import { mapGenerate } from "./generate.ts";
 import { fail } from "./internal/util.ts";
@@ -29,6 +30,8 @@ import type {
   CheckVerdict,
   ClassifyOptions,
   ClassifyOutcome,
+  DocumentStatsOutcome,
+  DocumentStatsRequest,
   EngineError,
   EngineState,
   GenerateOutcome,
@@ -719,6 +722,7 @@ export class ServeEngine implements PanGlossEngine {
           ...(opts.maxEdits !== undefined ? { maxEdits: opts.maxEdits } : {}),
           ...(opts.timeoutMs !== undefined ? { timeoutMs: opts.timeoutMs } : {}),
           ...(opts.costTable ? { costTable: opts.costTable } : {}),
+          ...(opts.documentId !== undefined ? { documentId: opts.documentId } : {}),
         },
         {
           ...requestOptions(opts),
@@ -1294,6 +1298,74 @@ export class ServeEngine implements PanGlossEngine {
     opts: RequestOptions = {},
   ): Promise<Result<TextPolicyOutcome>> {
     return this.textPolicy({ ...request, mode: "patch" }, opts);
+  }
+
+  async documentStats(
+    request: DocumentStatsRequest,
+    opts: RequestOptions = {},
+  ): Promise<Result<DocumentStatsOutcome>> {
+    const idBytes = Buffer.byteLength(request.documentId, "utf8");
+    if (request.documentId === "" || idBytes > DOCUMENT_STATS_MAX_ID_BYTES) {
+      return fail(
+        "bad_request",
+        `documentStats documentId must be 1..${DOCUMENT_STATS_MAX_ID_BYTES} UTF-8 bytes`,
+      );
+    }
+    if (request.close && (request.edits !== undefined || request.replace !== undefined)) {
+      return fail("bad_request", "documentStats close is exclusive with edits and replace");
+    }
+    if (request.close && (request.include !== undefined || request.maxChecks !== undefined)) {
+      return fail("bad_request", "documentStats close is exclusive with include and maxChecks");
+    }
+    if (request.edits !== undefined && request.replace !== undefined) {
+      return fail("bad_request", "documentStats edits and replace are exclusive");
+    }
+    if (request.language !== undefined && request.grammarId !== undefined) {
+      return fail("bad_request", "documentStats language and grammarId are exclusive");
+    }
+    if (
+      request.maxChecks !== undefined &&
+      (!Number.isInteger(request.maxChecks) || request.maxChecks < 0 || request.maxChecks > 4096)
+    ) {
+      return fail("bad_request", "documentStats maxChecks must be an integer in 0..4096");
+    }
+    const effectiveOpts: RequestOptions = {
+      ...(request.signal ? { signal: request.signal } : {}),
+      ...(request.lane ? { lane: request.lane } : {}),
+      ...opts,
+    };
+    if (effectiveOpts.signal?.aborted) return fail("cancelled", "documentStats cancelled");
+    const ready = await this.#ready();
+    if (!ready.ok) return ready;
+    if (!supportsOp(this, "documentStats")) {
+      return fail(
+        "unsupported_op",
+        "this PanGloss does not list documentStats in its ready capabilities",
+      );
+    }
+    const client = ready.value;
+    try {
+      const reply = await client.request(
+        "documentStats",
+        {
+          documentId: request.documentId,
+          ...(request.edits !== undefined ? { edits: request.edits } : {}),
+          ...(request.replace !== undefined ? { replace: request.replace } : {}),
+          ...(request.close ? { close: true } : {}),
+          ...(request.language !== undefined ? { language: request.language } : {}),
+          ...(request.grammarId !== undefined ? { grammarId: request.grammarId } : {}),
+          ...(request.include !== undefined ? { include: request.include } : {}),
+          ...(request.maxChecks !== undefined ? { maxChecks: request.maxChecks } : {}),
+          ...(request.maxWork !== undefined ? { maxWork: request.maxWork } : {}),
+          ...(request.wordTimeoutMs !== undefined ? { wordTimeoutMs: request.wordTimeoutMs } : {}),
+          ...(request.maxMemMib !== undefined ? { maxMemMib: request.maxMemMib } : {}),
+        },
+        requestOptions(effectiveOpts),
+      );
+      return mapDocumentStats(reply);
+    } catch (e) {
+      return this.#failed(client, e);
+    }
   }
 
   async dispose(): Promise<void> {

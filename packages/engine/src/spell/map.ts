@@ -4,6 +4,7 @@ import type {
   CheckReply,
   CheckStatus,
   CheckVerdict,
+  CoverageState,
   EngineError,
   ForeignLetter,
   Result,
@@ -166,6 +167,10 @@ export function mapSuggest(reply: ServeResult): Result<SuggestOutcome> {
       : undefined;
   const maxEditsApplied =
     typeof reply.maxEditsApplied === "number" ? reply.maxEditsApplied : undefined;
+  const documentCoverage: CoverageState | undefined =
+    reply.documentCoverage === "complete" || reply.documentCoverage === "partial"
+      ? reply.documentCoverage
+      : undefined;
   let acceptedBy: "fieldworks" | undefined;
   for (const g of results) {
     if (!isObj(g) || typeof g.status !== "string") return bad("suggest", "a group lacks a status");
@@ -203,6 +208,7 @@ export function mapSuggest(reply: ServeResult): Result<SuggestOutcome> {
       ...(screen ? { screen } : {}),
       ...(maxEditsApplied !== undefined ? { maxEditsApplied } : {}),
       ...(status === "accepted" && acceptedBy ? { acceptedBy } : {}),
+      ...(documentCoverage !== undefined ? { documentCoverage } : {}),
     },
   };
 }
