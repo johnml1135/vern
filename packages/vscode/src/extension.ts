@@ -457,11 +457,12 @@ export function activate(context: vscode.ExtensionContext): VernApi {
       spell.clearCaches();
       search.reset();
       analysis?.invalidate();
-      interlinear?.invalidate();
       openDocs.invalidate();
       if (reason === "close") {
         analysis?.close();
         interlinear?.close();
+      } else {
+        interlinear?.invalidate();
       }
     }),
   );
@@ -1826,7 +1827,11 @@ export function activate(context: vscode.ExtensionContext): VernApi {
     writingSystems: (p) => engineSession.writingSystemsOf(p ?? cachedPath()),
     grammar: grammarOf,
     sharedLabel: names.shared,
-    onProjectEvent: (l) => registry.onEvent(l),
+    // Reload and close already invalidate through registry.onInvalidate above, avoiding double runs.
+    onProjectEvent: (l) =>
+      registry.onEvent((e) => {
+        if (e.kind !== "reloaded" && e.kind !== "closed") l(e);
+      }),
     log: (line) => output.appendLine(line),
     rpcCalls,
   });

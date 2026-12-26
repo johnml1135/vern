@@ -235,4 +235,103 @@ describe("InterlinearController", () => {
     expect(calls).toContain("eta");
     expect(calls).toContain("theta");
   });
+
+  it("emits a generation-bumped reset on same-name reload and drops stale pre-reload batches", async () => {
+    const h = makeHarness();
+    let releaseStale!: () => void;
+    const staleGate = new Promise<void>((r) => {
+      releaseStale = r;
+    });
+    let call = 0;
+    h.analyzeWord.mockImplementation(async (_p, word) => {
+      call++;
+      if (call === 1) await staleGate;
+      return { ok: true as const, value: parsedWord(word, word, `gen-${call}`) };
+    });
+
+    const firstRun = h.ctrl.updateDoc({
+      uri: "file:///a.usfm",
+      version: 1,
+      text: "moja",
+      fsPath: "/a.usfm",
+    });
+    await Promise.resolve();
+    await Promise.resolve();
+    const preReloadGen = h.ctrl.currentGeneration;
+
+    // Reload same project name while first analysis is still in flight
+    h.ctrl.invalidate();
+    expect(h.ctrl.currentGeneration).toBe(preReloadGen + 1);
+    const resetPush = h.glossBatches.find((b) => b.reset === true);
+    expect(resetPush).toEqual({
+      generation: preReloadGen + 1,
+      version: 1,
+      reset: true,
+      entries: {},
+    });
+
+    // Stale pre-reload promise resolves late; must NOT push under old or new generation
+    const pushesAfterReset = h.glossBatches.length;
+    releaseStale();
+    await firstRun;
+    await Promise.resolve();
+    await Promise.resolve();
+    await Promise.resolve();
+    const postBatches = h.glossBatches.slice(pushesAfterReset);
+    expect(postBatches.every((b) => b.generation === preReloadGen + 1)).toBe(true);
+  });
+
+  it("does not cache engine errors or count unknown/error words as glossed, and preserves error on refreshMode", async () => {
+    const h = makeHarness();
+    h.analyzeWord.mockImplementation(async (_p, word) => {
+      if (word === "bad") {
+        return { ok: false as const, error: { code: "boom", message: "serve died" } };
+      }
+      if (word === "unk") {
+        return {
+          ok: true as const,
+          value: { ...parsedWord(word, word, word), status: "no-parse", analyses: [] },
+        };
+      }
+      return { ok: true as const, value: parsedWord(word, word, "ok") };
+    });
+
+    await h.ctrl.updateDoc({
+      uri: "file:///a.usfm",
+      version: 1,
+      text: "good unk bad",
+      fsPath: "/a.usfm",
+    });
+    // Only "good" is genuinely parsed
+    expect(h.statuses.at(-1)).toEqual({
+      busy: false,
+      glossed: 1,
+      total: 3,
+      message: "serve died",
+    });
+    const errorEntry = h.glossBatches
+      .flatMap((b) => Object.values(b.entries))
+      .find((e) => e.state === "error");
+    expect(errorEntry).toMatchObject({ state: "error", error: "serve died" });
+
+    // refreshMode preserves the error message
+    h.setMode("both");
+    h.ctrl.refreshMode();
+    expect(h.statuses.at(-1)).toEqual({
+      busy: false,
+      glossed: 1,
+      total: 3,
+      message: "serve died",
+    });
+
+    // Re-updating retries the uncached errored word ("bad") but not cached "good"/"unk"
+    h.analyzeWord.mockClear();
+    await h.ctrl.updateDoc({
+      uri: "file:///a.usfm",
+      version: 2,
+      text: "good unk bad",
+      fsPath: "/a.usfm",
+    });
+    expect(h.analyzeWord.mock.calls.map((c) => c[1])).toEqual(["bad"]);
+  });
 });

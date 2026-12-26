@@ -5,6 +5,7 @@ A walkthrough is the page a person reads to learn one thing Vern does: the steps
 - [Pick the sample grammar again, and search for the right thing](sample-and-search-hints.md)
 - [Find a morpheme by form, gloss, feature, or slot](find-a-morpheme.md)
 - [Build a word from a root and affixes](build-a-word.md)
+- [Read and edit a file in Interlinear Mode](interlinear-mode.md)
 - [See a stem you added in the analysis of a word](added-stem-in-analysis.md)
 - [A slow word: "Still looking..." in the quick-fix menu](staged-suggest.md)
 - [Spell check a Tamil file](spell-check-tamil.md), the worked example to copy

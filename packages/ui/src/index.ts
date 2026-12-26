@@ -11,7 +11,9 @@ export {
 export { EntryCard, type EntryCardProps, type EntryMatch, silfwLink } from "./EntryCard.tsx";
 export { InterlinearView, type InterlinearViewProps } from "./InterlinearView.tsx";
 export {
+  applyGlossesPayload,
   buildInterlinearLines,
+  type GlossBufferState,
   type GlossDisplayToken,
   type InterlinearLine,
   type LineToken,

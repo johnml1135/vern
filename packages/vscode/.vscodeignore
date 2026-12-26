@@ -15,6 +15,7 @@
 !dist/search/**
 !dist/roots/**
 !dist/build-word/**
+!dist/interlinear/**
 !dist/pangloss-notices/**
 !CHANGELOG.md
 !README.md

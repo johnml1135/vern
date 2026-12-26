@@ -33,8 +33,10 @@ const h = vi.hoisted(() => {
       | { resolveCustomTextEditor(doc: unknown, panel: unknown): Promise<void> },
     handlers: undefined as undefined | Record<string, (p?: unknown) => unknown>,
     config: { "interlinear.mode": "glosses" as string },
+    configWorkspace: undefined as string | undefined,
+    configTargets: [] as number[],
     configListeners: [] as ((e: { affectsConfiguration(k: string): boolean }) => void)[],
-    docListeners: [] as ((e: { document: unknown }) => void)[],
+    docListeners: [] as ((e: { document: unknown; contentChanges: readonly unknown[] }) => void)[],
     activeTab: undefined as unknown,
     activeTextEditor: undefined as
       | undefined
@@ -102,7 +104,9 @@ vi.mock("vscode", () => ({
   workspace: {
     getConfiguration: () => ({
       get: (k: string) => (h.config as Record<string, unknown>)[k],
-      update: async (k: string, v: unknown) => {
+      inspect: () => ({ workspaceValue: h.configWorkspace }),
+      update: async (k: string, v: unknown, target: number) => {
+        h.configTargets.push(target);
         (h.config as Record<string, unknown>)[k] = v;
         for (const l of h.configListeners) l({ affectsConfiguration: (s) => s === `vern.${k}` });
       },
@@ -111,7 +115,9 @@ vi.mock("vscode", () => ({
       h.configListeners.push(l);
       return { dispose() {} };
     },
-    onDidChangeTextDocument: (l: (e: { document: unknown }) => void) => {
+    onDidChangeTextDocument: (
+      l: (e: { document: unknown; contentChanges: readonly unknown[] }) => void,
+    ) => {
       h.docListeners.push(l);
       return { dispose() {} };
     },
@@ -246,6 +252,75 @@ describe("interlinear feature registration and toggling", () => {
     onDispose?.();
     expect(feature.activeCount()).toBe(0);
     expect(h.statusBar.shown).toBe(false);
+  });
+
+  it("honors uri arg in toggle, writes mode to workspace when set, ignores empty contentChanges, and surfaces sourcesResolver errors", async () => {
+    h.executed.length = 0;
+    h.configTargets.length = 0;
+    h.configWorkspace = "glosses";
+    h.configListeners.length = 0;
+    h.docListeners.length = 0;
+
+    register({ subscriptions: [], extensionPath: "/ext" } as never, {
+      hasProject: () => true,
+      projectName: () => "Swahili",
+      languages: {
+        sourcesResolver: async () => {
+          throw new Error("bad config json");
+        },
+        invalidate: () => {},
+        resolve: async () => undefined,
+        vernacularFor: async () => undefined,
+      },
+      routing: async () => ({ catalog: [] }),
+      quietEngine: async () => undefined,
+      grammar: () => undefined,
+      sharedLabel: (p) => p,
+      log: () => {},
+      rpcCalls: [],
+    });
+
+    const otherUri = { toString: () => "file:///other.usfm", fsPath: "/other.usfm" };
+    h.activeTextEditor = {
+      document: { uri: { toString: () => "file:///active.usfm", fsPath: "/active.usfm" } },
+    };
+    h.activeTab = { input: new h.FakeTabInputText(h.activeTextEditor.document.uri) };
+    await h.commands.get(INTERLINEAR_TOGGLE_COMMAND)?.(otherUri);
+    expect(h.executed.at(-1)).toEqual({
+      cmd: "vscode.openWith",
+      args: [otherUri, INTERLINEAR_VIEW_TYPE],
+    });
+
+    h.quickPickChoice = { label: "Morphemes", mode: "morphemes" };
+    await h.commands.get(INTERLINEAR_SET_MODE_COMMAND)?.();
+    expect(h.configTargets.at(-1)).toBe(2); // ConfigurationTarget.Workspace
+
+    const posted: { type: string; payload?: { message?: string } }[] = [];
+    const getText = vi.fn(() => "\\v 1 habari");
+    const doc = {
+      uri: otherUri,
+      version: 1,
+      languageId: "usfm",
+      getText,
+      positionAt: (n: number) => ({ line: 0, character: n }),
+    };
+    await h.provider?.resolveCustomTextEditor(doc, {
+      active: true,
+      webview: {
+        options: {},
+        postMessage: (m: { type: string; payload?: { message?: string } }) => posted.push(m),
+      },
+      onDidChangeViewState: () => ({ dispose() {} }),
+      onDidDispose: () => ({ dispose() {} }),
+    });
+    await h.handlers?.["interlinear.ready"]?.();
+    const errStatus = posted.find((m) => m.type === "interlinear.status");
+    expect(errStatus?.payload?.message).toContain("bad config json");
+
+    // Save/dirty-state event with empty contentChanges is ignored
+    const callsBefore = getText.mock.calls.length;
+    for (const l of h.docListeners) l({ document: doc, contentChanges: [] });
+    expect(getText.mock.calls.length).toBe(callsBefore);
   });
 });
 

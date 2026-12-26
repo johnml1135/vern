@@ -15,7 +15,9 @@ export {
   type RowKey,
 } from "./interlinear.ts";
 export {
+  applyGlossesPayload,
   buildInterlinearLines,
+  type GlossBufferState,
   type GlossDisplayToken,
   type InterlinearLine,
   type LineToken,

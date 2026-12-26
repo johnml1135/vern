@@ -150,6 +150,24 @@
   line-height: 1.6;
 }
 
+.vern-il-raw-btn {
+  padding: 0;
+  margin: 0;
+  border: none;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: text;
+}
+
+.vern-il-raw-btn:hover {
+  background: var(
+    --vscode-editor-selectionBackground,
+    color-mix(in srgb, var(--vern-focus) 12%, transparent)
+  );
+}
+
 .vern-il-usfm-marker {
   color: var(--vscode-symbolIcon-keywordForeground, var(--vscode-charts-blue, #569cd6));
 }
@@ -258,6 +276,11 @@
 .vern-il-unknown {
   color: var(--vscode-descriptionForeground, var(--vern-muted));
   text-decoration: underline dotted var(--vscode-editorWarning-foreground, var(--vern-warn));
+}
+
+.vern-il-error {
+  color: var(--vscode-editorError-foreground, var(--vern-error));
+  font-weight: 600;
 }
 
 .vern-il-loading {

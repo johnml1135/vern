@@ -179,7 +179,7 @@ export interface InterlinearReading {
 
 /** Gloss status for a single `(project, lang, word)` key in the interlinear editor. */
 export interface InterlinearWordState {
-  state: "loading" | "unknown" | "parsed";
+  state: "loading" | "unknown" | "parsed" | "error";
   readings: readonly InterlinearReading[];
   error?: string;
 }
@@ -205,10 +205,14 @@ export interface InterlinearDocPayload {
   hasProject: boolean;
 }
 
-/** Incremental batch of gloss states for a document version. */
+/** Incremental batch of gloss states for a document version and cache generation. */
 export interface InterlinearGlossesPayload {
+  /** Monotonic cache generation; increments on project reload, switch, remove, or close. */
+  generation: number;
   version: number;
   entries: Readonly<Record<string, InterlinearWordState>>;
+  /** When true, prior gloss entries must be discarded before applying `entries`. */
+  reset?: boolean;
 }
 
 /** Live analysis progress/counts for the interlinear top bar. */

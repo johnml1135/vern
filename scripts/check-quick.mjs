@@ -63,6 +63,7 @@ export const READERS = [
     when: /^packages\/vscode\/(src\/|media\/|package\.json$)|\.pin\.json$/,
     tests: [
       "packages/vscode/src/document-selector.test.ts",
+      "packages/vscode/src/features/interlinear.test.ts",
       "packages/vscode/src/package-views.test.ts",
       "packages/vscode/src/pangloss-resolve.test.ts",
       "packages/vscode/src/sample-grammar.test.ts",

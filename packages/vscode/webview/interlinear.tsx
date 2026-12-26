@@ -1,9 +1,10 @@
 import {
+  applyGlossesPayload,
+  type GlossBufferState,
   type HostPush,
   type InterlinearDocPayload,
   type InterlinearStatusPayload,
   InterlinearView,
-  type InterlinearWordState,
 } from "@vern/ui";
 import { useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
@@ -11,14 +12,17 @@ import { onHostMessage, rpc } from "./host-rpc.ts";
 
 function App() {
   const [doc, setDoc] = useState<InterlinearDocPayload | undefined>();
-  const [glosses, setGlosses] = useState<Record<string, InterlinearWordState>>({});
+  const [buffer, setBuffer] = useState<GlossBufferState>({
+    generation: 0,
+    version: -1,
+    glosses: {},
+  });
   const [status, setStatus] = useState<InterlinearStatusPayload>({
     busy: false,
     glossed: 0,
     total: 0,
   });
   const [error, setError] = useState<string | undefined>();
-  const docVersionRef = useRef<number>(-1);
   const projectRef = useRef<string | undefined>(undefined);
 
   useEffect(() => {
@@ -28,16 +32,16 @@ function App() {
       if (msg.type === "interlinear.doc") {
         const next = msg.payload;
         const projectChanged = next.project !== projectRef.current;
-        docVersionRef.current = next.version;
         projectRef.current = next.project;
         setDoc(next);
-        if (!next.hasProject || projectChanged) {
-          setGlosses({});
-        }
+        setBuffer((prev) => ({
+          generation: prev.generation,
+          version: next.version,
+          glosses: !next.hasProject || projectChanged ? {} : prev.glosses,
+        }));
         setError(undefined);
       } else if (msg.type === "interlinear.glosses") {
-        if (msg.payload.version !== docVersionRef.current) return;
-        setGlosses((prev) => ({ ...prev, ...msg.payload.entries }));
+        setBuffer((prev) => applyGlossesPayload(prev, msg.payload));
       } else if (msg.type === "interlinear.status") {
         setStatus(msg.payload);
       }
@@ -56,7 +60,7 @@ function App() {
   return (
     <InterlinearView
       doc={doc}
-      glosses={glosses}
+      glosses={buffer.glosses}
       status={status}
       onSetMode={(mode) => void rpc.call("interlinear.setMode", { mode }).catch(onFail)}
       onClose={() => void rpc.call("interlinear.close", undefined).catch(onFail)}

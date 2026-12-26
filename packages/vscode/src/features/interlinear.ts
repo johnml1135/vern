@@ -1,6 +1,7 @@
 import {
   type CatalogProject,
   type PanGlossEngine,
+  type Result,
   routedWordsOfText,
   type SourceFile,
   type WordRouting,
@@ -77,6 +78,15 @@ export function register(
   const currentMode = (): InterlinearMode =>
     parseInterlinearMode(vscode.workspace.getConfiguration("vern").get(INTERLINEAR_MODE_KEY));
 
+  const writeMode = async (mode: InterlinearMode): Promise<void> => {
+    const cfg = vscode.workspace.getConfiguration("vern");
+    const target =
+      cfg.inspect?.<InterlinearMode>(INTERLINEAR_MODE_KEY)?.workspaceValue !== undefined
+        ? vscode.ConfigurationTarget.Workspace
+        : vscode.ConfigurationTarget.Global;
+    await cfg.update(INTERLINEAR_MODE_KEY, mode, target);
+  };
+
   const statusItem = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Right, 95);
   statusItem.command = INTERLINEAR_SET_MODE_COMMAND;
   statusItem.tooltip = "Change Vern interlinear display mode";
@@ -109,32 +119,34 @@ export function register(
     return fromReady ?? deps.grammar(project)?.index.ws() ?? [];
   };
 
-  async function buildRouting(): Promise<WordRouting | undefined> {
+  async function buildRouting(): Promise<Result<WordRouting>> {
     let sources: Awaited<ReturnType<LanguageHost["sourcesResolver"]>>;
     try {
       sources = await deps.languages.sourcesResolver();
     } catch (e) {
-      deps.log(
-        `Vern interlinear: cannot read language settings: ${e instanceof Error ? e.message : String(e)}`,
-      );
-      return undefined;
+      const message = `Cannot read language settings: ${e instanceof Error ? e.message : String(e)}`;
+      deps.log(`Vern interlinear: ${message}`);
+      return { ok: false, error: { code: "language_config", message } };
     }
     const { catalog, defaultProject } = await deps.routing();
     return {
-      catalog,
-      ...(defaultProject ? { defaultProject } : {}),
-      ...(sources ? { sources: (f: SourceFile) => sources({ path: f.path, text: f.text }) } : {}),
-      async segmenterOf(project) {
-        const engine = await deps.quietEngine(project);
-        return engine
-          ? { ok: true, value: engine }
-          : {
-              ok: false,
-              error: {
-                code: "no_project",
-                message: `the engine for ${deps.sharedLabel(project)} is not available`,
-              },
-            };
+      ok: true,
+      value: {
+        catalog,
+        ...(defaultProject ? { defaultProject } : {}),
+        ...(sources ? { sources: (f: SourceFile) => sources({ path: f.path, text: f.text }) } : {}),
+        async segmenterOf(project) {
+          const engine = await deps.quietEngine(project);
+          return engine
+            ? { ok: true, value: engine }
+            : {
+                ok: false,
+                error: {
+                  code: "no_project",
+                  message: `the engine for ${deps.sharedLabel(project)} is not available`,
+                },
+              };
+        },
       },
     };
   }
@@ -157,13 +169,8 @@ export function register(
         projectName: () => deps.projectName(),
         routeWords: async (file, signal) => {
           const routing = await buildRouting();
-          if (!routing) {
-            return {
-              ok: true,
-              value: { words: [], unrouted: 0, unroutedLanguages: [], unroutedNoLanguageWords: 0 },
-            };
-          }
-          return routedWordsOfText(file, { routing, code, signal });
+          if (!routing.ok) return routing;
+          return routedWordsOfText(file, { routing: routing.value, code, signal });
         },
         analyzeWord: async (project, word, signal) => {
           if (!deps.hasProject()) return undefined;
@@ -194,11 +201,7 @@ export function register(
         closeEditor: async () => {
           await vscode.commands.executeCommand("vscode.openWith", document.uri, "default");
         },
-        setModeConfig: async (mode) => {
-          await vscode.workspace
-            .getConfiguration("vern")
-            .update(INTERLINEAR_MODE_KEY, mode, vscode.ConfigurationTarget.Global);
-        },
+        setModeConfig: writeMode,
       });
 
       const handlers: Handlers = {
@@ -249,8 +252,27 @@ export function register(
     },
   };
 
-  async function toggle(): Promise<void> {
+  async function toggle(arg?: unknown): Promise<void> {
     const activeTab = vscode.window.tabGroups?.activeTabGroup?.activeTab;
+    const isUriArg =
+      arg !== undefined &&
+      arg !== null &&
+      typeof arg === "object" &&
+      "fsPath" in arg &&
+      typeof (arg as { fsPath?: unknown }).fsPath === "string";
+    if (isUriArg) {
+      const targetUri = arg as vscode.Uri;
+      const showingInterlinear =
+        activeTab?.input instanceof vscode.TabInputCustom &&
+        activeTab.input.viewType === INTERLINEAR_VIEW_TYPE &&
+        activeTab.input.uri.toString() === targetUri.toString();
+      await vscode.commands.executeCommand(
+        "vscode.openWith",
+        targetUri,
+        showingInterlinear ? "default" : INTERLINEAR_VIEW_TYPE,
+      );
+      return;
+    }
     if (activeTab?.input instanceof vscode.TabInputCustom) {
       if (activeTab.input.viewType === INTERLINEAR_VIEW_TYPE) {
         await vscode.commands.executeCommand("vscode.openWith", activeTab.input.uri, "default");
@@ -284,9 +306,7 @@ export function register(
       placeHolder: "Choose Vern interlinear display mode",
     });
     if (!picked) return;
-    await vscode.workspace
-      .getConfiguration("vern")
-      .update(INTERLINEAR_MODE_KEY, picked.mode, vscode.ConfigurationTarget.Global);
+    await writeMode(picked.mode);
   }
 
   const invalidateAll = () => {
@@ -303,6 +323,7 @@ export function register(
     vscode.commands.registerCommand(INTERLINEAR_TOGGLE_COMMAND, toggle),
     vscode.commands.registerCommand(INTERLINEAR_SET_MODE_COMMAND, setModeCommand),
     vscode.workspace.onDidChangeTextDocument((e) => {
+      if (e.contentChanges.length === 0) return;
       const entry = controllers.get(e.document.uri.toString());
       if (!entry) return;
       void entry.controller.updateDoc({

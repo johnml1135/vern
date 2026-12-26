@@ -28,7 +28,7 @@ const MODE_OPTIONS: readonly { mode: InterlinearMode; label: string }[] = [
   { mode: "both", label: "Both" },
 ];
 
-const APPROX_LINE_HEIGHT_PX = 42;
+const SCROLL_DEBOUNCE_MS = 100;
 
 type ActiveEdit =
   | { kind: "word"; start: number; end: number; version: number; original: string; draft: string }
@@ -71,6 +71,8 @@ export function InterlinearView({
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
   const lastReportedRef = useRef<string>("");
+  const editDoneRef = useRef(false);
+  const scrollTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
   const lines = useMemo(() => buildInterlinearLines(doc.text, doc.spans), [doc.text, doc.spans]);
 
@@ -86,12 +88,13 @@ export function InterlinearView({
     }
   }, [editKey]);
 
-  const reportVisibleLines = useCallback(() => {
+  const flushVisibleLines = useCallback(() => {
     if (!onVisibleLines) return;
     const el = scrollRef.current;
     const total = lines.length;
     if (total === 0) return;
-    if (!el || el.clientHeight === 0) {
+    const containerRect = el?.getBoundingClientRect();
+    if (!el || !containerRect || containerRect.height === 0) {
       const startLine = 0;
       const endLine = Math.min(total - 1, 120);
       const key = `${startLine}:${endLine}`;
@@ -101,9 +104,22 @@ export function InterlinearView({
       }
       return;
     }
-    const startLine = Math.max(0, Math.floor(el.scrollTop / APPROX_LINE_HEIGHT_PX));
-    const visibleCount = Math.max(30, Math.ceil(el.clientHeight / APPROX_LINE_HEIGHT_PX) + 10);
-    const endLine = Math.min(total - 1, startLine + visibleCount);
+    const lineEls = el.querySelectorAll<HTMLElement>("[data-line]");
+    let startLine = -1;
+    let endLine = -1;
+    for (const lineEl of lineEls) {
+      const rect = lineEl.getBoundingClientRect();
+      if (rect.bottom < containerRect.top) continue;
+      if (rect.top > containerRect.bottom) break;
+      const lineNum = Number(lineEl.dataset.line);
+      if (Number.isNaN(lineNum)) continue;
+      if (startLine === -1) startLine = lineNum;
+      endLine = lineNum;
+    }
+    if (startLine === -1) {
+      startLine = 0;
+      endLine = Math.min(total - 1, 120);
+    }
     const key = `${startLine}:${endLine}`;
     if (key !== lastReportedRef.current) {
       lastReportedRef.current = key;
@@ -111,12 +127,29 @@ export function InterlinearView({
     }
   }, [lines.length, onVisibleLines]);
 
+  const scheduleVisibleLines = useCallback(() => {
+    if (!onVisibleLines) return;
+    if (scrollTimerRef.current !== undefined) clearTimeout(scrollTimerRef.current);
+    scrollTimerRef.current = setTimeout(() => {
+      scrollTimerRef.current = undefined;
+      flushVisibleLines();
+    }, SCROLL_DEBOUNCE_MS);
+  }, [flushVisibleLines, onVisibleLines]);
+
   useEffect(() => {
-    reportVisibleLines();
-  }, [reportVisibleLines]);
+    flushVisibleLines();
+    return () => {
+      if (scrollTimerRef.current !== undefined) {
+        clearTimeout(scrollTimerRef.current);
+        scrollTimerRef.current = undefined;
+      }
+    };
+  }, [flushVisibleLines]);
 
   const commitEdit = useCallback(
     (target: ActiveEdit, nextText = target.draft) => {
+      if (editDoneRef.current) return;
+      editDoneRef.current = true;
       setEdit(undefined);
       if (nextText !== target.original) {
         onEdit({
@@ -130,6 +163,12 @@ export function InterlinearView({
     [onEdit],
   );
 
+  const cancelEdit = useCallback(() => {
+    if (editDoneRef.current) return;
+    editDoneRef.current = true;
+    setEdit(undefined);
+  }, []);
+
   const cycleReading = useCallback((key: string, count: number) => {
     if (count < 2) return;
     setReadingIndex((prev) => ({
@@ -142,6 +181,7 @@ export function InterlinearView({
   const showGloss = doc.hasProject && (doc.mode === "glosses" || doc.mode === "both");
 
   const startWordEdit = (lineNum: number, span: InterlinearSpan) => {
+    editDoneRef.current = false;
     setActiveLine(lineNum);
     onWordClick?.(span);
     setEdit({
@@ -155,6 +195,7 @@ export function InterlinearView({
   };
 
   const startLineEdit = (lineNum: number, start: number, end: number, text: string) => {
+    editDoneRef.current = false;
     setActiveLine(lineNum);
     setEdit({
       kind: "line",
@@ -168,12 +209,13 @@ export function InterlinearView({
   };
 
   const handleWordKeyDown = (e: KeyboardEvent<HTMLInputElement>, target: ActiveEdit) => {
+    if (e.nativeEvent.isComposing) return;
     if (e.key === "Enter") {
       e.preventDefault();
       commitEdit(target);
     } else if (e.key === "Escape") {
       e.preventDefault();
-      setEdit(undefined);
+      cancelEdit();
     }
   };
 
@@ -242,7 +284,7 @@ export function InterlinearView({
       <section
         ref={scrollRef}
         className="vern-il-editor"
-        onScroll={reportVisibleLines}
+        onScroll={scheduleVisibleLines}
         aria-label="Interlinear document"
       >
         {lines.map((line) => {
@@ -285,7 +327,16 @@ export function InterlinearView({
                   line.tokens.map((tok) => {
                     if (tok.kind === "raw") {
                       return (
-                        <span key={`r-${tok.start}-${tok.end}`} className="vern-il-raw">
+                        <button
+                          key={`r-${tok.start}-${tok.end}`}
+                          type="button"
+                          className="vern-il-raw vern-il-raw-btn"
+                          title={`Edit line ${line.line + 1} raw text`}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            startLineEdit(line.line, line.start, line.end, line.text);
+                          }}
+                        >
                           {tok.tokens.map((sub) => {
                             const cls = rawClassName(sub.kind);
                             return cls ? (
@@ -296,7 +347,7 @@ export function InterlinearView({
                               sub.text
                             );
                           })}
-                        </span>
+                        </button>
                       );
                     }
 
@@ -308,6 +359,7 @@ export function InterlinearView({
                     const idx =
                       readings.length > 0 ? (readingIndex[span.key] ?? 0) % readings.length : 0;
                     const active = readings[idx];
+                    const isError = doc.hasProject && entry?.state === "error";
                     const isUnknown = doc.hasProject && entry?.state === "unknown";
                     const isLoading = doc.hasProject && (!entry || entry.state === "loading");
 
@@ -340,6 +392,7 @@ export function InterlinearView({
                               startWordEdit(line.line, span);
                             }}
                             onKeyDown={(e) => {
+                              if (e.nativeEvent.isComposing) return;
                               if (e.key === "F2") {
                                 e.preventDefault();
                                 startLineEdit(line.line, line.start, line.end, line.text);
@@ -354,7 +407,14 @@ export function InterlinearView({
                           <span
                             className={`vern-il-sub vern-il-morph${active?.guessed ? " is-guessed" : ""}`}
                           >
-                            {isUnknown ? (
+                            {isError ? (
+                              <span
+                                className="vern-il-error"
+                                title={entry?.error ?? "Analysis error"}
+                              >
+                                !
+                              </span>
+                            ) : isUnknown ? (
                               <span className="vern-il-unknown" title="Unparsed word">
                                 ?
                               </span>
@@ -386,7 +446,14 @@ export function InterlinearView({
                           <span
                             className={`vern-il-sub vern-il-gloss${active?.guessed ? " is-guessed" : ""}`}
                           >
-                            {isUnknown ? (
+                            {isError ? (
+                              <span
+                                className="vern-il-error"
+                                title={entry?.error ?? "Analysis error"}
+                              >
+                                !
+                              </span>
+                            ) : isUnknown ? (
                               <span className="vern-il-unknown" title="Unparsed word">
                                 ?
                               </span>

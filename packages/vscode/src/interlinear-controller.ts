@@ -88,6 +88,8 @@ export class InterlinearController {
   private readonly glossCache = new Map<string, InterlinearWordState>();
   private abort: AbortController | undefined;
   private gen = 0;
+  private generation = 0;
+  private lastError: string | undefined;
   private disposed = false;
 
   constructor(deps: InterlinearControllerDeps) {
@@ -98,6 +100,10 @@ export class InterlinearController {
 
   get version(): number | undefined {
     return this.doc?.version;
+  }
+
+  get currentGeneration(): number {
+    return this.generation;
   }
 
   async updateDoc(snapshot: InterlinearDocSnapshot): Promise<void> {
@@ -112,7 +118,15 @@ export class InterlinearController {
     if (!this.deps.hasProject()) {
       this.spans = [];
       this.glossCache.clear();
+      this.lastError = undefined;
+      this.generation++;
       this.pushCurrentDoc();
+      this.deps.pushGlosses({
+        generation: this.generation,
+        version: snapshot.version,
+        reset: true,
+        entries: {},
+      });
       this.deps.pushStatus({ busy: false, glossed: 0, total: 0 });
       return;
     }
@@ -128,6 +142,7 @@ export class InterlinearController {
 
     if (!routed.ok) {
       this.spans = [];
+      this.lastError = routed.error.message;
       this.pushCurrentDoc();
       this.deps.pushStatus({
         busy: false,
@@ -138,6 +153,7 @@ export class InterlinearController {
       return;
     }
 
+    this.lastError = undefined;
     this.spans = routed.value.words.map((w) => ({
       start: w.start,
       end: w.end,
@@ -149,7 +165,7 @@ export class InterlinearController {
 
     this.pushCurrentDoc();
     this.pushCachedForCurrentSpans();
-    await this.analyzePending(myGen, ctrl.signal);
+    await this.analyzePending(myGen, this.generation, ctrl.signal);
   }
 
   setVisibleLines(startLine: number, endLine: number): void {
@@ -167,7 +183,7 @@ export class InterlinearController {
       const myGen = ++this.gen;
       const ctrl = new AbortController();
       this.abort = ctrl;
-      void this.analyzePending(myGen, ctrl.signal);
+      void this.analyzePending(myGen, this.generation, ctrl.signal);
     }
   }
 
@@ -188,7 +204,12 @@ export class InterlinearController {
     this.pushCurrentDoc();
     this.pushCachedForCurrentSpans();
     const { glossed, total } = this.counts();
-    this.deps.pushStatus({ busy: this.abort !== undefined, glossed, total });
+    this.deps.pushStatus({
+      busy: this.abort !== undefined,
+      glossed,
+      total,
+      ...(this.lastError ? { message: this.lastError } : {}),
+    });
   }
 
   setMode(mode: InterlinearMode): Promise<void> {
@@ -202,7 +223,15 @@ export class InterlinearController {
   invalidate(): void {
     this.cancelInFlight();
     this.glossCache.clear();
+    this.lastError = undefined;
+    this.generation++;
     if (!this.disposed && this.doc) {
+      this.deps.pushGlosses({
+        generation: this.generation,
+        version: this.doc.version,
+        reset: true,
+        entries: {},
+      });
       void this.updateDoc(this.doc);
     }
   }
@@ -246,7 +275,11 @@ export class InterlinearController {
       }
     }
     if (count > 0) {
-      this.deps.pushGlosses({ version: this.doc.version, entries });
+      this.deps.pushGlosses({
+        generation: this.generation,
+        version: this.doc.version,
+        entries,
+      });
     }
   }
 
@@ -288,12 +321,16 @@ export class InterlinearController {
     let glossed = 0;
     for (const k of keys) {
       const entry = this.glossCache.get(k);
-      if (entry && entry.state !== "loading") glossed++;
+      if (entry && entry.state === "parsed" && entry.readings.length > 0) glossed++;
     }
     return { glossed, total: keys.size };
   }
 
-  private async analyzePending(myGen: number, signal: AbortSignal): Promise<void> {
+  private async analyzePending(
+    myGen: number,
+    myGeneration: number,
+    signal: AbortSignal,
+  ): Promise<void> {
     if (!this.doc) return;
     const docVersion = this.doc.version;
     const ordered = this.uniqueSpanKeys();
@@ -302,7 +339,11 @@ export class InterlinearController {
     const initialCounts = this.counts();
     if (pending.length === 0) {
       if (this.abort?.signal === signal) this.abort = undefined;
-      this.deps.pushStatus({ busy: false, ...initialCounts });
+      this.deps.pushStatus({
+        busy: false,
+        ...initialCounts,
+        ...(this.lastError ? { message: this.lastError } : {}),
+      });
       return;
     }
 
@@ -311,9 +352,16 @@ export class InterlinearController {
     let batchCount = 0;
     let firstError: string | undefined;
 
+    const live = () =>
+      !this.disposed && !signal.aborted && myGen === this.gen && myGeneration === this.generation;
+
     const flush = () => {
-      if (batchCount === 0 || this.disposed || signal.aborted || myGen !== this.gen) return;
-      this.deps.pushGlosses({ version: docVersion, entries: batch });
+      if (batchCount === 0 || !live()) return;
+      this.deps.pushGlosses({
+        generation: myGeneration,
+        version: docVersion,
+        entries: batch,
+      });
       batch = {};
       batchCount = 0;
       this.deps.pushStatus({
@@ -324,23 +372,25 @@ export class InterlinearController {
     };
 
     for (const item of pending) {
-      if (this.disposed || signal.aborted || myGen !== this.gen) return;
+      if (!live()) return;
       const res = await this.deps.analyzeWord(item.project, item.word, signal);
-      if (this.disposed || signal.aborted || myGen !== this.gen) return;
+      if (!live()) return;
       if (!res) continue;
 
       let state: InterlinearWordState;
       if (!res.ok) {
         if (!firstError) firstError = res.error.message;
-        state = { state: "unknown", readings: [], error: res.error.message };
+        this.lastError = firstError;
+        // Engine errors are never cached as unknown so they retry on refresh/scroll/edit.
+        state = { state: "error", readings: [], error: res.error.message };
       } else {
         const ws = this.deps.wsOf(item.project);
         const heads = await this.deps.headwordsOf(item.project, res.value, ws, signal);
-        if (this.disposed || signal.aborted || myGen !== this.gen) return;
+        if (!live()) return;
         state = wordStateFromAnalysis(res.value, ws, heads);
+        this.glossCache.set(item.key, state);
       }
 
-      this.glossCache.set(item.key, state);
       batch[item.key] = state;
       batchCount++;
 
@@ -348,8 +398,9 @@ export class InterlinearController {
     }
 
     flush();
+    if (!firstError) this.lastError = undefined;
     if (this.abort?.signal === signal) this.abort = undefined;
-    if (!this.disposed && myGen === this.gen) {
+    if (!this.disposed && myGen === this.gen && myGeneration === this.generation) {
       this.deps.pushStatus({
         busy: false,
         ...this.counts(),

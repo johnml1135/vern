@@ -1,7 +1,50 @@
 import type { WordAnalysis } from "@vern/engine";
 import type { WsInfo } from "@vern/fieldworks/types";
 import { glossTiersOf, type Headwords, interlinearModels } from "./interlinear.ts";
-import type { InterlinearReading, InterlinearSpan, InterlinearWordState } from "./protocol.ts";
+import type {
+  InterlinearGlossesPayload,
+  InterlinearReading,
+  InterlinearSpan,
+  InterlinearWordState,
+} from "./protocol.ts";
+
+/** State tracked by a webview to apply streamed gloss batches without accepting stale generations. */
+export interface GlossBufferState {
+  generation: number;
+  version: number;
+  glosses: Readonly<Record<string, InterlinearWordState>>;
+}
+
+/**
+ * Applies an incoming `interlinear.glosses` push while discarding stale generations and stale
+ * document versions. A `reset` push replaces prior entries even when the project name is unchanged.
+ */
+export function applyGlossesPayload(
+  current: GlossBufferState,
+  payload: InterlinearGlossesPayload,
+): GlossBufferState {
+  if (payload.generation < current.generation) return current;
+  if (payload.reset) {
+    return {
+      generation: payload.generation,
+      version: current.version,
+      glosses: { ...payload.entries },
+    };
+  }
+  if (payload.version !== current.version) {
+    return payload.generation > current.generation
+      ? { generation: payload.generation, version: current.version, glosses: {} }
+      : current;
+  }
+  return {
+    generation: payload.generation,
+    version: current.version,
+    glosses:
+      payload.generation > current.generation
+        ? { ...payload.entries }
+        : { ...current.glosses, ...payload.entries },
+  };
+}
 
 /** Stable lookup key for one `(project, lang, word)` entry in the interlinear gloss map. */
 export function wordKey(project: string, lang: string | undefined, word: string): string {

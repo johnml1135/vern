@@ -202,4 +202,105 @@ describe("InterlinearView", () => {
     expect(screen.getByText("Open a FieldWorks project to see glosses")).toBeTruthy();
     expect(container.querySelector(".vern-il-sub")).toBeNull();
   });
+
+  it("renders error state with ! and error tooltip instead of ?", () => {
+    const { container } = render(
+      <InterlinearView
+        doc={makeDoc({ mode: "glosses" })}
+        glosses={{
+          [wordKey("swh", "sw", "alikuwa")]: {
+            state: "error",
+            readings: [],
+            error: "engine crashed",
+          },
+        }}
+        status={{ busy: false, glossed: 0, total: 2, message: "engine crashed" }}
+        onSetMode={vi.fn()}
+        onClose={vi.fn()}
+        onEdit={vi.fn()}
+      />,
+    );
+    const errEl = container.querySelector(".vern-il-error");
+    expect(errEl?.textContent).toBe("!");
+    expect(errEl?.getAttribute("title")).toBe("engine crashed");
+    expect(screen.getByText("engine crashed")).toBeTruthy();
+  });
+
+  it("allows clicking raw non-vernacular segments to edit the raw line", () => {
+    const onEdit = vi.fn();
+    render(
+      <InterlinearView
+        doc={makeDoc()}
+        glosses={defaultGlosses}
+        status={defaultStatus}
+        onSetMode={vi.fn()}
+        onClose={vi.fn()}
+        onEdit={onEdit}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: /\\v 1/ }));
+    const input = screen.getByLabelText("Raw text for line 1") as HTMLInputElement;
+    fireEvent.change(input, { target: { value: "\\v 2 alikuwa kitu" } });
+    fireEvent.keyDown(input, { key: "Enter" });
+    fireEvent.blur(input);
+    expect(onEdit).toHaveBeenCalledTimes(1);
+    expect(onEdit).toHaveBeenCalledWith({
+      version: 3,
+      start: 0,
+      end: 17,
+      text: "\\v 2 alikuwa kitu",
+    });
+  });
+
+  it("guards Escape against blur commit and ignores keys during IME composition", () => {
+    const onEdit = vi.fn();
+    render(
+      <InterlinearView
+        doc={makeDoc()}
+        glosses={defaultGlosses}
+        status={defaultStatus}
+        onSetMode={vi.fn()}
+        onClose={vi.fn()}
+        onEdit={onEdit}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "alikuwa" }));
+    const input = screen.getByLabelText("Edit word alikuwa") as HTMLInputElement;
+    fireEvent.change(input, { target: { value: "walikuwa" } });
+    // Composing Enter must not commit
+    fireEvent.keyDown(input, { key: "Enter", isComposing: true });
+    expect(onEdit).not.toHaveBeenCalled();
+    // Escape cancels and subsequent blur must not commit
+    fireEvent.keyDown(input, { key: "Escape" });
+    fireEvent.blur(input);
+    expect(onEdit).not.toHaveBeenCalled();
+  });
+
+  it("debounces scroll visibleLines updates", () => {
+    vi.useFakeTimers();
+    try {
+      const onVisibleLines = vi.fn();
+      const { container } = render(
+        <InterlinearView
+          doc={makeDoc()}
+          glosses={defaultGlosses}
+          status={defaultStatus}
+          onSetMode={vi.fn()}
+          onClose={vi.fn()}
+          onEdit={vi.fn()}
+          onVisibleLines={onVisibleLines}
+        />,
+      );
+      onVisibleLines.mockClear();
+      const scroller = container.querySelector(".vern-il-editor") as HTMLElement;
+      fireEvent.scroll(scroller);
+      fireEvent.scroll(scroller);
+      expect(onVisibleLines).not.toHaveBeenCalled();
+      vi.advanceTimersByTime(120);
+      // Same range as initial mount is deduplicated
+      expect(onVisibleLines).toHaveBeenCalledTimes(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });

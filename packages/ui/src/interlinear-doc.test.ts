@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  applyGlossesPayload,
   buildInterlinearLines,
   splitGlossTokens,
   tokenizeRawSegment,
@@ -7,6 +8,37 @@ import {
   wordStateFromAnalysis,
 } from "./interlinear-doc.ts";
 import { indonesianWs, membaca, membacanya, membacaz, sampleEntries } from "./sample.ts";
+
+describe("applyGlossesPayload", () => {
+  const parsed = { state: "parsed" as const, readings: [{ morph: "a", gloss: "b" }] };
+  const fresh = { state: "parsed" as const, readings: [{ morph: "c", gloss: "d" }] };
+
+  it("drops stale generations and resets cleanly on same-name reload", () => {
+    const start = { generation: 2, version: 5, glosses: { k1: parsed } };
+
+    // Stale pre-reload batch is ignored
+    expect(applyGlossesPayload(start, { generation: 1, version: 5, entries: { k2: fresh } })).toBe(
+      start,
+    );
+
+    // Reset push clears prior entries immediately even on same version
+    const reset = applyGlossesPayload(start, {
+      generation: 3,
+      version: 5,
+      reset: true,
+      entries: {},
+    });
+    expect(reset).toEqual({ generation: 3, version: 5, glosses: {} });
+
+    // Matching generation + version merges streamed batches
+    const m1 = applyGlossesPayload(reset, { generation: 3, version: 5, entries: { k1: parsed } });
+    const m2 = applyGlossesPayload(m1, { generation: 3, version: 5, entries: { k2: fresh } });
+    expect(m2.glosses).toEqual({ k1: parsed, k2: fresh });
+
+    // Stale document version on same generation is dropped
+    expect(applyGlossesPayload(m2, { generation: 3, version: 4, entries: { k3: fresh } })).toBe(m2);
+  });
+});
 
 describe("wordKey", () => {
   it("keeps distinct projects and languages separate", () => {
