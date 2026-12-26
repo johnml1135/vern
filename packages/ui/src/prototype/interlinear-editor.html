@@ -1,0 +1,1637 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Vern Prototype — Live Interlinear View (?variant=A|B|C)</title>
+<!--
+  PROTOTYPE (throwaway — branch prototype-interlinear-editor, NOT for main).
+  Question: Three radically different UI variants for an editable live interlinear view over USFM / FWMD / text files,
+  switchable via ?variant=A|B|C (A: Inline Monospace Elastic Columns, B: Prose Word-Stacks, C: Native Editor + Synced Mirror).
+-->
+<style>
+  :root {
+    --bg: #1e1e1e;
+    --bg-elev: #252526;
+    --bg-hover: #2a2d2e;
+    --bg-active-line: #282c34;
+    --bg-pill: #2d2d30;
+    --border: #3c3c3c;
+    --fg: #d4d4d4;
+    --fg-muted: #8c8c8c;
+    --fg-subtle: #6e7681;
+    --accent: #3794ff;
+    --accent-soft: rgba(55, 148, 255, 0.16);
+    --usfm: #569cd6;
+    --usfm-num: #b5cea8;
+    --morph: #9cdcfe;
+    --gloss: #ce9178;
+    --gloss-gram: #c586c0;
+    --unknown: #f48771;
+    --ambig-bg: rgba(204, 167, 0, 0.18);
+    --ambig-fg: #e2c08d;
+    --gutter-bg: #1e1e1e;
+    --gutter-fg: #6e7681;
+    --font-mono: "Cascadia Code", "JetBrains Mono", "Fira Code", Consolas, "Nirmala UI", "Noto Sans Tamil", monospace;
+    --font-ui: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    --font-prose: Georgia, "Nirmala UI", "Noto Sans Tamil", serif;
+    --switcher-bg: #111318;
+    --switcher-fg: #f3f4f6;
+    --switcher-border: #4b5563;
+  }
+
+  [data-theme="light"] {
+    --bg: #ffffff;
+    --bg-elev: #f3f3f3;
+    --bg-hover: #e8e8e8;
+    --bg-active-line: #f0f6ff;
+    --bg-pill: #eaecef;
+    --border: #d4d4d4;
+    --fg: #1f2328;
+    --fg-muted: #59636e;
+    --fg-subtle: #8c959f;
+    --accent: #005fb8;
+    --accent-soft: rgba(0, 95, 184, 0.11);
+    --usfm: #0000ff;
+    --usfm-num: #098658;
+    --morph: #0451a5;
+    --gloss: #795e26;
+    --gloss-gram: #8250df;
+    --unknown: #cf222e;
+    --ambig-bg: rgba(191, 135, 0, 0.15);
+    --ambig-fg: #9a6700;
+    --gutter-bg: #ffffff;
+    --gutter-fg: #6e7781;
+    --switcher-bg: #1f2328;
+    --switcher-fg: #ffffff;
+    --switcher-border: #57606a;
+  }
+
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0;
+    padding: 0;
+    height: 100%;
+    background: var(--bg);
+    color: var(--fg);
+    font-family: var(--font-ui);
+    font-size: 13px;
+  }
+
+  .app {
+    display: flex;
+    flex-direction: column;
+    height: 100vh;
+    overflow: hidden;
+  }
+
+  /* Top VS Code-style toolbar */
+  .topbar {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 6px 12px;
+    background: var(--bg-elev);
+    border-bottom: 1px solid var(--border);
+    flex-wrap: wrap;
+    user-select: none;
+  }
+
+  .proto-badge {
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    padding: 2px 6px;
+    border-radius: 3px;
+    background: var(--ambig-bg);
+    color: var(--ambig-fg);
+    border: 1px solid var(--ambig-fg);
+  }
+
+  .brand {
+    font-weight: 600;
+    font-size: 13px;
+    margin-right: 4px;
+  }
+
+  .divider {
+    width: 1px;
+    height: 18px;
+    background: var(--border);
+  }
+
+  .seg {
+    display: inline-flex;
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    overflow: hidden;
+    background: var(--bg);
+  }
+
+  .seg button {
+    border: none;
+    background: transparent;
+    color: var(--fg-muted);
+    padding: 4px 10px;
+    font-size: 12px;
+    cursor: pointer;
+    font-family: var(--font-ui);
+    border-right: 1px solid var(--border);
+  }
+  .seg button:last-child { border-right: none; }
+  .seg button:hover { background: var(--bg-hover); color: var(--fg); }
+  .seg button.active {
+    background: var(--accent);
+    color: #fff;
+    font-weight: 600;
+  }
+
+  .select-file {
+    background: var(--bg);
+    color: var(--fg);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    padding: 4px 8px;
+    font-size: 12px;
+    font-family: var(--font-ui);
+  }
+
+  .btn {
+    background: var(--bg);
+    color: var(--fg);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    padding: 4px 9px;
+    font-size: 12px;
+    cursor: pointer;
+    font-family: var(--font-ui);
+  }
+  .btn:hover { background: var(--bg-hover); }
+  .btn.active { border-color: var(--accent); color: var(--accent); background: var(--accent-soft); }
+
+  .spacer { flex: 1; }
+
+  .hint-strip {
+    font-size: 11px;
+    color: var(--fg-muted);
+    padding: 5px 14px;
+    background: var(--bg-elev);
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    flex-wrap: wrap;
+  }
+  .hint-strip code {
+    font-family: var(--font-mono);
+    font-size: 11px;
+    background: var(--bg-pill);
+    padding: 1px 4px;
+    border-radius: 3px;
+  }
+
+  .workspace {
+    flex: 1;
+    display: flex;
+    min-height: 0;
+    overflow: hidden;
+    position: relative;
+  }
+
+  .main-stage {
+    flex: 1;
+    min-width: 0;
+    overflow: auto;
+    padding-bottom: 72px; /* room for floating variant bar */
+  }
+
+  /* =========================================================
+     VARIANT A: Inline Monospace Editor with Elastic Columns
+     ========================================================= */
+  .va-editor {
+    font-family: var(--font-mono);
+    font-size: 14px;
+    padding: 10px 0 40px 0;
+    min-height: 100%;
+  }
+
+  .va-line {
+    display: flex;
+    align-items: flex-start;
+    padding: 2px 16px 2px 0;
+    border-left: 2px solid transparent;
+    transition: background 80ms;
+  }
+  .va-line.active {
+    background: var(--bg-active-line);
+    border-left-color: var(--accent);
+  }
+  .va-line.has-rows {
+    padding-top: 5px;
+    padding-bottom: 7px;
+  }
+
+  .va-gutter {
+    width: 48px;
+    flex-shrink: 0;
+    text-align: right;
+    padding-right: 14px;
+    color: var(--gutter-fg);
+    user-select: none;
+    line-height: 22px;
+    font-size: 12px;
+  }
+
+  .va-content {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    row-gap: 8px;
+    line-height: 22px;
+  }
+
+  /* Plain/marker/non-vernacular chunk on the line */
+  .va-raw {
+    display: inline-block;
+    white-space: pre;
+    line-height: 22px;
+    outline: none;
+    border-radius: 2px;
+  }
+  .va-raw:focus {
+    background: var(--accent-soft);
+    box-shadow: 0 0 0 1px var(--accent);
+  }
+  .va-raw.usfm-tag { color: var(--usfm); font-weight: 600; }
+  .va-raw.usfm-num { color: var(--usfm-num); font-weight: 600; }
+  .va-raw.muted-text { color: var(--fg-muted); }
+
+  /* Elastic interlinear word column */
+  .va-word-col {
+    display: inline-flex;
+    flex-direction: column;
+    align-items: flex-start;
+    margin-right: 0.65ch;
+    padding: 0 2px;
+    border-radius: 3px;
+    vertical-align: top;
+  }
+  .va-word-col:focus-within {
+    background: var(--accent-soft);
+    box-shadow: 0 0 0 1px var(--accent);
+  }
+
+  .va-surface {
+    display: inline-block;
+    min-width: 1ch;
+    line-height: 22px;
+    outline: none;
+    white-space: pre;
+    color: var(--fg);
+  }
+  .va-surface.unknown {
+    text-decoration: underline wavy var(--unknown);
+    text-underline-offset: 3px;
+  }
+
+  .va-subrow {
+    font-size: 11px;
+    line-height: 15px;
+    white-space: nowrap;
+    user-select: none;
+    letter-spacing: 0.01em;
+  }
+  .va-subrow.morph { color: var(--morph); }
+  .va-subrow.gloss { color: var(--gloss); }
+  .va-subrow.unknown-lbl { color: var(--unknown); opacity: 0.85; font-style: italic; }
+
+  .ambig-btn {
+    display: inline-block;
+    margin-left: 3px;
+    padding: 0 4px;
+    font-size: 9.5px;
+    line-height: 13px;
+    border-radius: 8px;
+    background: var(--ambig-bg);
+    color: var(--ambig-fg);
+    border: none;
+    cursor: pointer;
+    vertical-align: 1px;
+    font-family: var(--font-ui);
+    font-weight: 700;
+  }
+  .ambig-btn:hover { filter: brightness(1.15); }
+
+  .va-add-end {
+    display: inline-block;
+    min-width: 24px;
+    height: 22px;
+    cursor: text;
+    color: transparent;
+  }
+
+  /* =========================================================
+     VARIANT B: Prose Word-Stacks (Manuscript Flow)
+     ========================================================= */
+  .vb-shell {
+    max-width: 920px;
+    margin: 0 auto;
+    padding: 20px 28px 60px 28px;
+  }
+
+  .vb-toolbar {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-bottom: 16px;
+    padding-bottom: 10px;
+    border-bottom: 1px solid var(--border);
+    font-size: 12px;
+    color: var(--fg-muted);
+  }
+
+  .vb-chapter {
+    font-size: 26px;
+    font-weight: 700;
+    color: var(--accent);
+    margin: 18px 0 8px 0;
+    font-family: var(--font-ui);
+  }
+
+  .vb-heading {
+    font-size: 17px;
+    font-weight: 600;
+    margin: 14px 0 10px 0;
+    color: var(--fg);
+  }
+
+  .vb-meta {
+    font-family: var(--font-mono);
+    font-size: 11.5px;
+    color: var(--fg-subtle);
+    background: var(--bg-elev);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    padding: 4px 8px;
+    margin-bottom: 10px;
+    display: inline-block;
+  }
+
+  .vb-para {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    row-gap: 14px;
+    column-gap: 6px;
+    margin: 0 0 18px 0;
+    padding: 10px 12px;
+    border-radius: 6px;
+    border: 1px solid transparent;
+    line-height: 1.4;
+  }
+  .vb-para.active {
+    background: var(--bg-active-line);
+    border-color: var(--border);
+  }
+
+  .vb-verse-pill {
+    font-family: var(--font-ui);
+    font-size: 10.5px;
+    font-weight: 700;
+    color: var(--accent);
+    background: var(--accent-soft);
+    border-radius: 10px;
+    padding: 1px 6px;
+    margin-top: 3px;
+    margin-right: 2px;
+    user-select: none;
+  }
+
+  .vb-raw-pill {
+    font-family: var(--font-mono);
+    font-size: 11.5px;
+    color: var(--usfm);
+    background: var(--bg-pill);
+    border-radius: 4px;
+    padding: 2px 5px;
+    margin-top: 1px;
+  }
+
+  .vb-prose-plain {
+    font-family: var(--font-prose);
+    font-size: 16px;
+    color: var(--fg-muted);
+    padding-top: 1px;
+    outline: none;
+  }
+
+  .vb-stack {
+    display: inline-flex;
+    flex-direction: column;
+    align-items: flex-start;
+    padding: 2px 5px 4px 5px;
+    border-radius: 5px;
+    border: 1px solid transparent;
+    transition: background 80ms, border-color 80ms;
+  }
+  .vb-stack:hover {
+    background: var(--bg-hover);
+  }
+  .vb-stack:focus-within {
+    background: var(--accent-soft);
+    border-color: var(--accent);
+  }
+
+  .vb-word {
+    font-family: var(--font-prose);
+    font-size: 17px;
+    line-height: 24px;
+    color: var(--fg);
+    outline: none;
+    white-space: pre;
+    min-width: 1ch;
+  }
+  .vb-word.unknown {
+    text-decoration: underline wavy var(--unknown);
+    text-underline-offset: 4px;
+  }
+
+  .vb-morph {
+    font-family: var(--font-mono);
+    font-size: 11px;
+    line-height: 15px;
+    color: var(--morph);
+    margin-top: 2px;
+    white-space: nowrap;
+  }
+  .vb-gloss {
+    font-family: var(--font-ui);
+    font-size: 11.5px;
+    line-height: 15px;
+    color: var(--gloss);
+    font-style: italic;
+    margin-top: 1px;
+    white-space: nowrap;
+  }
+  .vb-gloss.unknown-lbl { color: var(--unknown); }
+
+  .vb-raw-strip {
+    margin-top: 10px;
+    padding: 8px 10px;
+    background: var(--bg-elev);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .vb-raw-strip label {
+    font-size: 11px;
+    color: var(--fg-muted);
+    white-space: nowrap;
+  }
+  .vb-raw-strip input {
+    flex: 1;
+    background: var(--bg);
+    color: var(--fg);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    padding: 5px 8px;
+    font-family: var(--font-mono);
+    font-size: 12.5px;
+  }
+
+  /* =========================================================
+     VARIANT C: Native Plain-Text Editor + Synced Interlinear
+     ========================================================= */
+  .vc-split {
+    display: flex;
+    height: 100%;
+    min-height: 0;
+  }
+  .vc-split.stacked {
+    flex-direction: column;
+  }
+
+  .vc-pane {
+    flex: 1;
+    min-width: 0;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+  }
+  .vc-pane + .vc-pane {
+    border-left: 1px solid var(--border);
+  }
+  .vc-split.stacked .vc-pane + .vc-pane {
+    border-left: none;
+    border-top: 1px solid var(--border);
+  }
+
+  .vc-pane-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 5px 12px;
+    font-size: 11px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: var(--fg-muted);
+    background: var(--bg-elev);
+    border-bottom: 1px solid var(--border);
+    user-select: none;
+  }
+
+  .vc-textarea {
+    flex: 1;
+    width: 100%;
+    resize: none;
+    border: none;
+    outline: none;
+    background: var(--bg);
+    color: var(--fg);
+    font-family: var(--font-mono);
+    font-size: 14px;
+    line-height: 22px;
+    padding: 12px 16px 80px 16px;
+    tab-size: 2;
+  }
+
+  .vc-mirror {
+    flex: 1;
+    overflow: auto;
+    padding: 10px 0 80px 0;
+    font-family: var(--font-mono);
+    font-size: 14px;
+  }
+
+  .vc-word-btn {
+    display: inline-flex;
+    flex-direction: column;
+    align-items: flex-start;
+    margin-right: 0.65ch;
+    padding: 1px 3px;
+    border-radius: 3px;
+    cursor: pointer;
+    border: 1px solid transparent;
+    background: transparent;
+    text-align: left;
+    font-family: inherit;
+  }
+  .vc-word-btn:hover {
+    background: var(--bg-hover);
+    border-color: var(--border);
+  }
+  .vc-word-btn.caret-word {
+    background: var(--accent-soft);
+    border-color: var(--accent);
+  }
+
+  /* State drawer (Rule 5: Surface the state) */
+  .state-drawer {
+    width: 310px;
+    flex-shrink: 0;
+    background: var(--bg-elev);
+    border-left: 1px solid var(--border);
+    padding: 12px;
+    overflow: auto;
+    font-size: 12px;
+    padding-bottom: 72px;
+  }
+  .state-drawer h3 {
+    margin: 0 0 8px 0;
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: var(--fg-muted);
+  }
+  .state-kv {
+    display: grid;
+    grid-template-columns: 112px 1fr;
+    gap: 4px 8px;
+    margin-bottom: 12px;
+  }
+  .state-kv .k { color: var(--fg-muted); }
+  .state-kv .v { font-family: var(--font-mono); font-size: 11.5px; word-break: break-word; }
+  .state-raw {
+    font-family: var(--font-mono);
+    font-size: 11px;
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    padding: 8px;
+    white-space: pre-wrap;
+    max-height: 260px;
+    overflow: auto;
+  }
+
+  /* Floating bottom variant switcher (prototype/UI.md) */
+  .proto-switcher {
+    position: fixed;
+    bottom: 14px;
+    left: 50%;
+    transform: translateX(-50%);
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    padding: 6px 10px;
+    background: var(--switcher-bg);
+    color: var(--switcher-fg);
+    border: 1px solid var(--switcher-border);
+    border-radius: 999px;
+    box-shadow: 0 8px 28px rgba(0, 0, 0, 0.38);
+    z-index: 9999;
+    user-select: none;
+    font-size: 12.5px;
+  }
+  .proto-switcher button {
+    width: 26px;
+    height: 26px;
+    border-radius: 50%;
+    border: 1px solid var(--switcher-border);
+    background: rgba(255, 255, 255, 0.08);
+    color: var(--switcher-fg);
+    cursor: pointer;
+    font-size: 13px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .proto-switcher button:hover {
+    background: var(--accent);
+    border-color: var(--accent);
+  }
+  .proto-switcher .label {
+    font-weight: 600;
+    padding: 0 6px;
+    white-space: nowrap;
+  }
+  .proto-switcher .sub {
+    font-size: 10.5px;
+    opacity: 0.72;
+    margin-left: 4px;
+    font-weight: 400;
+  }
+</style>
+</head>
+<body>
+<div class="app" id="app">
+  <div class="topbar">
+    <span class="proto-badge">Prototype</span>
+    <span class="brand">Vern Interlinear View</span>
+    <div class="divider"></div>
+
+    <select class="select-file" id="sampleSelect" title="Switch document sample">
+      <option value="swh-usfm">41MRK_swh.usfm (Swahili USFM)</option>
+      <option value="tam-usfm">41MRK_tam.usfm (Tamil USFM)</option>
+      <option value="fwmd">story.fw.md (Mixed FWMD)</option>
+    </select>
+
+    <div class="seg" id="modeSeg" role="group" aria-label="Interlinear rows">
+      <button data-mode="glosses">Glosses</button>
+      <button data-mode="morphemes">Morphemes</button>
+      <button data-mode="both" class="active">Both</button>
+      <button data-mode="none">Text only</button>
+    </div>
+
+    <div class="spacer"></div>
+
+    <button class="btn" id="themeBtn" title="Toggle VS Code Light / Dark Modern">Light theme</button>
+    <button class="btn" id="resetBtn" title="Reset edits to original sample">Reset text</button>
+    <button class="btn" id="stateBtn" title="Show live prototype state">State</button>
+  </div>
+
+  <div class="hint-strip" id="hintStrip"></div>
+
+  <div class="workspace">
+    <div class="main-stage" id="stage"></div>
+    <aside class="state-drawer" id="stateDrawer" style="display:none;"></aside>
+  </div>
+</div>
+
+<!-- Floating bottom variant switcher per prototype/UI.md -->
+<div class="proto-switcher" role="region" aria-label="Prototype variant switcher">
+  <button id="prevVariant" title="Previous variant (Left arrow outside inputs)">←</button>
+  <span class="label" id="variantLabel">A (Inline Monospace Grid)</span>
+  <button id="nextVariant" title="Next variant (Right arrow outside inputs)">→</button>
+</div>
+
+<script>
+(() => {
+  /* =====================================================================
+     1. SAMPLE DOCUMENTS (real USFM + FWMD)
+     ===================================================================== */
+  const SAMPLES = {
+    "swh-usfm": {
+      name: "41MRK_swh.usfm",
+      lang: "swh",
+      format: "usfm",
+      text: [
+        "\\id MRK Swahili Sample",
+        "\\c 1",
+        "\\s1 Watoto na nyumba",
+        "\\p",
+        "\\v 1 Watoto walikwenda nyumbani, wakaona mtu mwema.",
+        "\\v 2 Mwalimu alisema, \\f + \\fr 1:2 \\ft Footnote in English stays unglossed. \\f* \"Nitasoma vitabu vyote nyumbani.\"",
+        "\\v 3 Wanafunzi wanakwenda shuleni, na aliona panda ndogo.",
+        "\\v 4 Tutaandika barua nzuri kwa watu wetu."
+      ].join("\n")
+    },
+    "tam-usfm": {
+      name: "41MRK_tam.usfm",
+      lang: "tam",
+      format: "usfm",
+      text: [
+        "\\id MRK Tamil Sample",
+        "\\c 1",
+        "\\s1 நல்ல மனிதர்கள்",
+        "\\p",
+        "\\v 1 அவர்கள் வீட்டில் சென்றார்கள், நல்ல மனிதர்கள் வந்தார்கள்.",
+        "\\v 2 அவன் நடக்கிறான், \\f + \\fr 1:2 \\ft Analysis-language note is not glossed. \\f* பெரிய புத்தகம் படி சொன்னான்.",
+        "\\v 3 மனிதன் வீட்டுக்கு வந்தான், அவர்களைப் பார்த்தான்."
+      ].join("\n")
+    },
+    "fwmd": {
+      name: "story.fw.md",
+      lang: "swh",
+      format: "fwmd",
+      text: [
+        "---",
+        "fwmd: 1",
+        "vernacular: swh",
+        "analysis: en",
+        "---",
+        "",
+        "In Swahili narrative prose, [watoto walikwenda nyumbani]{lang=swh} shows subject and tense prefixes on the verb.",
+        "",
+        "When the teacher speaks: [mwalimu alisema nitasoma vitabu]{lang=swh}, only the vernacular words get interlinear rows.",
+        "",
+        "Try editing [aliona panda]{lang=swh} or typing [ninaona nyumbani]{lang=swh} to watch glosses update live."
+      ].join("\n")
+    }
+  };
+
+  /* =====================================================================
+     2. MINIATURE LIVE MORPHOLOGICAL ANALYZER (Swahili + Tamil)
+     ===================================================================== */
+  const SWH_LEX = {
+    "mtoto":   [{ morph: "m-toto", gloss: "CL1-child" }],
+    "watoto":  [{ morph: "wa-toto", gloss: "CL2-child" }],
+    "mtu":     [{ morph: "m-tu", gloss: "CL1-person" }],
+    "watu":    [{ morph: "wa-tu", gloss: "CL2-person" }],
+    "mwalimu": [{ morph: "m-walimu", gloss: "CL1-teacher" }],
+    "walimu":  [{ morph: "wa-walimu", gloss: "CL2-teacher" }],
+    "mwanafunzi": [{ morph: "mw-anafunzi", gloss: "CL1-student" }],
+    "wanafunzi":  [{ morph: "wa-nafunzi", gloss: "CL2-student" }],
+    "nyumba":  [{ morph: "nyumba", gloss: "house" }],
+    "nyumbani":[{ morph: "nyumba-ni", gloss: "house-LOC" }],
+    "shule":   [{ morph: "shule", gloss: "school" }],
+    "shuleni": [{ morph: "shule-ni", gloss: "school-LOC" }],
+    "kitabu":  [{ morph: "ki-tabu", gloss: "CL7-book" }],
+    "vitabu":  [{ morph: "vi-tabu", gloss: "CL8-book" }],
+    "barua":   [{ morph: "barua", gloss: "letter" }],
+    "mwema":   [{ morph: "mw-ema", gloss: "CL1-good" }],
+    "wema":    [{ morph: "w-ema", gloss: "CL2-good" }],
+    "nzuri":   [{ morph: "n-zuri", gloss: "CL9-good" }],
+    "ndogo":   [{ morph: "n-dogo", gloss: "CL9-small" }],
+    "vyote":   [{ morph: "vy-ote", gloss: "CL8-all" }],
+    "wetu":    [{ morph: "w-etu", gloss: "CL2-1PL.POSS" }],
+    "na":      [{ morph: "na", gloss: "and" }],
+    "kwa":     [{ morph: "kwa", gloss: "to/for" }],
+    "panda":   [
+      { morph: "pand-a", gloss: "climb-FV" },
+      { morph: "pand-a", gloss: "plant-FV" }
+    ],
+    "aliona":  [
+      { morph: "a-li-on-a", gloss: "3SG-PST-see-FV" },
+      { morph: "a-li-on-a", gloss: "3SG-PST-feel-FV" }
+    ]
+  };
+
+  const SWH_SUBJ = [
+    ["ni", "1SG"], ["u", "2SG"], ["a", "3SG"],
+    ["tu", "1PL"], ["m", "2PL"], ["wa", "3PL"]
+  ];
+  const SWH_TENSE = [
+    ["na", "PRS"], ["li", "PST"], ["ta", "FUT"], ["me", "PRF"], ["ka", "CONS"]
+  ];
+  const SWH_OBJ = [
+    ["ni", "1SG.OBJ"], ["ku", "2SG.OBJ"], ["m", "3SG.OBJ"],
+    ["tu", "1PL.OBJ"], ["wa", "3PL.OBJ"]
+  ];
+  const SWH_ROOTS = {
+    "kwend": "go", "end": "go", "sem": "say", "som": "read",
+    "on": "see", "andik": "write", "pand": "climb", "fik": "arrive",
+    "let": "bring", "pend": "love", "jeng": "build", "pik": "cook"
+  };
+
+  const TAM_LEX = {
+    "நல்ல":       [{ morph: "நல்ல", gloss: "good" }],
+    "பெரிய":      [{ morph: "பெரிய", gloss: "big" }],
+    "புத்தகம்":    [{ morph: "புத்தகம்", gloss: "book" }],
+    "மனிதன்":     [{ morph: "மனிதன்", gloss: "person.SG" }],
+    "மனிதர்கள்":   [{ morph: "மனிதர்-கள்", gloss: "person-PL" }],
+    "அவன்":       [{ morph: "அவன்", gloss: "3SG.M" }],
+    "அவர்கள்":     [{ morph: "அவர்-கள்", gloss: "3PL" }],
+    "அவர்களைப்":   [{ morph: "அவர்-கள்-ஐ", gloss: "3PL-ACC" }],
+    "அவர்களை":    [{ morph: "அவர்-கள்-ஐ", gloss: "3PL-ACC" }],
+    "வீடு":        [{ morph: "வீடு", gloss: "house" }],
+    "வீட்டில்":     [{ morph: "வீட்ட-ில்", gloss: "house-LOC" }],
+    "வீட்டுக்கு":   [{ morph: "வீட்டு-க்கு", gloss: "house-DAT" }],
+    "சென்றான்":    [{ morph: "சென்-ற-ான்", gloss: "go-PST-3SG.M" }],
+    "சென்றார்கள்":  [{ morph: "சென்-ற-ார்கள்", gloss: "go-PST-3PL" }],
+    "வந்தான்":     [{ morph: "வந்-த-ான்", gloss: "come-PST-3SG.M" }],
+    "வந்தார்கள்":   [{ morph: "வந்-த-ார்கள்", gloss: "come-PST-3PL" }],
+    "நடக்கிறான்":  [{ morph: "நட-க்கிற-ான்", gloss: "walk-PRS-3SG.M" }],
+    "நடக்கிறார்கள்":[{ morph: "நட-க்கிற-ார்கள்", gloss: "walk-PRS-3PL" }],
+    "சொன்னான்":    [{ morph: "சொன்-ன-ான்", gloss: "say-PST-3SG.M" }],
+    "பார்த்தான்":  [{ morph: "பார்-த்த-ான்", gloss: "see-PST-3SG.M" }],
+    "பார்த்தார்கள்":[{ morph: "பார்-த்த-ார்கள்", gloss: "see-PST-3PL" }],
+    "படி": [
+      { morph: "படி", gloss: "read.IMP" },
+      { morph: "படி", gloss: "step/measure" }
+    ]
+  };
+
+  function analyzeWord(surface, lang) {
+    const clean = surface.replace(/^[\s"'“”‘’(\[«]+|[\s"'“”‘’.,;:!?)\]»]+$/g, "");
+    if (!clean) return null;
+
+    if (lang === "tam") {
+      if (TAM_LEX[clean]) return TAM_LEX[clean];
+      // Productive Tamil suffix check for live typing
+      const tamSuffixes = [
+        ["கள்", "PL"], ["ில்", "LOC"], ["க்கு", "DAT"], ["ஐ", "ACC"],
+        ["ான்", "3SG.M"], ["ாள்", "3SG.F"], ["ார்கள்", "3PL"]
+      ];
+      for (const [suf, gl] of tamSuffixes) {
+        if (clean.endsWith(suf) && clean.length > suf.length + 1) {
+          const stem = clean.slice(0, -suf.length);
+          const base = TAM_LEX[stem]?.[0];
+          if (base) return [{ morph: `${base.morph}-${suf}`, gloss: `${base.gloss}-${gl}` }];
+        }
+      }
+      return [];
+    }
+
+    const low = clean.toLowerCase();
+    if (SWH_LEX[low]) return SWH_LEX[low];
+
+    // Productive Swahili locative -ni
+    if (low.endsWith("ni") && SWH_LEX[low.slice(0, -2)]) {
+      const b = SWH_LEX[low.slice(0, -2)][0];
+      return [{ morph: `${b.morph}-ni`, gloss: `${b.gloss}-LOC` }];
+    }
+
+    // Productive Swahili verb parser: SUBJ + TENSE + (OBJ) + ROOT + a
+    if (low.endsWith("a") && low.length >= 4) {
+      const body = low.slice(0, -1);
+      for (const [sp, sgl] of SWH_SUBJ) {
+        if (!body.startsWith(sp)) continue;
+        const r1 = body.slice(sp.length);
+        for (const [tp, tgl] of SWH_TENSE) {
+          if (!r1.startsWith(tp)) continue;
+          const r2 = r1.slice(tp.length);
+          if (SWH_ROOTS[r2]) {
+            const out = [{ morph: `${sp}-${tp}-${r2}-a`, gloss: `${sgl}-${tgl}-${SWH_ROOTS[r2]}-FV` }];
+            if (r2 === "on") out.push({ morph: `${sp}-${tp}-${r2}-a`, gloss: `${sgl}-${tgl}-feel-FV` });
+            return out;
+          }
+          for (const [op, ogl] of SWH_OBJ) {
+            if (r2.startsWith(op) && SWH_ROOTS[r2.slice(op.length)]) {
+              const rt = r2.slice(op.length);
+              return [{ morph: `${sp}-${tp}-${op}-${rt}-a`, gloss: `${sgl}-${tgl}-${ogl}-${SWH_ROOTS[rt]}-FV` }];
+            }
+          }
+        }
+      }
+    }
+    return [];
+  }
+
+  /* =====================================================================
+     3. TOKENIZER FOR USFM & FWMD LINES (leaves markers & non-vern unglossed)
+     ===================================================================== */
+  function tokenizeLine(line, format, lang, lineIdx, inFrontMatter) {
+    if (format === "fwmd") {
+      if (inFrontMatter) return [{ kind: "raw", text: line, cls: "muted-text" }];
+      const out = [];
+      const spanRe = /(\[)([^\]]+)(\]\{lang=([a-zA-Z0-9_-]+)\})/g;
+      let last = 0;
+      let m;
+      while ((m = spanRe.exec(line)) !== null) {
+        if (m.index > last) out.push({ kind: "raw", text: line.slice(last, m.index), cls: "muted-text" });
+        out.push({ kind: "raw", text: m[1], cls: "usfm-tag" });
+        const innerLang = m[4];
+        const inner = m[2];
+        if (innerLang === lang) {
+          tokenizeVernacular(inner, lang, out);
+        } else {
+          out.push({ kind: "raw", text: inner, cls: "muted-text" });
+        }
+        out.push({ kind: "raw", text: m[3], cls: "usfm-tag" });
+        last = spanRe.lastIndex;
+      }
+      if (last < line.length) out.push({ kind: "raw", text: line.slice(last), cls: "muted-text" });
+      return out.length ? out : [{ kind: "raw", text: "", cls: "muted-text" }];
+    }
+
+    // USFM format
+    if (/^\\(?:id|h|toc\d|mt\d|c)\b/.test(line)) {
+      const m = /^(\\[a-z0-9*]+)(\s+.*)?$/i.exec(line);
+      if (m) {
+        const res = [{ kind: "raw", text: m[1], cls: "usfm-tag" }];
+        if (m[2]) res.push({ kind: "raw", text: m[2], cls: /^\\c\b/.test(m[1]) ? "usfm-num" : "muted-text" });
+        return res;
+      }
+    }
+    if (/^\\p\s*$/.test(line)) {
+      return [{ kind: "raw", text: line, cls: "usfm-tag" }];
+    }
+
+    // Walk footnotes \f ... \f*, verse numbers \v 12, markers \s1, and vernacular words
+    const out = [];
+    const re = /(\\f\b[\s\S]*?\\f\*)|(\\v\s+\d+(?:-\d+)?\s*)|(\\[a-z0-9*]+\s*)/gi;
+    let last = 0;
+    let m;
+    while ((m = re.exec(line)) !== null) {
+      if (m.index > last) tokenizeVernacular(line.slice(last, m.index), lang, out);
+      if (m[1]) {
+        out.push({ kind: "raw", text: m[1], cls: "muted-text" });
+      } else if (m[2]) {
+        const vm = /^(\\v\s+)(\d+(?:-\d+)?)(\s*)$/.exec(m[2]);
+        out.push({ kind: "raw", text: vm[1], cls: "usfm-tag" });
+        out.push({ kind: "raw", text: vm[2], cls: "usfm-num" });
+        if (vm[3]) out.push({ kind: "raw", text: vm[3], cls: "" });
+      } else if (m[3]) {
+        out.push({ kind: "raw", text: m[3], cls: "usfm-tag" });
+      }
+      last = re.lastIndex;
+    }
+    if (last < line.length) tokenizeVernacular(line.slice(last), lang, out);
+    return out.length ? out : [{ kind: "raw", text: "", cls: "" }];
+  }
+
+  function tokenizeVernacular(text, lang, out) {
+    const wordRe = /(\s+)|([^\s]+)/g;
+    let m;
+    while ((m = wordRe.exec(text)) !== null) {
+      if (m[1]) {
+        out.push({ kind: "space", text: m[1] });
+      } else {
+        const tok = m[2];
+        const analyses = analyzeWord(tok, lang);
+        if (analyses === null) {
+          out.push({ kind: "raw", text: tok, cls: "" });
+        } else {
+          out.push({ kind: "word", text: tok, analyses });
+        }
+      }
+    }
+  }
+
+  function parseDocument(text, format, lang) {
+    const lines = text.split("\n");
+    let inFM = false;
+    let fmDone = false;
+    let wordCount = 0;
+    let parsedCount = 0;
+    let ambigCount = 0;
+    const parsedLines = lines.map((line, i) => {
+      if (format === "fwmd" && !fmDone) {
+        if (i === 0 && line.trim() === "---") { inFM = true; }
+        else if (inFM && line.trim() === "---") {
+          const toks = tokenizeLine(line, format, lang, i, true);
+          inFM = false; fmDone = true;
+          return { line, lineIdx: i, tokens: toks, hasWords: false };
+        }
+      }
+      const tokens = tokenizeLine(line, format, lang, i, inFM);
+      let hasWords = false;
+      for (const t of tokens) {
+        if (t.kind === "word") {
+          hasWords = true;
+          wordCount++;
+          if (t.analyses.length > 0) parsedCount++;
+          if (t.analyses.length > 1) ambigCount++;
+        }
+      }
+      return { line, lineIdx: i, tokens, hasWords };
+    });
+    return { lines: parsedLines, stats: { wordCount, parsedCount, ambigCount, lineCount: lines.length } };
+  }
+
+  /* =====================================================================
+     4. APPLICATION STATE + URL ?variant= SYNC
+     ===================================================================== */
+  const VARIANTS = [
+    { key: "A", name: "Inline Monospace Grid" },
+    { key: "B", name: "Prose Word-Stacks" },
+    { key: "C", name: "Native Editor + Synced View" }
+  ];
+
+  function readInitialVariant() {
+    const p = new URLSearchParams(window.location.search).get("variant");
+    if (p && VARIANTS.some(v => v.key === p.toUpperCase())) return p.toUpperCase();
+    const h = window.location.hash.replace(/^#variant=/i, "").toUpperCase();
+    if (VARIANTS.some(v => v.key === h)) return h;
+    return "A";
+  }
+
+  const state = {
+    variant: readInitialVariant(),
+    sampleKey: "swh-usfm",
+    text: SAMPLES["swh-usfm"].text,
+    mode: "both", // glosses | morphemes | both | none
+    theme: "dark",
+    showState: false,
+    activeLine: 4,
+    activeOffset: 0,
+    vbShowRawMarkers: false,
+    vcStacked: false,
+    readingChoice: new Map(), // wordKey -> reading index
+    lastParseMs: 0
+  };
+
+  function setVariant(key) {
+    state.variant = key;
+    try {
+      const url = new URL(window.location.href);
+      url.searchParams.set("variant", key);
+      window.history.replaceState(null, "", url.toString());
+    } catch {
+      window.location.hash = `variant=${key}`;
+    }
+    render();
+  }
+
+  function cycleVariant(delta) {
+    const idx = VARIANTS.findIndex(v => v.key === state.variant);
+    const next = VARIANTS[(idx + delta + VARIANTS.length) % VARIANTS.length];
+    setVariant(next.key);
+  }
+
+  function chosenReading(word, analyses) {
+    if (!analyses || analyses.length === 0) return null;
+    const idx = (state.readingChoice.get(word.toLowerCase()) ?? 0) % analyses.length;
+    return { reading: analyses[idx], idx, total: analyses.length };
+  }
+
+  function cycleReading(word) {
+    const key = word.toLowerCase();
+    state.readingChoice.set(key, (state.readingChoice.get(key) ?? 0) + 1);
+    render();
+  }
+
+  /* Rebuild a single line when one token's text is edited in Variant A / B */
+  function replaceTokenInLine(lineIdx, tokIdx, newText, parsed) {
+    const lines = state.text.split("\n");
+    const toks = parsed.lines[lineIdx].tokens;
+    const rebuilt = toks.map((t, i) => (i === tokIdx ? newText : t.text)).join("");
+    lines[lineIdx] = rebuilt;
+    state.text = lines.join("\n");
+    state.activeLine = lineIdx;
+  }
+
+  /* =====================================================================
+     5. RENDERERS FOR VARIANTS A, B, C
+     ===================================================================== */
+  const stage = document.getElementById("stage");
+  const hintStrip = document.getElementById("hintStrip");
+  const stateDrawer = document.getElementById("stateDrawer");
+
+  function renderSubrows(tok, isProse) {
+    if (state.mode === "none") return "";
+    const chosen = chosenReading(tok.text, tok.analyses);
+    const showMorph = state.mode === "morphemes" || state.mode === "both";
+    const showGloss = state.mode === "glosses" || state.mode === "both";
+
+    if (!chosen) {
+      const cls = isProse ? "vb-gloss unknown-lbl" : "va-subrow unknown-lbl";
+      return `<span class="${cls}">?</span>`;
+    }
+
+    let html = "";
+    const ambigBadge = chosen.total > 1
+      ? `<button class="ambig-btn" data-cycle="${escapeAttr(tok.text)}" title="Multiple parses (${chosen.idx + 1}/${chosen.total}) — click to cycle">${chosen.idx + 1}/${chosen.total}</button>`
+      : "";
+
+    if (showMorph) {
+      html += `<span class="${isProse ? "vb-morph" : "va-subrow morph"}">${escapeHtml(chosen.reading.morph)}${!showGloss ? ambigBadge : ""}</span>`;
+    }
+    if (showGloss) {
+      html += `<span class="${isProse ? "vb-gloss" : "va-subrow gloss"}">${escapeHtml(chosen.reading.gloss)}${ambigBadge}</span>`;
+    }
+    return html;
+  }
+
+  function renderVariantA(parsed) {
+    hintStrip.innerHTML = `<strong>Variant A — Inline Monospace Grid:</strong> Click any word to edit it directly (try changing <code>walikwenda</code> → <code>ninakwenda</code> or <code>vitabu</code> → <code>kitabu</code>). Wider glosses automatically widen spacing to the next word. Press <code>Enter</code> or blur to re-tokenize multi-word edits.`;
+
+    const wrap = document.createElement("div");
+    wrap.className = "va-editor";
+
+    parsed.lines.forEach((pl, lineIdx) => {
+      const row = document.createElement("div");
+      row.className = `va-line${lineIdx === state.activeLine ? " active" : ""}${pl.hasWords && state.mode !== "none" ? " has-rows" : ""}`;
+      row.dataset.line = String(lineIdx);
+
+      const gutter = document.createElement("div");
+      gutter.className = "va-gutter";
+      gutter.textContent = String(lineIdx + 1);
+      row.appendChild(gutter);
+
+      const content = document.createElement("div");
+      content.className = "va-content";
+
+      pl.tokens.forEach((tok, tokIdx) => {
+        if (tok.kind === "space") {
+          // Only render literal space if previous wasn't already a spaced word column
+          const prev = pl.tokens[tokIdx - 1];
+          if (prev && prev.kind === "word" && tok.text === " ") return;
+          const sp = document.createElement("span");
+          sp.className = "va-raw";
+          sp.textContent = tok.text;
+          content.appendChild(sp);
+          return;
+        }
+        if (tok.kind === "raw") {
+          const sp = document.createElement("span");
+          sp.className = `va-raw ${tok.cls || ""}`;
+          sp.contentEditable = "true";
+          sp.spellcheck = false;
+          sp.textContent = tok.text;
+          sp.addEventListener("focus", () => { state.activeLine = lineIdx; highlightActiveLine(wrap, lineIdx); });
+          sp.addEventListener("blur", () => {
+            if (sp.textContent !== tok.text) {
+              replaceTokenInLine(lineIdx, tokIdx, sp.textContent, parsed);
+              render();
+            }
+          });
+          content.appendChild(sp);
+          return;
+        }
+
+        // Vernacular word column
+        const col = document.createElement("span");
+        col.className = "va-word-col";
+
+        const surface = document.createElement("span");
+        surface.className = `va-surface${tok.analyses.length === 0 ? " unknown" : ""}`;
+        surface.contentEditable = "true";
+        surface.spellcheck = false;
+        surface.textContent = tok.text;
+
+        const subWrap = document.createElement("span");
+        subWrap.style.display = "contents";
+        subWrap.innerHTML = renderSubrows(tok, false);
+
+        surface.addEventListener("focus", () => {
+          state.activeLine = lineIdx;
+          highlightActiveLine(wrap, lineIdx);
+        });
+
+        // Live auto-update glosses/morphemes on every keystroke!
+        surface.addEventListener("input", () => {
+          const val = surface.textContent.replace(/\n/g, "");
+          if (/\s/.test(val)) {
+            // User typed a space to split into two words -> commit & re-render
+            replaceTokenInLine(lineIdx, tokIdx, val, parsed);
+            render();
+            return;
+          }
+          const liveAnalyses = analyzeWord(val, SAMPLES[state.sampleKey].lang) ?? [];
+          tok.text = val;
+          tok.analyses = liveAnalyses;
+          surface.className = `va-surface${liveAnalyses.length === 0 && val.trim() ? " unknown" : ""}`;
+          subWrap.innerHTML = val.trim() ? renderSubrows(tok, false) : "";
+          wireAmbigButtons(subWrap);
+          replaceTokenInLine(lineIdx, tokIdx, val, parsed);
+          updateStateDrawer(parseDocument(state.text, SAMPLES[state.sampleKey].format, SAMPLES[state.sampleKey].lang));
+        });
+
+        surface.addEventListener("keydown", (e) => {
+          if (e.key === "Enter") {
+            e.preventDefault();
+            surface.blur();
+          }
+        });
+
+        col.appendChild(surface);
+        col.appendChild(subWrap);
+        wireAmbigButtons(col);
+        content.appendChild(col);
+      });
+
+      row.appendChild(content);
+      wrap.appendChild(row);
+    });
+
+    stage.innerHTML = "";
+    stage.appendChild(wrap);
+  }
+
+  function highlightActiveLine(container, lineIdx) {
+    container.querySelectorAll(".va-line").forEach((el) => {
+      el.classList.toggle("active", Number(el.dataset.line) === lineIdx);
+    });
+  }
+
+  function renderVariantB(parsed) {
+    hintStrip.innerHTML = `<strong>Variant B — Prose Word-Stacks:</strong> Manuscript reading flow with USFM verse pills and directly editable word-stacks. Click a paragraph to also inspect/edit its raw USFM line below.`;
+
+    const shell = document.createElement("div");
+    shell.className = "vb-shell";
+
+    const tb = document.createElement("div");
+    tb.className = "vb-toolbar";
+    const rawBtn = document.createElement("button");
+    rawBtn.className = `btn${state.vbShowRawMarkers ? " active" : ""}`;
+    rawBtn.textContent = state.vbShowRawMarkers ? "Hide raw USFM markers" : "Show raw USFM markers";
+    rawBtn.addEventListener("click", () => { state.vbShowRawMarkers = !state.vbShowRawMarkers; render(); });
+    tb.appendChild(rawBtn);
+    const info = document.createElement("span");
+    info.textContent = "Proportional typography · click any word to edit inline · click 1/2 badge to cycle ambiguous parses";
+    tb.appendChild(info);
+    shell.appendChild(tb);
+
+    parsed.lines.forEach((pl, lineIdx) => {
+      const rawLine = pl.line;
+      if (rawLine.trim() === "") return;
+
+      // Special typography for USFM structural headers when raw markers are hidden
+      if (!state.vbShowRawMarkers && SAMPLES[state.sampleKey].format === "usfm") {
+        if (/^\\id\b/.test(rawLine)) {
+          const d = document.createElement("div");
+          d.className = "vb-meta";
+          d.textContent = rawLine;
+          shell.appendChild(d);
+          return;
+        }
+        if (/^\\c\s+(\d+)/.test(rawLine)) {
+          const ch = document.createElement("div");
+          ch.className = "vb-chapter";
+          ch.textContent = `Chapter ${rawLine.replace(/^\\c\s+/, "")}`;
+          shell.appendChild(ch);
+          return;
+        }
+        if (/^\\p\s*$/.test(rawLine)) return;
+      }
+
+      const para = document.createElement("div");
+      para.className = `vb-para${lineIdx === state.activeLine ? " active" : ""}`;
+      if (/^\\s1\b/.test(rawLine)) para.style.fontWeight = "600";
+
+      pl.tokens.forEach((tok, tokIdx) => {
+        if (tok.kind === "space") return;
+        if (tok.kind === "raw") {
+          const t = tok.text.trim();
+          if (!t) return;
+          if (!state.vbShowRawMarkers && tok.cls === "usfm-tag" && /^\\(?:v|s1|p)$/.test(t)) return;
+          if (!state.vbShowRawMarkers && tok.cls === "usfm-num") {
+            const pill = document.createElement("span");
+            pill.className = "vb-verse-pill";
+            pill.textContent = t;
+            para.appendChild(pill);
+            return;
+          }
+          const span = document.createElement("span");
+          span.className = tok.cls === "usfm-tag" ? "vb-raw-pill" : "vb-prose-plain";
+          span.textContent = tok.text;
+          para.appendChild(span);
+          return;
+        }
+
+        const stack = document.createElement("span");
+        stack.className = "vb-stack";
+
+        const w = document.createElement("span");
+        w.className = `vb-word${tok.analyses.length === 0 ? " unknown" : ""}`;
+        w.contentEditable = "true";
+        w.spellcheck = false;
+        w.textContent = tok.text;
+
+        const subWrap = document.createElement("span");
+        subWrap.style.display = "contents";
+        subWrap.innerHTML = renderSubrows(tok, true);
+
+        w.addEventListener("focus", () => { state.activeLine = lineIdx; });
+        w.addEventListener("input", () => {
+          const val = w.textContent.replace(/\n/g, "");
+          if (/\s/.test(val)) {
+            replaceTokenInLine(lineIdx, tokIdx, val, parsed);
+            render();
+            return;
+          }
+          const liveAnalyses = analyzeWord(val, SAMPLES[state.sampleKey].lang) ?? [];
+          tok.text = val;
+          tok.analyses = liveAnalyses;
+          w.className = `vb-word${liveAnalyses.length === 0 && val.trim() ? " unknown" : ""}`;
+          subWrap.innerHTML = val.trim() ? renderSubrows(tok, true) : "";
+          wireAmbigButtons(subWrap);
+          replaceTokenInLine(lineIdx, tokIdx, val, parsed);
+          updateRawStrip(shell, lineIdx);
+          updateStateDrawer(parseDocument(state.text, SAMPLES[state.sampleKey].format, SAMPLES[state.sampleKey].lang));
+        });
+        w.addEventListener("keydown", (e) => {
+          if (e.key === "Enter") { e.preventDefault(); w.blur(); }
+        });
+
+        stack.appendChild(w);
+        stack.appendChild(subWrap);
+        wireAmbigButtons(stack);
+        para.appendChild(stack);
+      });
+
+      para.addEventListener("click", () => {
+        if (state.activeLine !== lineIdx) {
+          state.activeLine = lineIdx;
+          shell.querySelectorAll(".vb-para").forEach((el, idx) => el.classList.toggle("active", el === para));
+          updateRawStrip(shell, lineIdx);
+        }
+      });
+
+      shell.appendChild(para);
+    });
+
+    // Contextual raw-USFM edit bar for the active line
+    const strip = document.createElement("div");
+    strip.className = "vb-raw-strip";
+    strip.id = "vbRawStrip";
+    const lbl = document.createElement("label");
+    lbl.textContent = `Line ${state.activeLine + 1} raw source:`;
+    const inp = document.createElement("input");
+    inp.value = parsed.lines[state.activeLine]?.line ?? "";
+    inp.addEventListener("input", () => {
+      const lines = state.text.split("\n");
+      lines[state.activeLine] = inp.value;
+      state.text = lines.join("\n");
+      render();
+      // keep focus on input
+      const nextInp = document.querySelector("#vbRawStrip input");
+      if (nextInp) { nextInp.focus(); nextInp.setSelectionRange(inp.selectionStart, inp.selectionEnd); }
+    });
+    strip.appendChild(lbl);
+    strip.appendChild(inp);
+    shell.appendChild(strip);
+
+    stage.innerHTML = "";
+    stage.appendChild(shell);
+  }
+
+  function updateRawStrip(shell, lineIdx) {
+    const strip = shell.querySelector("#vbRawStrip");
+    if (!strip) return;
+    const lbl = strip.querySelector("label");
+    const inp = strip.querySelector("input");
+    if (lbl) lbl.textContent = `Line ${lineIdx + 1} raw source:`;
+    if (inp && document.activeElement !== inp) inp.value = state.text.split("\n")[lineIdx] ?? "";
+  }
+
+  function renderVariantC(parsed) {
+    hintStrip.innerHTML = `<strong>Variant C — Native Editor + Synced Interlinear View:</strong> Type normally in the unmodified plain-text editor (native selection, multi-line paste, Undo/Redo). Click any glossed word in the synced interlinear pane to jump straight to it in the editor.`;
+
+    const split = document.createElement("div");
+    split.className = `vc-split${state.vcStacked ? " stacked" : ""}`;
+
+    // Left / Top: 100% native plain-text editor
+    const left = document.createElement("div");
+    left.className = "vc-pane";
+    const lHead = document.createElement("div");
+    lHead.className = "vc-pane-head";
+    lHead.innerHTML = `<span>Source Text (${escapeHtml(SAMPLES[state.sampleKey].name)})</span>`;
+    const ta = document.createElement("textarea");
+    ta.className = "vc-textarea";
+    ta.spellcheck = false;
+    ta.value = state.text;
+    left.appendChild(lHead);
+    left.appendChild(ta);
+
+    // Right / Bottom: live-updating synced interlinear mirror
+    const right = document.createElement("div");
+    right.className = "vc-pane";
+    const rHead = document.createElement("div");
+    rHead.className = "vc-pane-head";
+    rHead.innerHTML = `<span>Live Interlinear Mirror</span>`;
+    const layoutBtn = document.createElement("button");
+    layoutBtn.className = "btn";
+    layoutBtn.style.padding = "2px 7px";
+    layoutBtn.style.fontSize = "11px";
+    layoutBtn.textContent = state.vcStacked ? "Side-by-side" : "Top / bottom";
+    layoutBtn.addEventListener("click", () => { state.vcStacked = !state.vcStacked; render(); });
+    rHead.appendChild(layoutBtn);
+
+    const mirror = document.createElement("div");
+    mirror.className = "vc-mirror";
+    right.appendChild(rHead);
+    right.appendChild(mirror);
+
+    function paintMirror(pDoc) {
+      mirror.innerHTML = "";
+      let runningOffset = 0;
+      pDoc.lines.forEach((pl, lineIdx) => {
+        const row = document.createElement("div");
+        row.className = `va-line${lineIdx === state.activeLine ? " active" : ""}${pl.hasWords && state.mode !== "none" ? " has-rows" : ""}`;
+
+        const gutter = document.createElement("div");
+        gutter.className = "va-gutter";
+        gutter.textContent = String(lineIdx + 1);
+        row.appendChild(gutter);
+
+        const content = document.createElement("div");
+        content.className = "va-content";
+        let colOff = 0;
+
+        pl.tokens.forEach((tok) => {
+          const tokStart = runningOffset + colOff;
+          const tokEnd = tokStart + tok.text.length;
+          colOff += tok.text.length;
+
+          if (tok.kind === "space") {
+            const sp = document.createElement("span");
+            sp.className = "va-raw";
+            sp.textContent = tok.text === " " ? "" : tok.text;
+            if (sp.textContent) content.appendChild(sp);
+            return;
+          }
+          if (tok.kind === "raw") {
+            const sp = document.createElement("span");
+            sp.className = `va-raw ${tok.cls || ""}`;
+            sp.textContent = tok.text;
+            content.appendChild(sp);
+            return;
+          }
+
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.className = `vc-word-btn${state.activeOffset >= tokStart && state.activeOffset <= tokEnd ? " caret-word" : ""}`;
+          btn.innerHTML = `<span class="va-surface${tok.analyses.length === 0 ? " unknown" : ""}">${escapeHtml(tok.text)}</span>${renderSubrows(tok, false)}`;
+          btn.addEventListener("click", (e) => {
+            if (e.target.closest(".ambig-btn")) return;
+            ta.focus();
+            ta.setSelectionRange(tokStart, tokEnd);
+            state.activeLine = lineIdx;
+            state.activeOffset = tokStart;
+            paintMirror(pDoc);
+          });
+          wireAmbigButtons(btn);
+          content.appendChild(btn);
+        });
+
+        row.appendChild(content);
+        mirror.appendChild(row);
+        runningOffset += pl.line.length + 1;
+      });
+    }
+
+    const syncCaret = () => {
+      const pos = ta.selectionStart ?? 0;
+      state.activeOffset = pos;
+      state.activeLine = ta.value.slice(0, pos).split("\n").length - 1;
+      const pDoc = parseDocument(state.text, SAMPLES[state.sampleKey].format, SAMPLES[state.sampleKey].lang);
+      paintMirror(pDoc);
+      updateStateDrawer(pDoc);
+    };
+
+    ta.addEventListener("input", () => {
+      const t0 = performance.now();
+      state.text = ta.value;
+      const pos = ta.selectionStart ?? 0;
+      state.activeOffset = pos;
+      state.activeLine = ta.value.slice(0, pos).split("\n").length - 1;
+      const pDoc = parseDocument(state.text, SAMPLES[state.sampleKey].format, SAMPLES[state.sampleKey].lang);
+      state.lastParseMs = performance.now() - t0;
+      paintMirror(pDoc);
+      updateStateDrawer(pDoc);
+    });
+    ta.addEventListener("keyup", syncCaret);
+    ta.addEventListener("click", syncCaret);
+    ta.addEventListener("scroll", () => {
+      const ratio = ta.scrollTop / Math.max(1, ta.scrollHeight - ta.clientHeight);
+      mirror.scrollTop = ratio * Math.max(0, mirror.scrollHeight - mirror.clientHeight);
+    });
+
+    paintMirror(parsed);
+    split.appendChild(left);
+    split.appendChild(right);
+    stage.innerHTML = "";
+    stage.appendChild(split);
+  }
+
+  function wireAmbigButtons(root) {
+    root.querySelectorAll(".ambig-btn").forEach((btn) => {
+      btn.addEventListener("click", (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        cycleReading(btn.dataset.cycle);
+      });
+    });
+  }
+
+  function updateStateDrawer(parsed) {
+    stateDrawer.style.display = state.showState ? "block" : "none";
+    if (!state.showState) return;
+    const vInfo = VARIANTS.find(v => v.key === state.variant);
+    stateDrawer.innerHTML = `
+      <h3>Prototype State</h3>
+      <div class="state-kv">
+        <div class="k">Variant</div><div class="v">${vInfo.key} (${vInfo.name})</div>
+        <div class="k">Sample</div><div class="v">${SAMPLES[state.sampleKey].name}</div>
+        <div class="k">Language</div><div class="v">${SAMPLES[state.sampleKey].lang}</div>
+        <div class="k">Rows shown</div><div class="v">${state.mode}</div>
+        <div class="k">Active line</div><div class="v">${state.activeLine + 1} / ${parsed.stats.lineCount}</div>
+        <div class="k">Vernacular words</div><div class="v">${parsed.stats.wordCount} (${parsed.stats.parsedCount} parsed)</div>
+        <div class="k">Ambiguous words</div><div class="v">${parsed.stats.ambigCount}</div>
+        <div class="k">Parse time</div><div class="v">${state.lastParseMs.toFixed(2)} ms</div>
+      </div>
+      <h3>Underlying Document Text</h3>
+      <div class="state-raw">${escapeHtml(state.text)}</div>
+    `;
+  }
+
+  function escapeHtml(s) {
+    return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+  }
+  function escapeAttr(s) {
+    return escapeHtml(s).replace(/'/g, "&#39;");
+  }
+
+  /* =====================================================================
+     6. MAIN RENDER & EVENT WIRING
+     ===================================================================== */
+  function render() {
+    document.documentElement.dataset.theme = state.theme;
+    const t0 = performance.now();
+    const s = SAMPLES[state.sampleKey];
+    const parsed = parseDocument(state.text, s.format, s.lang);
+    state.lastParseMs = performance.now() - t0;
+
+    // Update top controls
+    document.querySelectorAll("#modeSeg button").forEach((b) => {
+      b.classList.toggle("active", b.dataset.mode === state.mode);
+    });
+    document.getElementById("themeBtn").textContent = state.theme === "dark" ? "Light theme" : "Dark theme";
+    document.getElementById("stateBtn").classList.toggle("active", state.showState);
+
+    const vInfo = VARIANTS.find(v => v.key === state.variant);
+    document.getElementById("variantLabel").innerHTML = `${vInfo.key} (${vInfo.name}) <span class="sub">?variant=${vInfo.key}</span>`;
+
+    if (state.variant === "A") renderVariantA(parsed);
+    else if (state.variant === "B") renderVariantB(parsed);
+    else renderVariantC(parsed);
+
+    updateStateDrawer(parsed);
+  }
+
+  document.getElementById("sampleSelect").addEventListener("change", (e) => {
+    state.sampleKey = e.target.value;
+    state.text = SAMPLES[state.sampleKey].text;
+    state.activeLine = 4;
+    render();
+  });
+
+  document.querySelectorAll("#modeSeg button").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      state.mode = btn.dataset.mode;
+      render();
+    });
+  });
+
+  document.getElementById("themeBtn").addEventListener("click", () => {
+    state.theme = state.theme === "dark" ? "light" : "dark";
+    render();
+  });
+
+  document.getElementById("resetBtn").addEventListener("click", () => {
+    state.text = SAMPLES[state.sampleKey].text;
+    state.readingChoice.clear();
+    render();
+  });
+
+  document.getElementById("stateBtn").addEventListener("click", () => {
+    state.showState = !state.showState;
+    render();
+  });
+
+  document.getElementById("prevVariant").addEventListener("click", () => cycleVariant(-1));
+  document.getElementById("nextVariant").addEventListener("click", () => cycleVariant(1));
+
+  // Keyboard ← / → variant switching (disabled when typing in inputs/textareas/contenteditable per prototype/UI.md)
+  window.addEventListener("keydown", (e) => {
+    const el = document.activeElement;
+    if (el && (el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.tagName === "SELECT" || el.isContentEditable)) {
+      return;
+    }
+    if (e.key === "ArrowLeft") { e.preventDefault(); cycleVariant(-1); }
+    else if (e.key === "ArrowRight") { e.preventDefault(); cycleVariant(1); }
+  });
+
+  render();
+})();
+</script>
+</body>
+</html>
