@@ -465,7 +465,7 @@ async function setup(
     /** A check of these words is not answered before this resolves: a run that lasts. */
     hold?: { word: string; until: Promise<void> };
     /** When true, advertise `documentStats` on `ready` and record calls + `suggest.documentId`. */
-    documentStats?: boolean | "fail";
+    documentStats?: boolean | "fail" | "unknownOnce";
   } = {},
 ) {
   const engineChanged: (() => void)[] = [];
@@ -479,6 +479,7 @@ async function setup(
   const fakeSeg = new FakeEngine({ analyses: {}, known: [] });
   await fakeSeg.loadProject("/p");
 
+  let returnedUnknownOnce = false;
   const engine = {
     get state() {
       const s = opts.stamp?.();
@@ -551,6 +552,17 @@ async function setup(
       : undefined,
     suggest: async (_word: string, sOpts?: { documentId?: string }) => {
       suggestDocumentIds.push(sOpts?.documentId);
+      if (opts.documentStats === "unknownOnce" && sOpts?.documentId && !returnedUnknownOnce) {
+        returnedUnknownOnce = true;
+        return {
+          ok: false as const,
+          error: {
+            code: "bad_request",
+            reason: "document_unknown",
+            message: `suggest: unknown document "${sOpts.documentId}"`,
+          },
+        };
+      }
       return stems
         ? {
             ok: true as const,
@@ -2741,6 +2753,39 @@ describe("features/spellcheck window for big documents (#283)", () => {
     expect(s.documentStatsCalls).toHaveLength(1);
     expect(s.suggestDocumentIds).toEqual([undefined]);
     expect(acts.some((a) => a.title.includes("taga"))).toBe(true);
+    s.dispose();
+  });
+
+  it("retries without documentId and evicts tracking on document_unknown so Quick Fix still succeeds", async () => {
+    const s = await setup(
+      (w) => ({ status: w === "tga" ? "misspelled" : "accepted" }),
+      { suggestions: ["taga"], choices: [] },
+      { documentStats: "unknownOnce" },
+    );
+    const d = mkDoc("c.txt", 1, "tga");
+    fire("open", d);
+    await vi.advanceTimersByTimeAsync(600);
+    const diags = (h.state.diagnostics.get(d.uri.toString()) ?? []) as never[];
+
+    const acts = (await h.state.provider?.provideCodeActions(
+      d,
+      undefined,
+      { diagnostics: [diags[0]], only: undefined },
+      { onCancellationRequested: () => {} },
+    )) as { title: string }[];
+    expect(acts.some((a) => a.title.includes("taga"))).toBe(true);
+    expect(s.suggestDocumentIds).toEqual(["file:///c.txt", undefined]);
+    expect(s.documentStatsCalls).toHaveLength(1);
+
+    // Because document_unknown evicted c.txt, the next Quick Fix at the same version resyncs replace.
+    await h.state.provider?.provideCodeActions(
+      d,
+      undefined,
+      { diagnostics: [diags[0]], only: undefined },
+      { onCancellationRequested: () => {} },
+    );
+    expect(s.documentStatsCalls).toHaveLength(2);
+    expect(s.suggestDocumentIds).toEqual(["file:///c.txt", undefined, "file:///c.txt"]);
     s.dispose();
   });
 });

@@ -1335,6 +1335,19 @@ export class ServeEngine implements PanGlossEngine {
       ...opts,
     };
     if (effectiveOpts.signal?.aborted) return fail("cancelled", "documentStats cancelled");
+    // Closing on an idle, loading, errored, or exited server must never spawn or restart a child process.
+    if (request.close && (this.#state.kind !== "ready" || !this.#client?.alive)) {
+      return {
+        ok: true,
+        value: {
+          documentId: request.documentId,
+          open: false,
+          openDocs: 0,
+          usedBytes: 0,
+          limits: { maxBytes: 0, maxDocs: 0 },
+        },
+      };
+    }
     const ready = await this.#ready();
     if (!ready.ok) return ready;
     if (!supportsOp(this, "documentStats")) {

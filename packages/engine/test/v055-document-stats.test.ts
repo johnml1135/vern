@@ -315,7 +315,7 @@ describe("CachingEngine, EnginePool, FakeEngine, and SpellEngine", () => {
 
     expect(
       await fake.documentStats({ documentId: "d3", replace: "ba", maxChecks: 0 }),
-    ).toMatchObject({ ok: false, error: { code: "too_many_open_docs" } });
+    ).toMatchObject({ ok: false, error: { code: "bad_request", reason: "documents_full" } });
 
     expect(
       await fake.documentStats({ documentId: "d1", replace: "x".repeat(120), maxChecks: 0 }),
@@ -324,7 +324,10 @@ describe("CachingEngine, EnginePool, FakeEngine, and SpellEngine", () => {
     const s1 = await fake.suggest("tga", { documentId: "d1" });
     expect(s1).toMatchObject({ ok: true, value: { documentCoverage: "complete" } });
     const s2 = await fake.suggest("tga", { documentId: "missing" });
-    expect(s2.ok && s2.value.documentCoverage).toBeUndefined();
+    expect(s2).toMatchObject({
+      ok: false,
+      error: { code: "bad_request", reason: "document_unknown" },
+    });
 
     expect(fake.suggestDocumentIds).toEqual(["d1", "missing"]);
     expect(await fake.documentStats({ documentId: "d1", close: true })).toMatchObject({
@@ -361,7 +364,35 @@ describe("CachingEngine, EnginePool, FakeEngine, and SpellEngine", () => {
     expect(fake.suggestDocumentIds).toEqual(["doc-1", undefined]);
   });
 
-  it("EnginePool close: true does not spawn an unloaded engine", async () => {
+  it("SpellEngine.suggestions retries once without documentId on document_unknown", async () => {
+    const fake = new FakeEngine({
+      analyses: {},
+      known: [],
+      suggestions: { tga: ["taga", "ga"] },
+    });
+    await fake.loadProject("p");
+    const evicted: string[] = [];
+    const spell = new SpellEngine(fake, {
+      onDocumentUnknown: (id) => evicted.push(id),
+    });
+
+    const res = await spell.suggestions("tga", undefined, ["en"], undefined, "closed-doc");
+    expect(res).toMatchObject({
+      kind: "ok",
+      outcome: { status: "suggestions", suggestions: [{ word: "taga" }, { word: "ga" }] },
+    });
+    expect(evicted).toEqual(["closed-doc"]);
+    expect(fake.suggestDocumentIds).toEqual(["closed-doc", undefined]);
+  });
+
+  it("ServeEngine close: true on idle/disposed engine does not spawn", async () => {
+    const engine = serveFrom();
+    const r = await engine.documentStats({ documentId: "doc-1", close: true });
+    expect(r).toMatchObject({ ok: true, value: { open: false, openDocs: 0, usedBytes: 0 } });
+    expect(engine.state.kind).toBe("idle");
+  });
+
+  it("EnginePool close: true does not spawn or restart an unloaded or non-ready engine", async () => {
     let created = 0;
     const pool = new EnginePool({
       create: () => {
@@ -374,5 +405,28 @@ describe("CachingEngine, EnginePool, FakeEngine, and SpellEngine", () => {
     expect(r).toMatchObject({ ok: true, value: { open: false, openDocs: 0, usedBytes: 0 } });
     expect(created).toBe(0);
     await pool.dispose();
+
+    // Even with a resident engine in non-ready state (error), close: true skips use().
+    let loads = 0;
+    const failingPool = new EnginePool({
+      create: () => {
+        const inner = new FakeEngine({ analyses: {}, known: [] });
+        const origLoad = inner.loadProject.bind(inner);
+        inner.loadProject = async (p) => {
+          loads++;
+          return loads === 1
+            ? { ok: false as const, error: { code: "exited", message: "boom" } }
+            : origLoad(p);
+        };
+        return inner;
+      },
+    });
+    const failingEngine = failingPool.engine("p2");
+    await failingEngine.loadProject("p2");
+    const beforeLoads = loads;
+    const closeRes = await failingEngine.documentStats({ documentId: "doc-2", close: true });
+    expect(closeRes).toMatchObject({ ok: true, value: { open: false, openDocs: 0, usedBytes: 0 } });
+    expect(loads).toBe(beforeLoads);
+    await failingPool.dispose();
   });
 });

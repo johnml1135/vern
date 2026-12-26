@@ -94,6 +94,8 @@ export interface SpellEngineOptions {
   costTable?: (
     language: string | undefined,
   ) => CostTable | undefined | Promise<CostTable | undefined>;
+  /** Called when `suggest` returns `bad_request` / `document_unknown`, before retrying once without `documentId`. */
+  onDocumentUnknown?: (documentId: string) => void;
 }
 
 /** One `classify` answer: each distinct word's result and the consistent `inputsStamp` across batches. */
@@ -123,6 +125,7 @@ export class SpellEngine {
   readonly #max: number;
   readonly #casePolicy: CasePolicy;
   readonly #costTable: SpellEngineOptions["costTable"];
+  readonly #onDocumentUnknown: SpellEngineOptions["onDocumentUnknown"];
 
   constructor(engine: PanGlossEngine, opts: SpellEngineOptions = {}) {
     this.#engine = engine;
@@ -130,6 +133,7 @@ export class SpellEngine {
     this.#max = opts.maxSuggestions ?? 10;
     this.#casePolicy = opts.casePolicy ?? "written-then-lower";
     this.#costTable = opts.costTable;
+    this.#onDocumentUnknown = opts.onDocumentUnknown;
   }
 
   /**
@@ -333,7 +337,17 @@ export class SpellEngine {
     // PanGloss's own recommended times (`ready.suggestStaging`) are the only ones asked; with none, its defaults apply.
     const staging = this.#staging();
     const stage = staging && onPartial ? { staging, onPartial } : undefined;
-    const r = await this.#suggestWith(word, languages, signal, table, stage, documentId);
+    let r = await this.#suggestWith(word, languages, signal, table, stage, documentId);
+    if (
+      !r.ok &&
+      documentId !== undefined &&
+      r.error.code === "bad_request" &&
+      r.error.reason === "document_unknown" &&
+      !signal?.aborted
+    ) {
+      this.#onDocumentUnknown?.(documentId);
+      r = await this.#suggestWith(word, languages, signal, table, stage, undefined);
+    }
     if (!r.ok)
       return r.error.code === "unsupported_op"
         ? { kind: "unavailable" }

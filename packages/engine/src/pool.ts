@@ -547,18 +547,21 @@ class PooledEngine implements PanGlossEngine {
     request: DocumentStatsRequest,
     opts?: RequestOptions,
   ): Promise<Result<DocumentStatsOutcome>> {
-    // Closing an id on an unloaded/evicted engine must never spawn a new serve process just to close nothing.
-    if (request.close && !this.#pool.resident(this.#project)) {
-      return Promise.resolve({
-        ok: true,
-        value: {
-          documentId: request.documentId,
-          open: false,
-          openDocs: 0,
-          usedBytes: 0,
-          limits: { maxBytes: 0, maxDocs: 0 },
-        },
-      });
+    // Closing an id on an unloaded, stopping, loading, or crashed engine must never spawn or restart serve.
+    if (request.close) {
+      const resident = this.#pool.resident(this.#project);
+      if (resident?.state.kind !== "ready") {
+        return Promise.resolve({
+          ok: true,
+          value: {
+            documentId: request.documentId,
+            open: false,
+            openDocs: 0,
+            usedBytes: 0,
+            limits: { maxBytes: 0, maxDocs: 0 },
+          },
+        });
+      }
     }
     return this.#pool.use(this.#project, (e) =>
       e.documentStats

@@ -1388,7 +1388,14 @@ export class FakeEngine implements PanGlossEngine {
       const existing = this.#openDocs.get(request.documentId);
       const isNew = existing === undefined;
       if (isNew && this.#openDocs.size >= limits.maxDocs) {
-        return fail("too_many_open_docs", `at most ${limits.maxDocs} open documents`);
+        return {
+          ok: false,
+          error: {
+            code: "bad_request",
+            reason: "documents_full",
+            message: `documentStats: cannot open document: ${this.#openDocs.size}/${limits.maxDocs} documents open`,
+          },
+        };
       }
       const nextText =
         request.replace !== undefined
@@ -1446,10 +1453,17 @@ export class FakeEngine implements PanGlossEngine {
     if (opts.signal?.aborted) return fail("cancelled", "request cancelled");
     const table = this.#data.suggestions;
     if (!table) return fail("unsupported_op", "this fake has no suggest");
-    const documentCoverage =
-      opts.documentId !== undefined && this.#openDocs.has(opts.documentId)
-        ? ("complete" as const)
-        : undefined;
+    if (opts.documentId !== undefined && !this.#openDocs.has(opts.documentId)) {
+      return {
+        ok: false,
+        error: {
+          code: "bad_request",
+          reason: "document_unknown",
+          message: `suggest: unknown document "${opts.documentId}"; open it with "documentStats" first`,
+        },
+      };
+    }
+    const documentCoverage = opts.documentId !== undefined ? ("complete" as const) : undefined;
     if (this.#data.known.includes(word))
       return {
         ok: true,

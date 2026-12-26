@@ -208,7 +208,7 @@ describe("DocumentStatsSync", () => {
       },
     });
     expect(await pending).toBeUndefined();
-    await Promise.resolve();
+    await new Promise((resolve) => setImmediate(resolve));
     expect(calls.at(-1)).toEqual({ documentId: "file:///race.md", close: true });
   });
 
@@ -226,5 +226,193 @@ describe("DocumentStatsSync", () => {
       documentStats: vi.fn().mockRejectedValue(new Error("boom")),
     } as unknown as PanGlossEngine;
     expect(await sync.ensureSynced(throwing, "file:///a.md", 1, () => "taga")).toBeUndefined();
+  });
+
+  it("serializes concurrent ensureSynced calls for the same doc without firing a stale close", async () => {
+    const ops: string[] = [];
+    let releaseFirst: (() => void) | undefined;
+    const engine = {
+      state: { kind: "ready", project: "p", loadMs: 0, capabilities: ["documentStats"] },
+      documentStats: async (req: { documentId: string; replace?: string; close?: true }) => {
+        if (req.close) {
+          ops.push(`close:${req.documentId}`);
+          return {
+            ok: true as const,
+            value: {
+              documentId: req.documentId,
+              open: false,
+              openDocs: 0,
+              usedBytes: 0,
+              limits: { maxBytes: 1024, maxDocs: 8 },
+            },
+          };
+        }
+        ops.push(`replace:${req.replace}`);
+        if (req.replace === "v1") {
+          await new Promise<void>((resolve) => {
+            releaseFirst = resolve;
+          });
+        }
+        return {
+          ok: true as const,
+          value: {
+            documentId: req.documentId,
+            open: true,
+            openDocs: 1,
+            usedBytes: req.replace?.length ?? 0,
+            limits: { maxBytes: 1024, maxDocs: 8 },
+          },
+        };
+      },
+    } as unknown as PanGlossEngine;
+
+    const sync = new DocumentStatsSync();
+    const p1 = sync.ensureSynced(engine, "file:///a.md", 1, () => "v1");
+    const p2 = sync.ensureSynced(engine, "file:///a.md", 2, () => "v2");
+    await Promise.resolve();
+    expect(ops).toEqual(["replace:v1"]);
+    releaseFirst?.();
+    expect(await p1).toBe("file:///a.md");
+    expect(await p2).toBe("file:///a.md");
+    expect(ops).toEqual(["replace:v1", "replace:v2"]);
+  });
+
+  it("orders closeDocument strictly before an immediate reopen ensureSynced", async () => {
+    const ops: string[] = [];
+    let releaseClose: (() => void) | undefined;
+    const engine = {
+      state: { kind: "ready", project: "p", loadMs: 0, capabilities: ["documentStats"] },
+      documentStats: async (req: { documentId: string; replace?: string; close?: true }) => {
+        if (req.close) {
+          ops.push("close");
+          await new Promise<void>((resolve) => {
+            releaseClose = resolve;
+          });
+          return {
+            ok: true as const,
+            value: {
+              documentId: req.documentId,
+              open: false,
+              openDocs: 0,
+              usedBytes: 0,
+              limits: { maxBytes: 1024, maxDocs: 8 },
+            },
+          };
+        }
+        ops.push(`replace:${req.replace}`);
+        return {
+          ok: true as const,
+          value: {
+            documentId: req.documentId,
+            open: true,
+            openDocs: 1,
+            usedBytes: req.replace?.length ?? 0,
+            limits: { maxBytes: 1024, maxDocs: 8 },
+          },
+        };
+      },
+    } as unknown as PanGlossEngine;
+
+    const sync = new DocumentStatsSync();
+    await sync.ensureSynced(engine, "file:///a.md", 1, () => "v1");
+    ops.length = 0;
+
+    sync.closeDocument("file:///a.md");
+    const reopen = sync.ensureSynced(engine, "file:///a.md", 2, () => "v2");
+    expect(ops).toEqual(["close"]);
+    releaseClose?.();
+    expect(await reopen).toBe("file:///a.md");
+    expect(ops).toEqual(["close", "replace:v2"]);
+  });
+
+  it("re-registers the same pooled engine handle after closeAll so subsequent closeDocument closes cleanly", async () => {
+    const engine = await makeEngine();
+    const sync = new DocumentStatsSync();
+
+    await sync.ensureSynced(engine, "file:///pooled.md", 1, () => "one");
+    sync.closeAll();
+    await Promise.resolve();
+    expect(engine.documentStatsCalls.at(-1)).toEqual({
+      documentId: "file:///pooled.md",
+      close: true,
+    });
+
+    await sync.ensureSynced(engine, "file:///pooled.md", 2, () => "two");
+    sync.closeDocument("file:///pooled.md");
+    await Promise.resolve();
+    expect(engine.documentStatsCalls.at(-1)).toEqual({
+      documentId: "file:///pooled.md",
+      close: true,
+    });
+  });
+
+  it("closes a previously open doc when a resync replace fails or throws", async () => {
+    const calls: unknown[] = [];
+    let failNext = false;
+    let throwNext = false;
+    const engine = {
+      state: { kind: "ready", project: "p", loadMs: 0, capabilities: ["documentStats"] },
+      documentStats: async (req: { documentId: string; replace?: string; close?: true }) => {
+        calls.push(req);
+        if (req.close) {
+          return {
+            ok: true as const,
+            value: {
+              documentId: req.documentId,
+              open: false,
+              openDocs: 0,
+              usedBytes: 0,
+              limits: { maxBytes: 1024, maxDocs: 8 },
+            },
+          };
+        }
+        if (throwNext) {
+          throwNext = false;
+          throw new Error("boom");
+        }
+        if (failNext) {
+          failNext = false;
+          return { ok: false as const, error: { code: "cancelled", message: "aborted" } };
+        }
+        return {
+          ok: true as const,
+          value: {
+            documentId: req.documentId,
+            open: true,
+            openDocs: 1,
+            usedBytes: 4,
+            limits: { maxBytes: 1024, maxDocs: 8 },
+          },
+        };
+      },
+    } as unknown as PanGlossEngine;
+
+    const sync = new DocumentStatsSync();
+    await sync.ensureSynced(engine, "file:///a.md", 1, () => "v1");
+    failNext = true;
+    expect(await sync.ensureSynced(engine, "file:///a.md", 2, () => "v2")).toBeUndefined();
+    expect(calls.at(-1)).toEqual({ documentId: "file:///a.md", close: true });
+
+    await sync.ensureSynced(engine, "file:///a.md", 3, () => "v3");
+    throwNext = true;
+    expect(await sync.ensureSynced(engine, "file:///a.md", 4, () => "v4")).toBeUndefined();
+    expect(calls.at(-1)).toEqual({ documentId: "file:///a.md", close: true });
+  });
+
+  it("forgetDocumentId evicts local state without sending close so next ensureSynced resyncs", async () => {
+    const engine = await makeEngine();
+    const sync = new DocumentStatsSync();
+
+    await sync.ensureSynced(engine, "file:///a.md", 1, () => "taga");
+    sync.forgetDocumentId(engine, "file:///a.md");
+    expect(engine.documentStatsCalls).toHaveLength(1);
+
+    await sync.ensureSynced(engine, "file:///a.md", 1, () => "taga");
+    expect(engine.documentStatsCalls).toHaveLength(2);
+    expect(engine.documentStatsCalls[1]).toEqual({
+      documentId: "file:///a.md",
+      replace: "taga",
+      maxChecks: 0,
+    });
   });
 });

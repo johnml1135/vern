@@ -40,8 +40,12 @@ interface SyncedDoc {
 interface EngineSyncState {
   /** Insertion order is LRU order (oldest first, most recently used last). */
   docs: Map<string, SyncedDoc>;
-  /** Monotonic per-doc token to discard or clean up stale in-flight `replace` calls after close/eviction. */
-  gens: Map<string, number>;
+  /** Strict FIFO promise chain per `docKey`, keeping replace/close/evict in exact dispatch order. */
+  queues: Map<string, Promise<unknown>>;
+  /** Bumped on `closeDocument`/`closeAll` so an in-flight `ensureSynced` returns `undefined` instead of a closing id. */
+  closeGens: Map<string, number>;
+  /** Stable WeakRef reused across `closeAll()` cycles so re-syncing on the same pooled handle re-registers cleanly. */
+  readonly ref: WeakRef<PanGlossEngine>;
   /** Server-reported session limits from the latest `documentStats` reply. */
   limits?: { maxBytes: number; maxDocs: number };
 }
@@ -56,9 +60,9 @@ export interface DocumentStatsSyncOptions {
 /**
  * Lazy per-`(engine, docKey)` open-document sync for PanGloss v0.55.0 `documentStats` (`maxChecks: 0`).
  *
- * Syncs only when suggestions are requested (zero IPC on keystrokes), dedupes by document version,
- * bounds open docs via LRU eviction with `close: true`, and degrades quietly to `undefined` on any failure
- * or unsupported engine so `suggest` is never blocked or broken.
+ * Syncs only when suggestions are requested (zero IPC on keystrokes), serializes operations per
+ * `(engine, docKey)`, dedupes by document version, bounds open docs via LRU eviction with `close: true`,
+ * and degrades quietly to `undefined` on any failure or unsupported engine so `suggest` is never blocked.
  */
 export class DocumentStatsSync {
   readonly #maxBytes: number;
@@ -74,28 +78,51 @@ export class DocumentStatsSync {
   #stateOf(engine: PanGlossEngine): EngineSyncState {
     let state = this.#byEngine.get(engine);
     if (!state) {
-      state = { docs: new Map(), gens: new Map() };
+      state = {
+        docs: new Map(),
+        queues: new Map(),
+        closeGens: new Map(),
+        ref: new WeakRef(engine),
+      };
       this.#byEngine.set(engine, state);
-      this.#engines.add(new WeakRef(engine));
     }
+    if (!this.#engines.has(state.ref)) this.#engines.add(state.ref);
     return state;
   }
 
-  #fireClose(engine: PanGlossEngine, documentId: string): void {
+  /** Serializes `fn` behind any in-flight operation for `(engine, docKey)`. */
+  #enqueue<T>(state: EngineSyncState, docKey: string, fn: () => Promise<T>): Promise<T> {
+    const prev = state.queues.get(docKey);
+    const run = prev ? prev.then(fn, fn) : fn();
+    const tail = run.finally(() => {
+      if (state.queues.get(docKey) === tail) state.queues.delete(docKey);
+    });
+    state.queues.set(docKey, tail);
+    return run;
+  }
+
+  /** Calls `documentStats({ close: true })` synchronously (no extra microtask deferral) and swallows errors. */
+  #sendClose(engine: PanGlossEngine, documentId: string): Promise<void> {
     const fn = engine.documentStats;
-    if (typeof fn !== "function") return;
-    void Promise.resolve()
-      .then(() => fn.call(engine, { documentId, close: true }))
-      .catch(() => {});
+    if (typeof fn !== "function") return Promise.resolve();
+    try {
+      return Promise.resolve(fn.call(engine, { documentId, close: true })).then(
+        () => undefined,
+        () => undefined,
+      );
+    } catch {
+      return Promise.resolve();
+    }
   }
 
-  #bumpGen(state: EngineSyncState, docKey: string): number {
-    const next = (state.gens.get(docKey) ?? 0) + 1;
-    state.gens.set(docKey, next);
-    return next;
-  }
-
-  #evictTo(engine: PanGlossEngine, state: EngineSyncState, limit: number, keepKey?: string): void {
+  /** Evicts least-recently-used entries down to `limit`, awaiting queued closes only when any were evicted. */
+  #evictTo(
+    engine: PanGlossEngine,
+    state: EngineSyncState,
+    limit: number,
+    keepKey?: string,
+  ): Promise<void> | undefined {
+    const pending: Promise<void>[] = [];
     while (state.docs.size > limit) {
       let victimKey: string | undefined;
       for (const k of state.docs.keys()) {
@@ -107,20 +134,26 @@ export class DocumentStatsSync {
       if (victimKey === undefined) break;
       const victim = state.docs.get(victimKey);
       state.docs.delete(victimKey);
-      this.#bumpGen(state, victimKey);
-      if (victim) this.#fireClose(engine, victim.documentId);
+      if (victim) {
+        state.closeGens.set(victimKey, (state.closeGens.get(victimKey) ?? 0) + 1);
+        pending.push(
+          this.#enqueue(state, victimKey, () => this.#sendClose(engine, victim.documentId)),
+        );
+      }
     }
+    return pending.length > 0 ? Promise.all(pending).then(() => undefined) : undefined;
   }
 
   /**
    * Ensures `docKey` at `version` is open and current on `engine` using `documentStats { replace, maxChecks: 0 }`.
    * Returns the bounded `documentId` to pass to `suggest`, or `undefined` to omit `documentId`.
+   * Returning `undefined` from `getText` skips syncing cleanly (for example, if the document closed while queued).
    */
   async ensureSynced(
     engine: PanGlossEngine,
     docKey: string,
     version: number,
-    getText: () => string,
+    getText: () => string | undefined,
     signal?: AbortSignal,
   ): Promise<string | undefined> {
     if (signal?.aborted) return undefined;
@@ -129,74 +162,102 @@ export class DocumentStatsSync {
     }
 
     const state = this.#stateOf(engine);
-    const existing = state.docs.get(docKey);
-    if (existing && existing.version === version) {
-      // Touch LRU position.
-      state.docs.delete(docKey);
-      state.docs.set(docKey, existing);
-      return existing.documentId;
-    }
-
-    if (state.limits && (state.limits.maxBytes === 0 || state.limits.maxDocs === 0)) {
-      return undefined;
-    }
-
-    const text = getText();
-    const maxBytes = state.limits
-      ? Math.min(this.#maxBytes, state.limits.maxBytes)
-      : this.#maxBytes;
-    if (Buffer.byteLength(text, "utf8") > maxBytes) {
-      if (existing) {
-        state.docs.delete(docKey);
-        this.#bumpGen(state, docKey);
-        this.#fireClose(engine, existing.documentId);
+    return this.#enqueue(state, docKey, async () => {
+      const closeGen = state.closeGens.get(docKey) ?? 0;
+      if (signal?.aborted) return undefined;
+      if (!supportsOp(engine, "documentStats") || typeof engine.documentStats !== "function") {
+        return undefined;
       }
-      return undefined;
-    }
 
-    const documentId = existing?.documentId ?? documentIdForUri(docKey);
-    const maxOpenDocs = state.limits
-      ? Math.min(this.#maxOpenDocs, state.limits.maxDocs)
-      : this.#maxOpenDocs;
-    if (!existing) {
-      // Make room before opening a new document so we stay under PanGloss's maxDocs cap.
-      this.#evictTo(engine, state, Math.max(0, maxOpenDocs - 1));
-    }
+      const existing = state.docs.get(docKey);
+      if (existing && existing.version === version) {
+        state.docs.delete(docKey);
+        state.docs.set(docKey, existing);
+        return existing.documentId;
+      }
 
-    const gen = this.#bumpGen(state, docKey);
-    let r: Awaited<ReturnType<NonNullable<PanGlossEngine["documentStats"]>>>;
-    try {
-      r = await engine.documentStats({
-        documentId,
-        replace: text,
-        maxChecks: 0,
-        ...(signal ? { signal } : {}),
-      });
-    } catch {
-      if (state.gens.get(docKey) === gen) state.docs.delete(docKey);
-      return undefined;
-    }
+      if (state.limits && (state.limits.maxBytes === 0 || state.limits.maxDocs === 0)) {
+        return undefined;
+      }
 
-    if (!r.ok) {
-      if (state.gens.get(docKey) === gen) state.docs.delete(docKey);
-      return undefined;
-    }
+      const text = getText();
+      if (text === undefined || signal?.aborted) return undefined;
 
-    state.limits = r.value.limits;
-    if (state.gens.get(docKey) !== gen) {
-      // Closed, evicted, or superseded while the replace IPC was in flight; do not leak an open doc.
-      if (!state.docs.has(docKey)) this.#fireClose(engine, documentId);
-      return undefined;
-    }
+      const maxBytes = state.limits
+        ? Math.min(this.#maxBytes, state.limits.maxBytes)
+        : this.#maxBytes;
+      if (Buffer.byteLength(text, "utf8") > maxBytes) {
+        if (existing) {
+          state.docs.delete(docKey);
+          await this.#sendClose(engine, existing.documentId);
+        }
+        return undefined;
+      }
 
-    state.docs.delete(docKey);
-    state.docs.set(docKey, { version, documentId });
-    const nextMaxDocs = Math.min(this.#maxOpenDocs, r.value.limits.maxDocs);
-    this.#evictTo(engine, state, nextMaxDocs, docKey);
-    return documentId;
+      const documentId = existing?.documentId ?? documentIdForUri(docKey);
+      const maxOpenDocs = state.limits
+        ? Math.min(this.#maxOpenDocs, state.limits.maxDocs)
+        : this.#maxOpenDocs;
+      if (!existing) {
+        const evicting = this.#evictTo(engine, state, Math.max(0, maxOpenDocs - 1), docKey);
+        if (evicting) await evicting;
+        if (signal?.aborted || (state.closeGens.get(docKey) ?? 0) !== closeGen) return undefined;
+      }
+
+      let r: Awaited<ReturnType<NonNullable<PanGlossEngine["documentStats"]>>>;
+      try {
+        r = await engine.documentStats({
+          documentId,
+          replace: text,
+          maxChecks: 0,
+          ...(signal ? { signal } : {}),
+        });
+      } catch {
+        // A failed/aborted resync must close any previously open entry so PanGloss does not leak a slot.
+        if (existing) {
+          state.docs.delete(docKey);
+          await this.#sendClose(engine, existing.documentId);
+        }
+        return undefined;
+      }
+
+      if (!r.ok) {
+        if (existing) {
+          state.docs.delete(docKey);
+          await this.#sendClose(engine, existing.documentId);
+        }
+        return undefined;
+      }
+
+      state.limits = r.value.limits;
+      if ((state.closeGens.get(docKey) ?? 0) !== closeGen) {
+        // Closed while replace was in flight; the queued close right behind this task frees it on PanGloss.
+        return undefined;
+      }
+      state.docs.delete(docKey);
+      state.docs.set(docKey, { version, documentId });
+      const nextMaxDocs = Math.min(this.#maxOpenDocs, r.value.limits.maxDocs);
+      const evicting = this.#evictTo(engine, state, nextMaxDocs, docKey);
+      if (evicting) await evicting;
+      return (state.closeGens.get(docKey) ?? 0) === closeGen ? documentId : undefined;
+    });
   }
 
-  /** Closes `docKey` on every live engine that synced it (fire-and-forget). */
+  /**
+   * Drops a document from local tracking when PanGloss reports `document_unknown`, without sending `close: true`
+   * (PanGloss already does not hold it).
+   */
+  forgetDocumentId(engine: PanGlossEngine, documentId: string): void {
+    const state = this.#byEngine.get(engine);
+    if (!state) return;
+    for (const [docKey, entry] of state.docs) {
+      if (entry.documentId === documentId) {
+        state.docs.delete(docKey);
+      }
+    }
+  }
+
+  /** Closes `docKey` on every live engine that synced it, queued strictly behind/ahead of `ensureSynced`. */
   closeDocument(docKey: string): void {
     for (const ref of this.#engines) {
       const engine = ref.deref();
@@ -207,31 +268,38 @@ export class DocumentStatsSync {
       const state = this.#byEngine.get(engine);
       if (!state) continue;
       const entry = state.docs.get(docKey);
-      const hadGen = state.gens.has(docKey);
-      if (!entry && !hadGen) continue;
+      const hasQueue = state.queues.has(docKey);
+      if (!entry && !hasQueue) continue;
+      const documentId = entry?.documentId ?? documentIdForUri(docKey);
+      state.closeGens.set(docKey, (state.closeGens.get(docKey) ?? 0) + 1);
       state.docs.delete(docKey);
-      if (entry) {
-        this.#bumpGen(state, docKey);
-        this.#fireClose(engine, entry.documentId);
-      } else {
-        this.#bumpGen(state, docKey);
-      }
+      void this.#enqueue(state, docKey, async () => {
+        state.docs.delete(docKey);
+        await this.#sendClose(engine, documentId);
+      });
     }
   }
 
-  /** Closes all tracked documents on every live engine and clears local tracking state. */
+  /**
+   * Closes all tracked documents on every live engine and clears local tracking state.
+   * Keeps per-engine queues in `#byEngine` so an immediate `ensureSynced` after `closeAll()` still waits for
+   * pending closes and re-registers the engine handle cleanly.
+   */
   closeAll(): void {
     for (const ref of this.#engines) {
       const engine = ref.deref();
       if (!engine) continue;
       const state = this.#byEngine.get(engine);
       if (!state) continue;
-      for (const [docKey, entry] of state.docs) {
-        this.#bumpGen(state, docKey);
-        this.#fireClose(engine, entry.documentId);
-      }
-      for (const docKey of state.gens.keys()) {
-        this.#bumpGen(state, docKey);
+      const keys = new Set([...state.docs.keys(), ...state.queues.keys()]);
+      for (const docKey of keys) {
+        const entry = state.docs.get(docKey);
+        const documentId = entry?.documentId ?? documentIdForUri(docKey);
+        state.closeGens.set(docKey, (state.closeGens.get(docKey) ?? 0) + 1);
+        void this.#enqueue(state, docKey, async () => {
+          state.docs.delete(docKey);
+          await this.#sendClose(engine, documentId);
+        });
       }
       state.docs.clear();
       delete state.limits;

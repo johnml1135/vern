@@ -414,6 +414,7 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
     const spell = new SpellEngine(engine, {
       maxSuggestions,
       costTable: (lang) => deps.keyboard?.costTable(engine, lang),
+      onDocumentUnknown: (documentId) => docStats.forgetDocumentId(engine, documentId),
     });
     spellEngines.set(project, { engine, maxSuggestions, spell });
     return spell;
@@ -769,12 +770,14 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
     spellOf: spellEngine,
     syncDocument: async (project, doc, signal) => {
       const engine = await deps.quietEngine(project);
-      if (!engine) return undefined;
+      if (!engine || signal.aborted) return undefined;
+      const raw = rawDoc(doc);
+      if (!raw || raw.isClosed) return undefined;
       return docStats.ensureSynced(
         engine,
         doc.key,
-        doc.version,
-        () => rawDoc(doc).getText(),
+        raw.version,
+        () => (raw.isClosed ? undefined : raw.getText()),
         signal,
       );
     },
