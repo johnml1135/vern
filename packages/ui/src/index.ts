@@ -9,6 +9,19 @@ export {
   predictTemplateSlots,
 } from "./build-word-helpers.ts";
 export { EntryCard, type EntryCardProps, type EntryMatch, silfwLink } from "./EntryCard.tsx";
+export { InterlinearView, type InterlinearViewProps } from "./InterlinearView.tsx";
+export {
+  buildInterlinearLines,
+  type GlossDisplayToken,
+  type InterlinearLine,
+  type LineToken,
+  type RawToken,
+  type RawTokenKind,
+  splitGlossTokens,
+  tokenizeRawSegment,
+  wordKey,
+  wordStateFromAnalysis,
+} from "./interlinear-doc.ts";
 export {
   type FeatureDisplay,
   type MorphemeFilter,
@@ -24,6 +37,13 @@ export type {
   BuildWordState,
   EntryChoice,
   HostPush,
+  InterlinearDocPayload,
+  InterlinearGlossesPayload,
+  InterlinearMode,
+  InterlinearReading,
+  InterlinearSpan,
+  InterlinearStatusPayload,
+  InterlinearWordState,
   Method,
   MorphemeSearchParams,
   MorphemeSearchReply,

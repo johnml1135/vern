@@ -14,6 +14,18 @@ export {
   plainMorph,
   type RowKey,
 } from "./interlinear.ts";
+export {
+  buildInterlinearLines,
+  type GlossDisplayToken,
+  type InterlinearLine,
+  type LineToken,
+  type RawToken,
+  type RawTokenKind,
+  splitGlossTokens,
+  tokenizeRawSegment,
+  wordKey,
+  wordStateFromAnalysis,
+} from "./interlinear-doc.ts";
 export { piecesOf } from "./multistr.ts";
 export type {
   AddedStem,
@@ -22,6 +34,13 @@ export type {
   BuildWordState,
   EntryChoice,
   HostPush,
+  InterlinearDocPayload,
+  InterlinearGlossesPayload,
+  InterlinearMode,
+  InterlinearReading,
+  InterlinearSpan,
+  InterlinearStatusPayload,
+  InterlinearWordState,
   Method,
   MorphemeSearchParams,
   MorphemeSearchReply,

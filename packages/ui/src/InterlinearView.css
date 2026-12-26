@@ -1,0 +1,291 @@
+.vern-il {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  background: var(--vscode-editor-background, var(--vern-bg));
+  color: var(--vscode-editor-foreground, var(--vern-fg));
+  font-family: var(--vscode-editor-font-family, var(--vern-mono));
+  font-size: var(--vscode-editor-font-size, 14px);
+  overflow: hidden;
+}
+
+.vern-il-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--vern-border);
+  background: var(
+    --vscode-editorGroupHeader-tabsBackground,
+    var(--vscode-sideBar-background, var(--vern-bg))
+  );
+  font-family: var(--vscode-font-family, var(--vern-font));
+  font-size: var(--vscode-font-size, 12px);
+  flex: none;
+}
+
+.vern-il-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 9px;
+  border: 1px solid var(--vscode-inputOption-activeBorder, var(--vern-focus));
+  border-radius: 3px;
+  background: var(--vscode-inputOption-activeBackground, var(--vern-toggle-bg));
+  color: var(--vscode-inputOption-activeForeground, var(--vern-toggle-fg));
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.vern-il-toggle:hover {
+  filter: brightness(1.08);
+}
+
+.vern-il-modes {
+  display: inline-flex;
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--vern-border);
+  border-radius: 3px;
+  overflow: hidden;
+}
+
+.vern-il-mode-btn {
+  padding: 2px 10px;
+  border: none;
+  border-right: 1px solid var(--vern-border);
+  background: transparent;
+  color: var(--vern-muted);
+  cursor: pointer;
+}
+
+.vern-il-mode-btn:last-child {
+  border-right: none;
+}
+
+.vern-il-mode-btn:hover {
+  background: var(--vern-hover);
+  color: var(--vern-fg);
+}
+
+.vern-il-mode-btn[aria-pressed="true"] {
+  background: var(--vscode-button-background, var(--vern-btn-bg));
+  color: var(--vscode-button-foreground, var(--vern-btn-fg));
+  font-weight: 600;
+}
+
+.vern-il-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-inline-start: auto;
+  color: var(--vern-muted);
+}
+
+.vern-il-project {
+  padding: 1px 6px;
+  border: 1px solid var(--vern-border);
+  border-radius: 10px;
+  font-size: 0.92em;
+}
+
+.vern-il-notice {
+  color: var(--vscode-editorWarning-foreground, var(--vern-warn));
+}
+
+.vern-il-editor {
+  flex: 1;
+  overflow: auto;
+  padding: 8px 0 32px;
+  line-height: 1.5;
+}
+
+.vern-il-line {
+  display: flex;
+  align-items: flex-start;
+  padding: 2px 16px 2px 0;
+  min-height: 1.6em;
+  border-left: 2px solid transparent;
+}
+
+.vern-il-line.is-active {
+  background: var(
+    --vscode-editor-lineHighlightBackground,
+    color-mix(in srgb, var(--vern-fg) 6%, transparent)
+  );
+  border-left-color: var(--vscode-editorCursor-foreground, var(--vern-focus));
+}
+
+.vern-il-gutter {
+  flex: none;
+  width: 48px;
+  padding-inline-end: 12px;
+  text-align: right;
+  user-select: none;
+  color: var(--vscode-editorLineNumber-foreground, var(--vern-muted));
+  font-size: 0.9em;
+  line-height: 1.65;
+  background: transparent;
+  border: none;
+  cursor: pointer;
+}
+
+.vern-il-gutter:hover {
+  color: var(--vscode-editorLineNumber-activeForeground, var(--vern-fg));
+}
+
+.vern-il-content {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  row-gap: 6px;
+  white-space: pre-wrap;
+}
+
+.vern-il-raw {
+  white-space: pre-wrap;
+  line-height: 1.6;
+}
+
+.vern-il-usfm-marker {
+  color: var(--vscode-symbolIcon-keywordForeground, var(--vscode-charts-blue, #569cd6));
+}
+
+.vern-il-usfm-number {
+  color: var(--vscode-symbolIcon-numberForeground, var(--vscode-charts-green, #b5cea8));
+  font-weight: 600;
+}
+
+.vern-il-usfm-footnote {
+  color: var(--vscode-descriptionForeground, var(--vern-muted));
+}
+
+.vern-il-word {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: flex-start;
+  padding-inline-end: 0.25ch;
+  vertical-align: top;
+  line-height: 1.35;
+}
+
+.vern-il-surface {
+  display: inline-block;
+  padding: 0 2px;
+  margin: 0 -2px;
+  border: none;
+  border-radius: 2px;
+  background: transparent;
+  color: var(--vscode-editor-foreground, var(--vern-fg));
+  font: inherit;
+  text-align: start;
+  cursor: text;
+  line-height: 1.5;
+}
+
+.vern-il-surface:hover {
+  background: var(
+    --vscode-editor-selectionBackground,
+    color-mix(in srgb, var(--vern-focus) 18%, transparent)
+  );
+}
+
+.vern-il-surface.is-unknown {
+  text-decoration: underline wavy var(--vscode-editorWarning-foreground, var(--vern-warn));
+  text-underline-offset: 3px;
+}
+
+.vern-il-input {
+  min-width: 2ch;
+  padding: 0 2px;
+  margin: 0 -2px;
+  border: 1px solid var(--vscode-focusBorder, var(--vern-focus));
+  border-radius: 2px;
+  background: var(--vscode-input-background, var(--vern-input-bg));
+  color: var(--vscode-input-foreground, var(--vern-input-fg));
+  font: inherit;
+  line-height: 1.4;
+  outline: none;
+}
+
+.vern-il-line-input {
+  width: 100%;
+  padding: 1px 4px;
+  border: 1px solid var(--vscode-focusBorder, var(--vern-focus));
+  border-radius: 2px;
+  background: var(--vscode-input-background, var(--vern-input-bg));
+  color: var(--vscode-input-foreground, var(--vern-input-fg));
+  font: inherit;
+  line-height: 1.5;
+  outline: none;
+}
+
+.vern-il-sub {
+  font-size: 0.78em;
+  line-height: 1.3;
+  white-space: nowrap;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  min-height: 1.3em;
+}
+
+.vern-il-morph {
+  color: var(--vscode-terminal-ansiCyan, var(--vscode-charts-blue, #4ec9b0));
+}
+
+.vern-il-gloss {
+  color: var(--vscode-descriptionForeground, var(--vern-muted));
+}
+
+.vern-il-tag {
+  color: var(--vscode-charts-blue, #6cb6ff);
+  font-variant-numeric: tabular-nums;
+}
+
+.vern-il-stem {
+  color: var(--vscode-charts-yellow, var(--vscode-editorWarning-foreground, #e5c07b));
+}
+
+.vern-il-sep {
+  color: var(--vscode-descriptionForeground, var(--vern-muted));
+  opacity: 0.85;
+}
+
+.vern-il-unknown {
+  color: var(--vscode-descriptionForeground, var(--vern-muted));
+  text-decoration: underline dotted var(--vscode-editorWarning-foreground, var(--vern-warn));
+}
+
+.vern-il-loading {
+  color: var(--vscode-descriptionForeground, var(--vern-muted));
+  opacity: 0.6;
+}
+
+.vern-il-alt {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 15px;
+  height: 15px;
+  padding: 0 3px;
+  border: 1px solid var(--vern-border);
+  border-radius: 8px;
+  background: var(--vscode-badge-background, var(--vern-badge-bg));
+  color: var(--vscode-badge-foreground, var(--vern-badge-fg));
+  font-family: var(--vscode-font-family, var(--vern-font));
+  font-size: 0.82em;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.vern-il-alt:hover {
+  border-color: var(--vern-focus);
+}
+
+.vern-il-sub.is-guessed {
+  font-style: italic;
+}

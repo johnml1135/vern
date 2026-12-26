@@ -148,6 +148,75 @@ export interface Api {
   "buildWord.copy": { params: { text: string }; result: null };
   /** Focus Morpheme Search and run the built morpheme query (or surface). */
   "buildWord.search": { params: { query: string }; result: null };
+  /** Webview mounted and ready for initial `interlinear.doc` / `interlinear.glosses` pushes. */
+  "interlinear.ready": { params: undefined; result: null };
+  /** Apply a UTF-16 range edit to the underlying TextDocument if `version` still matches. */
+  "interlinear.edit": {
+    params: { version: number; start: number; end: number; text: string };
+    result: boolean;
+  };
+  /** Change the interlinear sub-row display mode (`glosses` | `morphemes` | `both`). */
+  "interlinear.setMode": { params: { mode: InterlinearMode }; result: null };
+  /** Switch the active interlinear editor back to VS Code's default plain-text editor. */
+  "interlinear.close": { params: undefined; result: null };
+  /** Report the currently visible line range so the host prioritizes glossing on-screen lines. */
+  "interlinear.visibleLines": {
+    params: { startLine: number; endLine: number };
+    result: null;
+  };
+}
+
+/** Sub-row display mode for the inline interlinear editor (#767). */
+export type InterlinearMode = "glosses" | "morphemes" | "both";
+
+/** One parsed morpheme/gloss reading derived from PanGloss via `glossTiersOf`. */
+export interface InterlinearReading {
+  morph: string;
+  gloss: string;
+  gram?: string;
+  guessed?: boolean;
+}
+
+/** Gloss status for a single `(project, lang, word)` key in the interlinear editor. */
+export interface InterlinearWordState {
+  state: "loading" | "unknown" | "parsed";
+  readings: readonly InterlinearReading[];
+  error?: string;
+}
+
+/** One routed vernacular word span inside the interlinear document (exact UTF-16 offsets). */
+export interface InterlinearSpan {
+  start: number;
+  end: number;
+  text: string;
+  project: string;
+  lang?: string;
+  key: string;
+}
+
+/** Snapshot of the document pushed from host to the interlinear webview. */
+export interface InterlinearDocPayload {
+  uri: string;
+  version: number;
+  text: string;
+  spans: readonly InterlinearSpan[];
+  mode: InterlinearMode;
+  project?: string;
+  hasProject: boolean;
+}
+
+/** Incremental batch of gloss states for a document version. */
+export interface InterlinearGlossesPayload {
+  version: number;
+  entries: Readonly<Record<string, InterlinearWordState>>;
+}
+
+/** Live analysis progress/counts for the interlinear top bar. */
+export interface InterlinearStatusPayload {
+  busy: boolean;
+  glossed: number;
+  total: number;
+  message?: string;
 }
 
 /** Parameters for `search.morphemes` (`MorphemePicker` -> `engine.lexiconSearch`). */
@@ -189,7 +258,10 @@ export interface EntryChoice {
 /** What the extension host pushes to a webview besides rpc replies. */
 export type HostPush =
   /** The state moved: ask for it again. */
-  { type: "vern.changed" };
+  | { type: "vern.changed" }
+  | { type: "interlinear.doc"; payload: InterlinearDocPayload }
+  | { type: "interlinear.glosses"; payload: InterlinearGlossesPayload }
+  | { type: "interlinear.status"; payload: InterlinearStatusPayload };
 
 export interface SearchState {
   /** The query text as typed. */
