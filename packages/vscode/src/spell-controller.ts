@@ -181,6 +181,8 @@ export interface SpellControllerDeps<D extends SpellDoc> {
   prepare(doc: D, signal: AbortSignal): Promise<PreparedSpellDoc | { failed: true } | undefined>;
   /** A project's spell engine; may load the project. Undefined when its engine is not available. */
   spellOf(project: string): Promise<SpellEngine | undefined>;
+  /** Optional lazy hook run before `suggest` to sync open-document stats; returns a `documentId` or undefined. */
+  syncDocument?(project: string, doc: D, signal: AbortSignal): Promise<string | undefined>;
   /**
    * The spelling source of a project's language (vern.spell.sources, else the grammar, else an installed
    * dictionary, else none). Absent: every language is the project's grammar.
@@ -1681,7 +1683,7 @@ export class SpellController<D extends SpellDoc> {
   }
 
   async #fixesOf(
-    _doc: D,
+    doc: D,
     f: SpellFinding,
     word: string,
     spell: SpellEngine,
@@ -1696,15 +1698,21 @@ export class SpellController<D extends SpellDoc> {
     const first = new Promise<SuggestLookup>((r) => {
       firstIn = r;
     });
+    const [languages, documentId] = await Promise.all([
+      this.#suggestLanguages(f, spell),
+      this.#deps.syncDocument?.(f.project, doc, signal),
+    ]);
+    if (signal.aborted) return { finding: f, fixes: [], ...none };
     const final = spell.suggestions(
       word,
       signal,
-      await this.#suggestLanguages(f, spell),
+      languages,
       staged
         ? (partial) => {
             if (!signal.aborted) firstIn(partial);
           }
         : undefined,
+      documentId,
     );
     const raced = await Promise.race([final, first]);
     const lookup: SuggestLookup = signal.aborted ? { kind: "stopped" } : raced;

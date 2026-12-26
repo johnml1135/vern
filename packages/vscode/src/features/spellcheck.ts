@@ -22,6 +22,7 @@ import { isCharacterReference, needsWriter, type WordWriter, wordWriter } from "
 import * as vscode from "vscode";
 import { type StemStoreDeps, saveNotice, saveStems, storeTarget } from "../added-stems.ts";
 import { loadCodeExtractors } from "../code-extractors.ts";
+import { DocumentStatsSync } from "../document-stats-sync.ts";
 import type { LanguageHost } from "../language-host.ts";
 import type { OpenDocuments } from "../open-documents.ts";
 import { prepareDocumentBlocks } from "../open-documents-adapter.ts";
@@ -301,6 +302,7 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
   const deleted = new Set<string>();
   const published = new Set<string>();
   const holdback = new TypingHoldback();
+  const docStats = new DocumentStatsSync();
   const marked = new Map<
     string,
     {
@@ -765,6 +767,17 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
     activeKey: () => deps.shown.editors.active()?.document.uri.toString(),
     isVisible: (doc) => deps.shown.views(doc).length > 0,
     spellOf: spellEngine,
+    syncDocument: async (project, doc, signal) => {
+      const engine = await deps.quietEngine(project);
+      if (!engine) return undefined;
+      return docStats.ensureSynced(
+        engine,
+        doc.key,
+        doc.version,
+        () => rawDoc(doc).getText(),
+        signal,
+      );
+    },
     publish: (doc, findings, oversize = []) => {
       published.add(doc.key);
       const named = findings.find((f) => f.lang);
@@ -826,6 +839,7 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
     if (!deps.hasProject()) {
       holdback.clear();
       spellEngines.clear();
+      docStats.closeAll();
       controller.clearMemos();
       for (const k of [...docs.keys(), ...published]) {
         controller.forget(k);
@@ -1493,6 +1507,7 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
     const gone = new Set([...docs.keys(), ...published].filter(under));
     for (const k of gone) {
       holdback.onClose(k);
+      docStats.closeDocument(k);
       clearTimeout(follow.get(k));
       follow.delete(k);
       controller.forget(k);
@@ -1584,6 +1599,7 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
     }),
     deps.openDocs.onClose((rec) => {
       holdback.onClose(rec.key);
+      docStats.closeDocument(rec.key);
       clearTimeout(follow.get(rec.key));
       follow.delete(rec.key);
       controller.forget(rec.key);
@@ -1597,6 +1613,7 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
           deps.shown.editors.setLiveDecorations(vscode.Uri.parse(key), "vern.marks", []);
         }
         spellEngines.clear();
+        docStats.dispose();
         controller.dispose();
       },
     },
@@ -1640,6 +1657,7 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
     vscode.workspace.onDidCloseTextDocument((d) => {
       const key = d.uri.toString();
       holdback.onClose(key);
+      docStats.closeDocument(key);
       controller.close(track(d));
       clearTimeout(follow.get(key));
       follow.delete(key);
@@ -1654,6 +1672,7 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
       for (const f of e.files) forgetUri(f.oldUri);
     }),
     deps.onEngineChange(() => {
+      docStats.closeAll();
       void refreshAll();
     }),
     ...(deps.onLanguagesChange
@@ -1692,6 +1711,7 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
     refreshAll,
     clearCaches: () => {
       spellEngines.clear();
+      docStats.closeAll();
       controller.clearMemos();
     },
     noteListSent: (path, document) => {

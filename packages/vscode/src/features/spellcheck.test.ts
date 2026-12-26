@@ -464,12 +464,16 @@ async function setup(
     loading?: (request: { document: string }) => Promise<unknown>;
     /** A check of these words is not answered before this resolves: a run that lasts. */
     hold?: { word: string; until: Promise<void> };
+    /** When true, advertise `documentStats` on `ready` and record calls + `suggest.documentId`. */
+    documentStats?: boolean | "fail";
   } = {},
 ) {
   const engineChanged: (() => void)[] = [];
   const langChanged: (() => void)[] = [];
   const asks = { check: 0 };
   const wordLists: { document: string }[] = [];
+  const documentStatsCalls: unknown[] = [];
+  const suggestDocumentIds: (string | undefined)[] = [];
   const logs: string[] = [];
   const stateListeners = new Set<(s: unknown) => void>();
   const fakeSeg = new FakeEngine({ analyses: {}, known: [] });
@@ -478,13 +482,14 @@ async function setup(
   const engine = {
     get state() {
       const s = opts.stamp?.();
-      return s !== undefined
+      const caps = ["check", "wordLists", ...(opts.documentStats ? ["documentStats"] : [])];
+      return s !== undefined || opts.documentStats
         ? {
             kind: "ready" as const,
             project: "/p",
             loadMs: 0,
-            capabilities: ["check", "wordLists"],
-            inputsStamp: s,
+            capabilities: caps,
+            ...(s !== undefined ? { inputsStamp: s } : {}),
           }
         : { kind: "idle" as const };
     },
@@ -523,8 +528,30 @@ async function setup(
         value: { verdicts: w.map(verdict), ...(s !== undefined ? { inputsStamp: s } : {}) },
       };
     },
-    suggest: async () =>
-      stems
+    documentStats: opts.documentStats
+      ? async (req: { documentId: string; close?: true }) => {
+          documentStatsCalls.push(req);
+          if (opts.documentStats === "fail" && !req.close) {
+            return {
+              ok: false as const,
+              error: { code: "request_too_large", message: "too big" },
+            };
+          }
+          return {
+            ok: true as const,
+            value: {
+              documentId: req.documentId,
+              open: !req.close,
+              openDocs: req.close ? 0 : 1,
+              usedBytes: req.close ? 0 : 10,
+              limits: { maxBytes: 8_388_608, maxDocs: 8 },
+            },
+          };
+        }
+      : undefined,
+    suggest: async (_word: string, sOpts?: { documentId?: string }) => {
+      suggestDocumentIds.push(sOpts?.documentId);
+      return stems
         ? {
             ok: true as const,
             value: {
@@ -533,7 +560,8 @@ async function setup(
               suggestions: stems.suggestions.map((word) => ({ word, kind: "edit", edits: 1 })),
             } satisfies SuggestOutcome,
           }
-        : { ok: false as const, error: { code: "unsupported_op", message: "" } },
+        : { ok: false as const, error: { code: "unsupported_op", message: "" } };
+    },
     stems: async (w: string[]) =>
       stems
         ? {
@@ -656,6 +684,8 @@ async function setup(
     shares,
     openDocs,
     wordLists,
+    documentStatsCalls,
+    suggestDocumentIds,
     logs,
     editors,
     dispose: () => {
@@ -2631,5 +2661,86 @@ describe("features/spellcheck window for big documents (#283)", () => {
     loaded = [{ project: "/err", engine: makeEngine("err", "error"), vernacular: ["en"] }];
     await memLists.patch?.(req);
     expect(calls).toEqual(["ready", "loading", "quiet"]);
+  });
+
+  it("lazily syncs documentStats on Quick Fix, dedupes by version, resyncs on edit, and closes on doc close", async () => {
+    const s = await setup(
+      (w) => ({ status: w === "tga" ? "misspelled" : "accepted" }),
+      { suggestions: ["taga", "ga"], choices: [] },
+      { documentStats: true },
+    );
+    const d = mkDoc("a.txt", 1, "tga taga taga");
+    fire("open", d);
+    await vi.advanceTimersByTimeAsync(600);
+    const diags = (h.state.diagnostics.get(d.uri.toString()) ?? []) as never[];
+    expect(diags).toHaveLength(1);
+    // Zero IPC on check / open.
+    expect(s.documentStatsCalls).toEqual([]);
+
+    const askFix = (doc: typeof d, diag: unknown) =>
+      h.state.provider?.provideCodeActions(
+        doc,
+        undefined,
+        { diagnostics: [diag], only: undefined },
+        { onCancellationRequested: () => {} },
+      );
+
+    await askFix(d, diags[0]);
+    expect(s.documentStatsCalls).toMatchObject([
+      { documentId: "file:///a.txt", replace: "tga taga taga", maxChecks: 0 },
+    ]);
+    expect(s.suggestDocumentIds).toEqual(["file:///a.txt"]);
+
+    // Same version: no redundant replace call.
+    await askFix(d, diags[0]);
+    expect(s.documentStatsCalls).toHaveLength(1);
+    expect(s.suggestDocumentIds).toEqual(["file:///a.txt", "file:///a.txt"]);
+
+    // Version bump: resync replace before suggest.
+    d.version = 2;
+    d.text = "tga taga taga taga";
+    s.openDocs.change(d as never, []);
+    fire("change", {
+      document: d,
+      contentChanges: [{ rangeOffset: 13, rangeLength: 0, text: " taga" }],
+    });
+    await vi.advanceTimersByTimeAsync(1500);
+    const diags2 = (h.state.diagnostics.get(d.uri.toString()) ?? []) as never[];
+    expect(diags2).toHaveLength(1);
+    await askFix(d, diags2[0]);
+    expect(s.documentStatsCalls).toHaveLength(2);
+    expect(s.documentStatsCalls[1]).toMatchObject({
+      documentId: "file:///a.txt",
+      replace: "tga taga taga taga",
+      maxChecks: 0,
+    });
+
+    // Document close sends close: true.
+    fire("close", d);
+    await Promise.resolve();
+    expect(s.documentStatsCalls.at(-1)).toEqual({ documentId: "file:///a.txt", close: true });
+    s.dispose();
+  });
+
+  it("degrades quietly to omitting documentId when documentStats fails", async () => {
+    const s = await setup(
+      (w) => ({ status: w === "tga" ? "misspelled" : "accepted" }),
+      { suggestions: ["taga"], choices: [] },
+      { documentStats: "fail" },
+    );
+    const d = mkDoc("b.txt", 1, "tga");
+    fire("open", d);
+    await vi.advanceTimersByTimeAsync(600);
+    const diags = (h.state.diagnostics.get(d.uri.toString()) ?? []) as never[];
+    const acts = (await h.state.provider?.provideCodeActions(
+      d,
+      undefined,
+      { diagnostics: [diags[0]], only: undefined },
+      { onCancellationRequested: () => {} },
+    )) as { title: string }[];
+    expect(s.documentStatsCalls).toHaveLength(1);
+    expect(s.suggestDocumentIds).toEqual([undefined]);
+    expect(acts.some((a) => a.title.includes("taga"))).toBe(true);
+    s.dispose();
   });
 });
