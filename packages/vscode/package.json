@@ -295,6 +295,48 @@
       {
         "command": "vern.vernacular.configure",
         "title": "Vern: Configure Vernacular Font"
+      },
+      {
+        "command": "vern.interlinear.toggle",
+        "title": "Vern: Toggle Interlinear Mode",
+        "icon": "$(list-flat)"
+      },
+      {
+        "command": "vern.interlinear.setMode",
+        "title": "Vern: Interlinear Display Mode"
+      }
+    ],
+    "customEditors": [
+      {
+        "viewType": "vern.interlinearEditor",
+        "displayName": "Vern Interlinear",
+        "priority": "option",
+        "selector": [
+          {
+            "filenamePattern": "*.usfm"
+          },
+          {
+            "filenamePattern": "*.sfm"
+          },
+          {
+            "filenamePattern": "*.usx"
+          },
+          {
+            "filenamePattern": "*.txt"
+          },
+          {
+            "filenamePattern": "*.md"
+          },
+          {
+            "filenamePattern": "*.markdown"
+          },
+          {
+            "filenamePattern": "*.fw.md"
+          },
+          {
+            "filenamePattern": "*.fwmd"
+          }
+        ]
       }
     ],
     "colors": [
@@ -432,6 +474,16 @@
           "type": "boolean",
           "default": false,
           "description": "Show the full name next to each standard feature abbreviation in morpheme pickers (instead of showing it only on hover)."
+        },
+        "vern.interlinear.mode": {
+          "type": "string",
+          "enum": [
+            "glosses",
+            "morphemes",
+            "both"
+          ],
+          "default": "glosses",
+          "description": "Sub-row display mode shown inside the Vern Interlinear editor."
         },
         "vern.words.maxWordforms": {
           "type": "number",
@@ -792,6 +844,13 @@
           "when": "webviewId =~ /^fwmd\\.liveEditor/ && webviewSection == 'fwmdEditor' && vern.projectChosen"
         }
       ],
+      "editor/title": [
+        {
+          "command": "vern.interlinear.toggle",
+          "group": "navigation@2",
+          "when": "resourceExtname =~ /^\\.(usfm|sfm|usx|txt|md|markdown|fwmd)$/"
+        }
+      ],
       "explorer/context": [
         {
           "command": "vern.searchMorphemesInFolder",
@@ -853,7 +912,7 @@
     }
   },
   "scripts": {
-    "build": "node build.mjs && vite build --config vite.webview.config.ts && vite build --config vite.search.config.ts && vite build --config vite.roots.config.ts && vite build --config vite.build-word.config.ts",
+    "build": "node build.mjs && vite build --config vite.webview.config.ts && vite build --config vite.search.config.ts && vite build --config vite.roots.config.ts && vite build --config vite.build-word.config.ts && vite build --config vite.interlinear.config.ts",
     "test": "npm run build && node build.mjs --tests && node ../../scripts/with-test-tmp.mjs vscode-test",
     "test:integration": "npm run build && node build.mjs --tests && node ../../scripts/with-test-tmp.mjs vscode-test --config .vscode-test.integration.mjs"
   },

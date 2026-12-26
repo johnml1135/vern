@@ -64,6 +64,10 @@ import { type BuildWordFeature, register as registerBuildWord } from "./features
 import { register as registerCspell } from "./features/cspell.ts";
 import { Editors } from "./features/editors.ts";
 import { register as registerFwmd } from "./features/fwmd.ts";
+import {
+  type InterlinearFeature,
+  register as registerInterlinear,
+} from "./features/interlinear.ts";
 import { register as registerLanguageLens } from "./features/language-lens.ts";
 import { register as registerRootFinder } from "./features/root-finder.ts";
 import { register as registerRoots } from "./features/roots.ts";
@@ -280,6 +284,7 @@ export function activate(context: vscode.ExtensionContext): VernApi {
   };
   let analysis: AnalysisFeature | undefined;
   let buildWord: BuildWordFeature | undefined;
+  let interlinear: InterlinearFeature | undefined;
   const openDocs = new OpenDocuments<vscode.TextDocument>({
     log: (line) => output.appendLine(line),
     source: textSourceOf,
@@ -452,8 +457,12 @@ export function activate(context: vscode.ExtensionContext): VernApi {
       spell.clearCaches();
       search.reset();
       analysis?.invalidate();
+      interlinear?.invalidate();
       openDocs.invalidate();
-      if (reason === "close") analysis?.close();
+      if (reason === "close") {
+        analysis?.close();
+        interlinear?.close();
+      }
     }),
   );
 
@@ -1803,6 +1812,22 @@ export function activate(context: vscode.ExtensionContext): VernApi {
     words,
     onProjectChanged: projectChanged.event,
     restored: restoring,
+    rpcCalls,
+  });
+
+  interlinear = registerInterlinear(context, {
+    hasProject: () => session.project !== undefined && session.index !== undefined,
+    projectName: () =>
+      session.project ? basename(session.project.sourcePath, ".fwdata") : undefined,
+    languages,
+    routing: async () => ({ catalog: await currentCatalog(), ...defaultOf() }),
+    quietEngine,
+    readyEngine: (p) => engineSession.readyEngine(p ?? cachedPath()),
+    writingSystems: (p) => engineSession.writingSystemsOf(p ?? cachedPath()),
+    grammar: grammarOf,
+    sharedLabel: names.shared,
+    onProjectEvent: (l) => registry.onEvent(l),
+    log: (line) => output.appendLine(line),
     rpcCalls,
   });
 
