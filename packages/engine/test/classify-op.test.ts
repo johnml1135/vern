@@ -71,7 +71,7 @@ const reply = (over: Record<string, unknown>): ServeResult =>
   }) as ServeResult;
 
 describe("mapClassify", () => {
-  it("reads the recorded v0.54.0 buckets, rule ids, evidence and summary", () => {
+  it("reads the recorded v0.55.0 buckets, rule ids, evidence and summary", () => {
     const lines = readFileSync(recorded, "utf8").trim().split("\n");
     const second = JSON.parse(lines[4] as string).response;
     const r = mapClassify({ id: "1", ...second }, 4);
@@ -152,7 +152,7 @@ describe("mapClassify", () => {
 });
 
 describe("ServeEngine classify", () => {
-  it("replays the recorded v0.54.0 exchange: buckets, a policy that makes non-words, languages, a refusal", async () => {
+  it("replays the recorded v0.55.0 exchange: buckets, a policy that makes non-words, languages, a refusal", async () => {
     const e = engine();
     expect(await e.loadProject(recorded)).toEqual({ ok: true, value: undefined });
     const words = [

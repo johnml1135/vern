@@ -149,7 +149,7 @@ describe("mapLexiconEntry", () => {
 });
 
 describe("ServeEngine.lexiconEntry (live transcript)", () => {
-  it("replays recorded v0.54.0 lexiconEntry exchanges by entryIds, senseIds+glossWs, and msaIds", async () => {
+  it("replays recorded v0.55.0 lexiconEntry exchanges by entryIds, senseIds+glossWs, and msaIds", async () => {
     const e = new ServeEngine({ command: process.execPath, prefixArgs: [fake] });
     try {
       expect(await e.loadProject(fixture("lexicon-entry"))).toEqual({

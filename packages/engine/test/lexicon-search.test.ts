@@ -220,7 +220,7 @@ describe("mapLexiconSearch", () => {
 });
 
 describe("ServeEngine.lexiconSearch (live transcript)", () => {
-  it("replays recorded v0.54.0 inventory.featureAbbreviations and lexiconSearch queries", async () => {
+  it("replays recorded v0.55.0 inventory.featureAbbreviations and lexiconSearch queries", async () => {
     const e = new ServeEngine({ command: process.execPath, prefixArgs: [fake] });
     try {
       expect(await e.loadProject(fixture("lexicon-search"))).toEqual({
@@ -267,14 +267,14 @@ describe("ServeEngine.lexiconSearch (live transcript)", () => {
     const dir = mkdtempSync(join(tmpdir(), "vern-ls-v052-"));
     const transcript = join(dir, "ls.transcript.jsonl");
     const lines = [
-      { type: "transcript", pin: "v0.54.0", schema: "pangloss.serve", schemaVersion: 4 },
+      { type: "transcript", pin: "v0.55.0", schema: "pangloss.serve", schemaVersion: 4 },
       {
         type: "ready",
         schema: "pangloss.serve",
         schemaVersion: 4,
         loadMs: 1,
         diagnostics: [],
-        engine: { version: "0.54.0", build: "pangloss/0.54.0+test" },
+        engine: { version: "0.55.0", build: "pangloss/0.55.0+test" },
         capabilities: ["lexiconSearch"],
       },
       {
