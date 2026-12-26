@@ -94,9 +94,14 @@ export class DocumentStatsSync {
   #enqueue<T>(state: EngineSyncState, docKey: string, fn: () => Promise<T>): Promise<T> {
     const prev = state.queues.get(docKey);
     const run = prev ? prev.then(fn, fn) : fn();
-    const tail = run.finally(() => {
-      if (state.queues.get(docKey) === tail) state.queues.delete(docKey);
-    });
+    const tail = run
+      .then(
+        () => undefined,
+        () => undefined,
+      )
+      .finally(() => {
+        if (state.queues.get(docKey) === tail) state.queues.delete(docKey);
+      });
     state.queues.set(docKey, tail);
     return run;
   }

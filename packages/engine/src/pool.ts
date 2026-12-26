@@ -162,6 +162,12 @@ export class EnginePool {
     return this.#entries.get(project)?.engine;
   }
 
+  /** True when the project has a ready, non-stopping resident engine. */
+  isReadyAndActive(project: string): boolean {
+    const entry = this.#entries.get(project);
+    return entry !== undefined && !entry.stopping && entry.engine.state.kind === "ready";
+  }
+
   stateOf(project: string): EngineState {
     return this.#entries.get(project)?.engine.state ?? { kind: "idle" };
   }
@@ -548,20 +554,17 @@ class PooledEngine implements PanGlossEngine {
     opts?: RequestOptions,
   ): Promise<Result<DocumentStatsOutcome>> {
     // Closing an id on an unloaded, stopping, loading, or crashed engine must never spawn or restart serve.
-    if (request.close) {
-      const resident = this.#pool.resident(this.#project);
-      if (resident?.state.kind !== "ready") {
-        return Promise.resolve({
-          ok: true,
-          value: {
-            documentId: request.documentId,
-            open: false,
-            openDocs: 0,
-            usedBytes: 0,
-            limits: { maxBytes: 0, maxDocs: 0 },
-          },
-        });
-      }
+    if (request.close && !this.#pool.isReadyAndActive(this.#project)) {
+      return Promise.resolve({
+        ok: true,
+        value: {
+          documentId: request.documentId,
+          open: false,
+          openDocs: 0,
+          usedBytes: 0,
+          limits: { maxBytes: 0, maxDocs: 0 },
+        },
+      });
     }
     return this.#pool.use(this.#project, (e) =>
       e.documentStats
