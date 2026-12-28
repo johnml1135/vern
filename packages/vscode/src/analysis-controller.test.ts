@@ -93,6 +93,77 @@ describe("cursor following", () => {
     expect(c.state.busy).toBe(false);
   });
 
+  it("a caret move inside the word being traced sends no second trace", async () => {
+    const { c, engine } = setup();
+    engine.manual = true;
+    c.cursor("a");
+    await vi.advanceTimersByTimeAsync(150);
+    c.cursor("a");
+    await vi.advanceTimersByTimeAsync(150);
+    expect(engine.calls).toEqual([{ word: "a", detail: "full" }]);
+    engine.release();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(c.state.analysis?.word).toBe("a");
+    expect(c.state.busy).toBe(false);
+  });
+
+  it("the word being traced is traced again after a reload, a lexicon change, a manual re-ask or its answer", async () => {
+    const { c, engine } = setup();
+    engine.manual = true;
+    const caret = async () => {
+      c.cursor("a");
+      await vi.advanceTimersByTimeAsync(150);
+    };
+    await caret();
+    c.invalidate();
+    await caret();
+    expect(engine.calls).toHaveLength(2);
+
+    c.rootsChanged(() => true);
+    await caret();
+    expect(engine.calls).toHaveLength(2);
+    // Owed to the stems change: asked once the running trace is in.
+    engine.release(2);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(engine.calls).toHaveLength(3);
+
+    void c.showNow("a");
+    await vi.advanceTimersByTimeAsync(0);
+    expect(engine.calls).toHaveLength(4);
+
+    engine.release(2);
+    await vi.advanceTimersByTimeAsync(0);
+    await caret();
+    expect(engine.calls).toHaveLength(5);
+  });
+
+  it("a trace that threw is asked again when the caret moves inside the same word", async () => {
+    const { c, engine } = setup();
+    const analyze = engine.analyze.bind(engine);
+    engine.analyze = async () => {
+      engine.analyze = analyze;
+      throw new Error("engine build failed");
+    };
+    await expect(c.showNow("a")).rejects.toThrow("engine build failed");
+    c.cursor("a");
+    await vi.advanceTimersByTimeAsync(150);
+    expect(engine.calls).toEqual([{ word: "a", detail: "full" }]);
+    expect(c.state.analysis?.word).toBe("a");
+  });
+
+  it("back on a word whose first trace is still running, after another word, shows that word", async () => {
+    const { c, engine } = setup();
+    engine.manual = true;
+    for (const word of ["a", "b", "a"]) {
+      c.cursor(word);
+      await vi.advanceTimersByTimeAsync(150);
+    }
+    engine.release(3);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(c.state.analysis?.word).toBe("a");
+    expect(c.state.busy).toBe(false);
+  });
+
   it("a word read for a caret move is dropped when a command asked for another word since, even from the cache", async () => {
     const { c, engine } = setup();
     // `membaca` is already analysed, so a caret on it is answered from the cache at once.
