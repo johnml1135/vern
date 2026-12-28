@@ -29,7 +29,7 @@ async function installed(extra: Record<string, string> = {}) {
   const result = await installSample({
     pin: {
       schema: 1,
-      repo: "johnml1135/motif-sample-grammars",
+      repo: "johnml1135/pangloss-public-grammars",
       lang: "tam",
       status: "pinned",
       tag: "tam-v0.1.0",

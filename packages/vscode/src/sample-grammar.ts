@@ -4,7 +4,7 @@ import { mkdir, readdir, readFile, realpath, rename, rm, writeFile } from "node:
 import { dirname, join, posix, resolve, sep } from "node:path";
 import { KeyboardImportError, openZip, type ZipEntry, type ZipLimits } from "@vern/engine";
 
-// The sample grammar: one pinned release asset of johnml1135/motif-sample-grammars. Release scheme (fixed by
+// The sample grammar: one pinned release asset of johnml1135/pangloss-public-grammars. Release scheme (fixed by
 // the grammars rig): tag `<lang>-v<semver>`, assets `<tag>.zip` and `<tag>.zip.sha256`, and the zip has one
 // top-level `<lang>/` folder (project/, guide/, SOURCES.yaml, README.md, LICENSE). The pin holds the PUBLISHED
 // sha256, never a hash of a rebuilt zip. Vern ships none of this material: it is downloaded on request into
