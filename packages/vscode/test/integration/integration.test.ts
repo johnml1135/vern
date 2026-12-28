@@ -2192,13 +2192,14 @@ suite("vern integration on the tam sample", () => {
     await takeScreenshot("same-name-projects", { theme: "both", settleMs: 2500 });
     // The Words view names the projects the same way (#677).
     await vscode.commands.executeCommand("vern.words.refresh");
+    const words = api.wordsView();
     assert.deepEqual(
-      api
-        .wordsView()
-        .languages.map((l) => l.label)
+      words.languages
+        .map((l) => l.label)
         .filter((l) => l.startsWith("tam"))
         .sort(),
       ["tam (tam)", "tam (tam-old)"],
+      `the Words view after a refresh: status ${words.status}, error ${words.error ?? "none"}`,
     );
 
     // Picking the other one as the main project: the first keeps its serve, and is still told apart by its own folder.

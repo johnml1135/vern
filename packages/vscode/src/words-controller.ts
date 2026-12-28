@@ -630,6 +630,8 @@ export class WordsController {
   #error: string | undefined;
   #errorCode: string | undefined;
   #run: AbortController | undefined;
+  /** The newest run, which every run's caller waits for. */
+  #latest: Promise<void> = Promise.resolve();
   #checked = 0;
   #toCheck = 0;
 
@@ -744,7 +746,17 @@ export class WordsController {
     this.#error = undefined;
     this.#status = rescan ? "scanning" : "checking";
     this.#deps.changed();
-    return this.#go(mine, rescan, fresh);
+    this.#latest = this.#go(mine, rescan, fresh);
+    return this.#settled();
+  }
+
+  /** Resolves when the newest run is over: a run replaced by another has nothing to show yet (vern#772). */
+  async #settled(): Promise<void> {
+    let run: Promise<void>;
+    do {
+      run = this.#latest;
+      await run;
+    } while (run !== this.#latest);
   }
 
   async #go(mine: AbortController, rescan: boolean, fresh: boolean, restarts = 0): Promise<void> {

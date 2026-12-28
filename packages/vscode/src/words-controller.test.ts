@@ -197,6 +197,34 @@ describe("WordsController", () => {
     expect(words(c, "swh", "unknown")).toEqual(["nyumba"]);
   });
 
+  it.each([
+    ["changed files loading again", (c: WordsController) => c.load()],
+    [
+      "a project event or new inputs reading again",
+      (c: WordsController) => {
+        c.invalidate();
+        return c.refresh();
+      },
+    ],
+  ])(
+    "resolves a refresh replaced by %s only when the newer run is done (vern#772)",
+    async (_, next) => {
+      const scanned: (() => void)[] = [];
+      const { c } = setup({
+        scan: () => new Promise((r) => scanned.push(() => r({ ok: true, value: scan }))),
+      });
+      const seen = c.refresh().then(() => c.view());
+      const second = next(c);
+      scanned[0]?.();
+      await new Promise((r) => setTimeout(r, 0));
+      scanned[1]?.();
+      await second;
+      const view = await seen;
+      expect(view.languages.map((l) => l.label)).toEqual(["swh", "No grammar"]);
+      expect(view.status).toBe("done");
+    },
+  );
+
   it("reports a failed scan", async () => {
     const lines: string[] = [];
     const { c } = setup({
