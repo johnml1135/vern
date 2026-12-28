@@ -241,10 +241,10 @@ describe("ServeEngine documentStats + suggest.documentId", () => {
     }
   });
 
-  it("verifies transcript fixture parses cleanly with pin v0.55.0", () => {
+  it("verifies transcript fixture parses cleanly with pin v0.56.0", () => {
     const text = readFileSync(transcript, "utf8");
     const first = JSON.parse(text.split("\n")[0] as string) as { pin: string };
-    expect(first.pin).toBe("v0.55.0");
+    expect(first.pin).toBe("v0.56.0");
   });
 });
 
