@@ -441,6 +441,8 @@ describe("the panel over the engine's memo (#74)", () => {
     await c.showNow("a");
     expect(calls).toHaveLength(1);
     await change("h2");
+    // The reload asks for the shown word again by itself; asking before it answers would trace twice.
+    await vi.waitFor(() => expect(c.state.analysis?.word).toBe("a"));
     await c.showNow("a");
     expect(calls).toHaveLength(2);
   });

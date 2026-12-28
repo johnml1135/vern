@@ -252,18 +252,18 @@ describe("EnginePool", () => {
     const { pool } = setup({ maxLoaded: 1 });
     const a = pool.engine(A);
     await a.loadProject(A); // an idle engine passes through uncached, so start it first
-    await a.analyze("waefrathi", light);
-    expect(a.peek("waefrathi", "light")).toBeDefined();
+    await a.analyze("waefrathi");
+    expect(a.peek("waefrathi")).toBeDefined();
     await pool.release(A);
     // Restart on the same grammar: nothing was asked of the old handle while idle, so only an eager clear empties it.
     await pool.engine(A).loadProject(A);
-    expect(a.peek("waefrathi", "light")).toBeUndefined();
+    expect(a.peek("waefrathi")).toBeUndefined();
     const b = pool.engine(A);
-    await b.analyze("waefrathi", light);
-    expect(b.peek("waefrathi", "light")).toBeDefined();
+    await b.analyze("waefrathi");
+    expect(b.peek("waefrathi")).toBeDefined();
     await pool.engine(B).analyze("membacanya", light); // maxLoaded 1: evicts A
     await pool.engine(A).loadProject(A); // evicts B, restarts A
-    expect(b.peek("waefrathi", "light")).toBeUndefined();
+    expect(b.peek("waefrathi")).toBeUndefined();
   });
 
   it("drops the handle of a released project", async () => {

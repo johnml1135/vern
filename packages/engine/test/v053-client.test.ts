@@ -155,8 +155,8 @@ describe("PanGloss v0.53.0 #1584 parse casePolicy + form", () => {
     expect(a3.ok && a3.value.form).toBe("lowercase");
     expect(a4.ok && a4.value.form).toBeUndefined();
     expect(c2.peek("Ga")?.form).toBeUndefined();
-    expect(c2.peek("Ga", "full", "exact")?.form).toBe("written");
-    expect(c2.peek("Ga", "full", "written-then-lower")?.form).toBe("lowercase");
+    expect(c2.peek("Ga", "exact")?.form).toBe("written");
+    expect(c2.peek("Ga", "written-then-lower")?.form).toBe("lowercase");
     expect(calls).toEqual([undefined, "exact", "written-then-lower"]);
   });
 });

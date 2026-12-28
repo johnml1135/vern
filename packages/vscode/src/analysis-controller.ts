@@ -5,7 +5,7 @@ import type { SelectionItem, SelectionState } from "@vern/ui/host";
 export interface Analyzer {
   analyze(word: string, opts?: AnalyzeOptions): Promise<Result<WordAnalysis>>;
   /** A finished cached result, synchronously; lets the cursor show a known word with no debounce. */
-  peek?(word: string, detail?: AnalysisDetail): WordAnalysis | undefined;
+  peek?(word: string): WordAnalysis | undefined;
   /** The grammar identity in force; a change means what the panel shows is stale. */
   readonly grammar?: string | undefined;
   onStateChange?(listener: () => void): () => void;
@@ -114,7 +114,7 @@ export class AnalysisController {
       this.catchUp();
       return;
     }
-    const hit = this.engines.get(project ?? "")?.analyzer?.peek?.(word, "full");
+    const hit = this.engines.get(project ?? "")?.analyzer?.peek?.(word);
     if (hit) {
       this.supersede();
       this.state.analysis = hit;

@@ -91,18 +91,14 @@ describe("CachingEngine", () => {
     expect(inner.calls).toHaveLength(6);
   });
 
-  test("a full result satisfies a light request, not the reverse", async () => {
+  test("a light parse is never remembered or answered from a full one", async () => {
     const { inner, e } = await setup();
     await e.analyze("a", { detail: "light" });
-    await e.analyze("a", { detail: "full" });
     await e.analyze("a", { detail: "light" });
-    expect(inner.calls).toEqual(["light:a", "full:a"]);
-  });
-
-  test("two requests for one word in flight send one", async () => {
-    const { inner, e } = await setup();
-    await Promise.all([e.analyze("a"), e.analyze("a")]);
-    expect(inner.calls).toEqual(["full:a"]);
+    expect(e.peek("a")).toBeUndefined();
+    await e.analyze("a");
+    await e.analyze("a", { detail: "light" });
+    expect(inner.calls).toEqual(["light:a", "light:a", "full:a", "light:a"]);
   });
 
   test("an answer that arrives after the grammar changed is not stored", async () => {
@@ -132,7 +128,6 @@ describe("CachingEngine", () => {
     expect(e.peek("a")).toBeUndefined();
     await e.analyze("a");
     expect(e.peek("a")?.word).toBe("a");
-    expect(e.peek("a", "light")?.word).toBe("a");
     expect(inner.calls).toEqual(["full:a"]);
     inner.grammar = { grammarId: "g1", configHash: "h2", cacheable: true };
     expect(e.peek("a")).toBeUndefined();

@@ -3,7 +3,6 @@ import { callCheckStamped, type PanGlossEngine, type SentLexicon } from "./engin
 import { fail } from "./internal/util.ts";
 import type { ClassSignature, LexiconDocument } from "./roots/types.ts";
 import type {
-  AnalysisDetail,
   AnalyzeOptions,
   CheckOptions,
   CheckReply,
@@ -53,36 +52,32 @@ import type {
 /** A parse that says something about the word; an error, a cap or an unfinished parse is asked again. */
 const FINISHED = ["ok", "no-parse", "invalid-shape"];
 
-export const DEFAULT_CACHE_LIMIT = 5000;
+/**
+ * Full analyses kept: enough for the words of the page being read, which hover, the panel and the caret come back to.
+ * Interlinear keeps its own glosses, and a word that fell out costs one more trace.
+ */
+export const DEFAULT_CACHE_LIMIT = 300;
 
 /** Whole screens kept: a search repeated or refined over the same words asks for the same answer. */
 export const SCREEN_CACHE_LIMIT = 16;
 
 /**
- * The in-session memo of word analyses (#74), at the engine seam: wraps any engine and answers `analyze` from
- * memory while the grammar it reports is unchanged. This is the only place that decides when an analysis may be
- * reused; the panel, hover and search all take their engine through it.
+ * A small memo (ADR 0002 allows a render memo) at the engine seam: wraps any engine and answers a full `analyze` while the
+ * grammar it reports is unchanged. The panel, hover and search all take their engine through it. Every other cache is
+ * PanGloss's.
  *
  * - Key: the project, `grammarId` and `configHash` from the engine's `ready` state (O10), so a root or config
  *   change, or a reload, can never serve an old answer. An engine that is not ready, reports no grammar, or says
  *   it is not `cacheable` (a `+unknown` build) is passed through uncached.
- * - Stores only finished, uncapped, successful parses; one request per word and detail is in flight at a time;
- *   a `full` result satisfies a `light` request.
- *
+ * - Stores only finished, uncapped, successful full parses; a light parse always asks the engine.
  * - `screen` answers (query and wordforms, whole) are kept the same way under the same grammar identity: only a
- *   completed, successful, followed-or-absent screen, and only when the engine reports a cacheable grammar; a stopped or failed one
- *   is asked again.
- *
- * It keeps breakdowns and lives for the session. It is not the persistent verdict store of O21/O47, which lives in
- * PanGloss and holds surface-form verdicts only.
+ *   completed, successful, followed-or-absent screen; a stopped or failed one is asked again.
  */
 export class CachingEngine implements PanGlossEngine {
   readonly #inner: PanGlossEngine;
   readonly #limit: number;
   readonly #cache = new Map<string, WordAnalysis>();
-  readonly #inflight = new Map<string, Promise<Result<WordAnalysis>>>();
   readonly #screens = new Map<string, ScreenResult>();
-  readonly #templates = new Map<string, TemplatesOutcome>();
   #grammar: string | undefined;
   /** How many times PanGloss took new Added stems: an answer asked for before the latest is not remembered. */
   #lexicons = 0;
@@ -203,7 +198,6 @@ export class CachingEngine implements PanGlossEngine {
     if (request.mode !== "patch" && r.ok && r.value.changed) {
       this.#cache.clear();
       this.#screens.clear();
-      this.#inflight.clear();
     }
     return r;
   }
@@ -242,28 +236,10 @@ export class CachingEngine implements PanGlossEngine {
       : Promise.resolve(fail("unsupported_op", "this engine has no lexiconSearch"));
   }
 
-  /** Inflectional templates are fixed per grammar (`lexicon` never changes them); cached per `(identity, pos ?? "")`. */
-  async templates(pos?: string, opts?: TemplatesOptions): Promise<Result<TemplatesOutcome>> {
-    if (!this.#inner.templates) {
-      return fail("unsupported_op", "this engine has no templates");
-    }
-    const identity = this.#identity();
-    const bounded =
-      opts?.signal !== undefined ||
-      opts?.maxWork !== undefined ||
-      opts?.wordTimeoutMs !== undefined ||
-      opts?.maxMemMib !== undefined;
-    if (identity === undefined || bounded || pos === "") {
-      return this.#inner.templates(pos, opts);
-    }
-    const key = pos ?? "";
-    const hit = this.#templates.get(key);
-    if (hit) return { ok: true, value: structuredClone(hit) };
-    const r = await this.#inner.templates(pos, opts);
-    if (r.ok && identity === this.#identity()) {
-      this.#templates.set(key, structuredClone(r.value));
-    }
-    return r;
+  templates(pos?: string, opts?: TemplatesOptions): Promise<Result<TemplatesOutcome>> {
+    return this.#inner.templates
+      ? this.#inner.templates(pos, opts)
+      : Promise.resolve(fail("unsupported_op", "this engine has no templates"));
   }
 
   /** `generate` depends on user-selected morphemes and attested lists; always passed through uncached. */
@@ -289,7 +265,6 @@ export class CachingEngine implements PanGlossEngine {
     if (r.ok) {
       this.#cache.clear();
       this.#screens.clear();
-      this.#inflight.clear();
       this.#lexicons++;
       for (const l of this.#lexiconListeners) l();
     }
@@ -339,8 +314,6 @@ export class CachingEngine implements PanGlossEngine {
   clear(): void {
     this.#screens.clear();
     this.#cache.clear();
-    this.#inflight.clear();
-    this.#templates.clear();
     this.#grammar = undefined;
   }
 
@@ -354,24 +327,17 @@ export class CachingEngine implements PanGlossEngine {
     return this.#identity();
   }
 
-  /** A finished cached result for `word`, now and synchronously; a `full` one satisfies `light`. Never asks the engine. A hit counts as use (LRU). */
-  peek(
-    word: string,
-    detail: AnalysisDetail = "full",
-    casePolicy?: CasePolicy,
-  ): WordAnalysis | undefined {
+  /** The remembered full analysis of `word`, now and synchronously. Never asks the engine. A hit counts as use (LRU). */
+  peek(word: string, casePolicy?: CasePolicy): WordAnalysis | undefined {
     if (this.#identity() === undefined) return undefined;
-    for (const d of detail === "light" ? (["full", "light"] as const) : (["full"] as const)) {
-      const key = keyOf(word, d, casePolicy);
-      const hit = this.#cache.get(key);
-      if (hit) {
-        // A hit makes the entry the newest, so eviction drops what was used longest ago.
-        this.#cache.delete(key);
-        this.#cache.set(key, hit);
-        return hit;
-      }
+    const key = keyOf(word, casePolicy);
+    const hit = this.#cache.get(key);
+    if (hit) {
+      // A hit makes the entry the newest, so eviction drops what was used longest ago.
+      this.#cache.delete(key);
+      this.#cache.set(key, hit);
     }
-    return undefined;
+    return hit;
   }
 
   #identity(): string | undefined {
@@ -383,8 +349,6 @@ export class CachingEngine implements PanGlossEngine {
     if (id !== this.#grammar) {
       this.#screens.clear();
       this.#cache.clear();
-      this.#inflight.clear();
-      this.#templates.clear();
       this.#grammar = id;
     }
     return id;
@@ -397,37 +361,21 @@ export class CachingEngine implements PanGlossEngine {
 
   async analyze(word: string, opts: AnalyzeOptions = {}): Promise<Result<WordAnalysis>> {
     const identity = this.#identity();
-    if (identity === undefined) return this.#inner.analyze(word, opts);
-    const detail: AnalysisDetail = opts.detail ?? "full";
-    const hit = this.peek(word, detail, opts.casePolicy);
+    if (identity === undefined || opts.detail === "light") return this.#inner.analyze(word, opts);
+    const hit = this.peek(word, opts.casePolicy);
     if (hit) return { ok: true, value: hit };
-    const key = keyOf(word, detail, opts.casePolicy);
-    // A request with its own signal must be cancellable on its own, so it never shares one. A background run
-    // is not shared with an interactive caller either: it would wait in the background lane (#437).
-    const flight = opts.lane === "background" ? `${key}\0background` : key;
-    const shared = opts.signal ? undefined : this.#inflight.get(flight);
-    if (shared) return shared;
     const lexicons = this.#lexicons;
-    const run = this.#inner.analyze(word, { ...opts, detail }).then((r) => {
-      // Only what the grammar and Added stems in force at the start produced.
-      if (
-        r.ok &&
-        !r.value.capped &&
-        FINISHED.includes(r.value.status) &&
-        identity === this.#identity() &&
-        lexicons === this.#lexicons
-      )
-        this.#remember(key, r.value);
-      return r;
-    });
-    if (!opts.signal) {
-      this.#inflight.set(flight, run);
-      const done = () => {
-        if (this.#inflight.get(flight) === run) this.#inflight.delete(flight);
-      };
-      run.then(done, done);
-    }
-    return run;
+    const r = await this.#inner.analyze(word, { ...opts, detail: "full" });
+    // Only what the grammar and Added stems in force at the start produced.
+    if (
+      r.ok &&
+      !r.value.capped &&
+      FINISHED.includes(r.value.status) &&
+      identity === this.#identity() &&
+      lexicons === this.#lexicons
+    )
+      this.#remember(keyOf(word, opts.casePolicy), r.value);
+    return r;
   }
 
   #remember(key: string, value: WordAnalysis): void {
@@ -441,5 +389,4 @@ export class CachingEngine implements PanGlossEngine {
   }
 }
 
-const keyOf = (word: string, detail: AnalysisDetail, casePolicy?: CasePolicy) =>
-  `${detail}\0${casePolicy ?? ""}\0${word}`;
+const keyOf = (word: string, casePolicy?: CasePolicy) => `${casePolicy ?? ""}\0${word}`;
