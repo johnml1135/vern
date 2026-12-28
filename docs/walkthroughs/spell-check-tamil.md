@@ -2,7 +2,7 @@
 
 You write in Tamil in a plain text file and want Vern to underline the words that are not Tamil words, so you can fix them. By the end you have seen a mistake underlined, read why, and chosen what to do about it.
 
-The pictures use the public Tamil sample grammar (`tam-v0.1.0` from motif-sample-grammars) and a three-line passage made of its own words plus one misspelling, `stories/story.txt` in the integration test workspace. No private data is in them.
+The pictures use the public Tamil sample grammar (`tam-v0.1.0` from pangloss-public-grammars) and a three-line passage made of its own words plus one misspelling, `stories/story.txt` in the integration test workspace. No private data is in them.
 
 ## Before you start
 

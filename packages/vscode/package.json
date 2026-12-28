@@ -74,7 +74,7 @@
           {
             "id": "vern.sampleGrammar",
             "title": "Or download a sample grammar",
-            "description": "A published sample from motif-sample-grammars, with its licence and sources shown.\n[Download sample grammar](command:vern.sample.download)",
+            "description": "A published sample from pangloss-public-grammars, with its licence and sources shown.\n[Download sample grammar](command:vern.sample.download)",
             "media": {
               "markdown": "media/getting-started/sample-grammar.md"
             },

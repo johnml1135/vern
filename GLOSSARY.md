@@ -4,7 +4,7 @@ Terms as docs/design uses them. Terms only, no implementation.
 
 **correction data**: What a user's accepted, rejected and free-typed choices teach about one language's typing errors. User-authored evidence, kept apart from the verdicts PanGloss gives. Avoid: "error corpus", "learning data".
 
-**sample grammar**: A demo grammar from johnml1135/motif-sample-grammars, a separate download with its own data licence. Avoid: "demo pack" for the grammar itself.
+**sample grammar**: A demo grammar from johnml1135/pangloss-public-grammars, a separate download with its own data licence. Avoid: "demo pack" for the grammar itself.
 
 **span**: A stretch of text in a document that carries one language set. Declared languages (markup, front matter, folder map, settings) always win; detection only fills a gap.
 

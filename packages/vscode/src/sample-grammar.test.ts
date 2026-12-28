@@ -52,7 +52,7 @@ function pinFor(
 ): SamplePin {
   return {
     schema: 1,
-    repo: "johnml1135/motif-sample-grammars",
+    repo: "johnml1135/pangloss-public-grammars",
     lang: "tam",
     status: "pinned",
     tag: "tam-v0.1.0",
@@ -76,7 +76,7 @@ function stub(zip: Buffer, status = 200) {
 describe("vern-sample.pin.json", () => {
   const pin = parseSamplePin(readFileSync(join(here, "../../../vern-sample.pin.json"), "utf8"));
   it("is well formed (unpinned or pinned)", () => {
-    expect(pin.repo).toBe("johnml1135/motif-sample-grammars");
+    expect(pin.repo).toBe("johnml1135/pangloss-public-grammars");
     if (pin.status === "pinned") {
       expect(pin.tag).toMatch(new RegExp(`^${pin.lang}-v\\d+\\.\\d+\\.\\d+$`));
       expect(pin.asset).toBe(`${pin.tag}.zip`);
@@ -117,7 +117,7 @@ describe("vern-sample.pin.json", () => {
   });
   it("builds the release URL from the fixed scheme", () => {
     expect(sampleUrl(pinFor(Buffer.from("x")) as Extract<SamplePin, { status: "pinned" }>)).toBe(
-      "https://github.com/johnml1135/motif-sample-grammars/releases/download/tam-v0.1.0/tam-v0.1.0.zip",
+      "https://github.com/johnml1135/pangloss-public-grammars/releases/download/tam-v0.1.0/tam-v0.1.0.zip",
     );
   });
 });
@@ -242,7 +242,7 @@ describe("installSample", () => {
     const unpinned = parseSamplePin(
       JSON.stringify({
         schema: 1,
-        repo: "johnml1135/motif-sample-grammars",
+        repo: "johnml1135/pangloss-public-grammars",
         lang: "tam",
         status: "unpinned",
         reason: "no sample pinned in this build: no tagged release yet",
@@ -442,7 +442,7 @@ describe("walkthrough", () => {
 
 // The real release asset, served from a local HTTP server (never GitHub). The repository is private, so CI cannot
 // fetch it: set VERN_SAMPLE_ZIP to a local copy of tam-v0.1.0.zip (`gh release download tam-v0.1.0 -R
-// johnml1135/motif-sample-grammars`) to run it; without it the test is skipped.
+// johnml1135/pangloss-public-grammars`) to run it; without it the test is skipped.
 const REAL_ZIP = process.env.VERN_SAMPLE_ZIP;
 describe.skipIf(!REAL_ZIP)("the real tam sample release", () => {
   it("is the pinned asset: hash, size, <lang>/ layout, provenance, within SAMPLE_ZIP_LIMITS", async () => {

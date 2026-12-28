@@ -27,7 +27,7 @@ const sampleUi: SampleUi = {
 };
 
 /**
- * "Vern: Download sample grammar...": fetches the pinned sample from johnml1135/motif-sample-grammars into
+ * "Vern: Download sample grammar...": fetches the pinned sample from johnml1135/pangloss-public-grammars into
  * extension storage or a folder the person picks (never a FieldWorks projects folder), checks its sha256, then
  * opens its LICENSE and SOURCES.yaml so the licence and provenance are seen, then offers to use the sample's
  * project and open a text to try (`offerSample`). Offered from the Getting started walkthrough. Nothing is

@@ -13,7 +13,7 @@ import {
   utf8SpansToUtf16,
 } from "../../src/index.ts";
 
-// Live integration test on the public tam sample grammar (/home/johnm/work/motif-sample-grammars/grammars/tam/project/tam.fwdata).
+// Live integration test on the public tam sample grammar (grammars/tam/project/tam.fwdata in johnml1135/pangloss-public-grammars).
 // Skipped when PANGLOSS_BIN or VERN_TEST_TAM is unset.
 const bin = process.env.PANGLOSS_BIN;
 const tam = process.env.VERN_TEST_TAM;

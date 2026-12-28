@@ -2,7 +2,7 @@
 
 You fix the grammar in FieldWorks while Vern has the project open, and you want Vern to use the new grammar without closing the window. By the end you have seen Vern say the project changed, clicked once, and seen a word read the new way everywhere.
 
-The pictures use a copy of the public Tamil sample grammar (`tam-v0.1.0` from motif-sample-grammars) in which the gloss of the root `செல்` was changed from "go" to "travel", the way a save in FieldWorks would change it. No private data is in them.
+The pictures use a copy of the public Tamil sample grammar (`tam-v0.1.0` from pangloss-public-grammars) in which the gloss of the root `செல்` was changed from "go" to "travel", the way a save in FieldWorks would change it. No private data is in them.
 
 ## Before you start
 
