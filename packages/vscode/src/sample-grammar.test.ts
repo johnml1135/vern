@@ -270,7 +270,7 @@ describe("installSample", () => {
     if (r.kind !== "refused") throw new Error(JSON.stringify(r));
     expect(r.reason).toBe("download");
     expect(r.message).toMatch(/404/);
-    expect(r.message).toMatch(/not found.*not be public yet.*Nothing was installed/s);
+    expect(r.message).toMatch(/not found.*moved or removed.*Nothing was installed/s);
     expect(readdirSync(dest)).toEqual([]);
   });
 
@@ -440,8 +440,8 @@ describe("walkthrough", () => {
   });
 });
 
-// The real release asset, served from a local HTTP server (never GitHub). The repository is private, so CI cannot
-// fetch it: set VERN_SAMPLE_ZIP to a local copy of tam-v0.1.0.zip (`gh release download tam-v0.1.0 -R
+// The real release asset, served from a local HTTP server (never GitHub), so tests need no
+// network: set VERN_SAMPLE_ZIP to a local copy of tam-v0.1.0.zip (`gh release download tam-v0.1.0 -R
 // johnml1135/pangloss-public-grammars`) to run it; without it the test is skipped.
 const REAL_ZIP = process.env.VERN_SAMPLE_ZIP;
 describe.skipIf(!REAL_ZIP)("the real tam sample release", () => {

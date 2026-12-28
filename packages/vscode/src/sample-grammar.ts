@@ -270,11 +270,10 @@ async function download(
   try {
     const res = await doFetch(url, { signal });
     if (res.status === 404) {
-      // GitHub answers 404, not 401/403, for a private repository, so this is also what a person sees while the
-      // sample repository is private. Say so instead of leaving them with a bare status.
+      // Name the release and its repository instead of leaving the person with a bare status.
       return refuse(
         "download",
-        `${url} answered HTTP 404: the sample grammar release ${pin.tag} was not found. It may not be published yet, or its repository (${pin.repo}) may not be public yet. Nothing was installed.`,
+        `${url} answered HTTP 404: the sample grammar release ${pin.tag} was not found in ${pin.repo}. It may have been moved or removed. Nothing was installed.`,
       );
     }
     if (!res.ok || !res.body) return refuse("download", `${url} answered HTTP ${res.status}`);
