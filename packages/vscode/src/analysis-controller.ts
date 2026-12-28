@@ -65,6 +65,8 @@ export class AnalysisController {
   >();
 
   private seq = 0;
+  /** The word being analyzed for the panel now; current only while `seq` is still the newest request. */
+  #tracing: { seq: number; word: string; project: string } | undefined;
   /** The Added stems changed since the shown word was last asked for: it is asked once more (`catchUp`). */
   private stale = false;
   /** Generation of the selection or document run; a cursor move leaves a document run alone. */
@@ -126,6 +128,10 @@ export class AnalysisController {
       this.opts.onChange();
       return;
     }
+    // Still being traced: its answer paints the panel, and a second trace would only queue behind it.
+    const tracing = this.#tracing;
+    if (tracing?.seq === this.seq && tracing.word === word && tracing.project === (project ?? ""))
+      return;
     this.timer = setTimeout(() => {
       this.timer = undefined;
       void this.show1(word, project);
@@ -359,27 +365,33 @@ export class AnalysisController {
 
   private async show1(word: string, project?: string): Promise<WordAnalysis | undefined> {
     const seq = this.supersede();
-    this.state.busy = true;
-    this.state.message = undefined;
-    this.opts.onChange();
-    const analyzer = await this.resolve(project);
-    if (seq !== this.seq) return undefined;
-    if (!analyzer) {
-      this.finish(seq, "No project is open.");
-      return undefined;
+    this.#tracing = { seq, word, project: project ?? "" };
+    try {
+      this.state.busy = true;
+      this.state.message = undefined;
+      this.opts.onChange();
+      const analyzer = await this.resolve(project);
+      if (seq !== this.seq) return undefined;
+      if (!analyzer) {
+        this.finish(seq, "No project is open.");
+        return undefined;
+      }
+      // Asked from here on, so only a later change of the stems calls for another asking.
+      this.stale = false;
+      const r = await analyzer.analyze(word, { detail: "full" });
+      if (seq !== this.seq) return undefined;
+      if (!r.ok) {
+        this.finish(seq, r.error.message);
+        return undefined;
+      }
+      this.state.analysis = r.value;
+      this.state.analysisProject = project;
+      this.finish(seq);
+      return r.value;
+    } finally {
+      // Also on a throw, or the caret would skip this word from then on. A newer request keeps its own.
+      if (this.#tracing?.seq === seq) this.#tracing = undefined;
     }
-    // Asked from here on, so only a later change of the stems calls for another asking.
-    this.stale = false;
-    const r = await analyzer.analyze(word, { detail: "full" });
-    if (seq !== this.seq) return undefined;
-    if (!r.ok) {
-      this.finish(seq, r.error.message);
-      return undefined;
-    }
-    this.state.analysis = r.value;
-    this.state.analysisProject = project;
-    this.finish(seq);
-    return r.value;
   }
 
   private finish(seq: number, message?: string): void {
