@@ -20,7 +20,7 @@ Two facts hold for all of it (ADR 0004 and the start-up work). The Grammar Guide
 
 ## Engine, search and Words
 
-- `packages/engine`  `PanGlossEngine` + types, `FakeEngine`, `CachingEngine` (the one in-session memo of word analyses, keyed by the grammarId + configHash the engine reports and honouring `cacheable`; the extension wraps every pool engine in it, so panel, hover and search share it; not the persistent O21/O47 verdict store, which lives in PanGloss; PanGloss owns caches, so this memo goes when vern#448 is done (ADR 0002) and no new cache is added), `ServeClient` (JSONL over stdio, serial queue; a request takes an AbortSignal and an abort sends serve `cancel`; a line over serve's 1,048,576 bytes is refused before sending), `ServeEngine`, `fake-pangloss.ts`
+- `packages/engine`  `PanGlossEngine` + types, `FakeEngine`, `CachingEngine` (the render memo ADR 0002 allows: the last 300 finished full analyses and 16 screens, keyed by the grammarId + configHash the engine reports and honouring `cacheable`; light parses, templates and everything else go to PanGloss, which owns the caches; the extension wraps every pool engine in it, so panel, hover and search share it, and `peek` answers the caret synchronously; no new cache is added), `ServeClient` (JSONL over stdio, serial queue; a request takes an AbortSignal and an abort sends serve `cancel`; a line over serve's 1,048,576 bytes is refused before sending), `ServeEngine`, `fake-pangloss.ts`
 
 - (FakePangloss: replays a transcript, and answers an unrecorded `segment` with `fake-segment.ts`; run `node src/fake-pangloss.ts <transcript>`). Node only.
 
