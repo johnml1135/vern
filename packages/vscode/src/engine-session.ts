@@ -2,7 +2,6 @@ import { execFile } from "node:child_process";
 import { resolve, sep } from "node:path";
 import { promisify } from "node:util";
 import {
-  addedStemIds,
   type CatalogProject,
   type ConfigFileSystem,
   type ConfigLimits,
@@ -15,7 +14,6 @@ import {
   EnginePool,
   type EngineRouter,
   type EngineState,
-  type Lexicon,
   type LexiconDocument,
   type LoadedGrammar,
   type PanGlossEngine,
@@ -432,16 +430,12 @@ export class EngineSession {
     return r.ok ? { ok: true, value: { engine, snap } } : r;
   }
 
-  /** The engine of `project` (it screens and confirms on the one serve) and its lexicon. */
-  async searchDepsFor(
-    project: string | undefined,
-    lexicon: Lexicon | undefined,
-  ): Promise<Result<WorkspaceDeps>> {
+  /** The engine a search of `project` asks, which only an open project has. */
+  async searchDepsFor(project: string | undefined, open: boolean): Promise<Result<WorkspaceDeps>> {
     const got = await this.#engineAndSnapshot(project);
     if (!got.ok) return got;
-    if (!project || !lexicon) return noProject(`project ${project} is not open`);
-    const addedStems = addedStemIds(this.#deps.lexiconOf?.(project));
-    return { ok: true, value: { engine: got.value.engine, lexicon, addedStems } };
+    if (!project || !open) return noProject(`project ${project} is not open`);
+    return { ok: true, value: { engine: got.value.engine } };
   }
 
   /** A setting changed: drop the pool and snapshot; the next request builds afresh. */

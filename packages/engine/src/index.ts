@@ -22,7 +22,6 @@ export {
   entryFromLexiconItem,
   type LexiconEntryCapable,
 } from "./lexicon-entry.ts";
-export { mapLexiconSuppliedRoots } from "./lexicon-supplied-roots.ts";
 export {
   createRouter,
   DEFAULT_IDLE_MS,
@@ -57,7 +56,7 @@ export {
 } from "./serve-engine.ts";
 export * from "./spell/index.ts";
 export { describeHasStemsBatch, displayMorpheme, formatStemParse } from "./stems.ts";
-export { mapFull, mapLight, mapReadings } from "./trace-details.ts";
+export { mapFull, mapLight } from "./trace-details.ts";
 export * from "./types.ts";
 export { utf8ByteLength, utf8OffsetsToUtf16, utf8SpansToUtf16 } from "./utf8-spans.ts";
 export * from "./words/index.ts";

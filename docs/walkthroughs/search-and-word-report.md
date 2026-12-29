@@ -1,38 +1,39 @@
 # Search for a morpheme and make a Word Report
 
-Who this is for: someone with a FieldWorks grammar and a folder of texts who wants the words that use a suffix, a root or a gloss, a count they can cite, and a report they can send on. The pictures come from the public tam sample grammar (`vern-sample.pin.json`) and a generated corpus of 27,048 words in 281 files (`packages/vscode/test/suite/search-walkthrough.test.ts` makes them under a virtual display; the integration suite runs the same two searches in CI on its own corpus).
+Who this is for: someone with a FieldWorks grammar and a folder of texts who wants the words that use a suffix, a root or a gloss, a count they can cite, and a report they can send on. The pictures come from the public tam sample grammar (`vern-sample.pin.json`) and a generated corpus of 27,048 words in 280 files (`packages/vscode/test/suite/search-walkthrough.test.ts` makes them under a virtual display; the integration suite runs the same two searches in CI on its own corpus).
 
 ## 1. Search for a suffix
 
 Open the Vern sidebar, click **Search**, and type what you are looking for: a gloss such as `3SG.M.RAT`, a category such as `root.class:Verb`, or pick an entry from the list as you type. Press **Search**.
 
-Vern does the search in two steps. It reads every file and rules words out quickly. Then it parses each word it could not rule out, the most frequent first. While that goes on the page says how far it is and lists the words found so far:
+Vern reads your files and, as it reads them, asks PanGloss which of the new words use what you typed. Words appear while files are still being read:
 
-![Search while it parses: "Parsing the words the screen could not rule out: 1382 of 10778", 97 confirmed words already listed](img/search-report-search-parsing.png)
+![Search while it runs: "Searching: 33 files read, 2400 words found, 1974 searched", 73 confirmed words already listed](img/search-report-search-running.png)
+![The same in the dark theme](img/search-report-search-running.dark.png)
 
 What you should see:
 
-- A line "Parsing the words the screen could not rule out: N of M. Cancel now keeps what is parsed."
-- "Partial result so far. **Searched 27,048 of 27,048 words in 281 of 281 files.**" and the counts of each answer, in words and in tokens.
+- A line "Searching: N files read, M words found, K searched. Cancel keeps what is found."
+- "Partial result so far." and the words and files searched so far, with the counts of each answer in words and in tokens.
+- A line for what you typed: how many analyses in how many entries it names. An item that names nothing is called out as matching nothing in the grammar, and the others are still searched.
 - The first 500 words, with a note that every word is listed when the search ends. The counts above are exact all along.
-- **Cancel** stops the parsing and keeps what is done. The words not parsed stay *Maybe* with the reason "not parsed: the search was stopped first". Search again to parse them.
+- **Cancel** stops the search and keeps every answer so far. The headline then says what was covered, and if files were left unread it says so.
 
-Each word is settled by a quick parse that only asks whether the word uses what you searched for. The morph line you see on a row (the headword and gloss of each part) is traced when the row is on screen: the first rows when the search ends, and each batch **Show more** reveals. A row you have not scrolled to costs nothing. While the search runs, the first 40 rows get their morph line as they appear; the others get theirs when it finishes. **Copy as TSV** and **Save as CSV** trace every hit first, and the notification shows a percentage and a **Cancel** button. If you cancel, the hits already traced keep their morph line, and Vern asks whether to export the file anyway, with an empty analysis column for the rest. A cell that starts with `=`, `+`, `-` or `@` is saved with a leading apostrophe, so a spreadsheet shows it as text and does not run it as a formula.
+The morph line you see on a row (the headword and gloss of each part) is traced when the row is on screen: the first rows when the search ends, and each batch **Show more** reveals. A row you have not scrolled to costs nothing. While the search runs, the first 40 rows get their morph line as they appear; the others get theirs when it finishes. **Copy as TSV** and **Save as CSV** trace every hit first, and the notification shows a percentage and a **Cancel** button. If you cancel, the hits already traced keep their morph line, and Vern asks whether to export the file anyway, with an empty analysis column for the rest. A cell that starts with `=`, `+`, `-` or `@` is saved with a leading apostrophe, so a spreadsheet shows it as text and does not run it as a formula.
+
+A search stopped part way (light theme, then dark):
+
+![Search cancelled: the headline says the words found in the files read were searched and the rest were not read, and the confirmed words stay](img/search-cancelled.light.png)
+![The same, dark](img/search-cancelled.dark.png)
 
 The search while it runs, with the morph lines of the first rows already in place (light theme):
 
-![Search running, light: the first rows with their morph lines while the rest are still parsed](img/search-running-morph-lines.light.png)
+![Search running, light: the first rows with their morph lines while the search is still running](img/search-running-morph-lines.light.png)
 ![Search running, dark](img/search-running-morph-lines.dark.png)
 
 A picked suffix is marked on whole syllables: in என்பான் the mark covers பான், and no dotted circle appears inside the word. In a narrow sidebar, each row keeps the found word readable up to most of the row and cuts the analysis first; hovering shows both in full ([#586](https://github.com/johnml1135/vern/issues/586)).
 
-The results list, before this change (left) and after it (right), then in the dark theme. The rows are the same:
-
-![Search results, before: the root செல், 7 confirmed words with their morph lines](img/search-results-before-light.png)
-![Search results, after: the same rows](img/search-results-after-light.png)
-![Search results, after, dark theme](img/search-results-after-dark.png)
-
-A common suffix means thousands of words to parse (here 10,778 survivors, 956 of them real). On the sample that takes a couple of minutes; a root such as `செல்` (80 survivors) takes seconds after the files are read.
+A common suffix means thousands of words to answer (956 of the sample corpus's 27,048 are real uses of `3SG.M.RAT`), about a minute on a busy machine; a root such as `செல்` takes about half that.
 
 The suffix search's result rows (light theme):
 
@@ -45,11 +46,12 @@ Search works on the project that is open. When you pick another project or close
 
 When it finishes:
 
-![Search done: Searched 27,048 of 27,048 words in 281 of 281 files, 956 confirmed (956 tokens)](img/search-report-search-done.png)
+![Search done: Searched 27,048 of 27,048 words in 280 of 280 files, 956 confirmed (956 tokens)](img/search-report-search-done.png)
+![The same in the dark theme](img/search-report-search-done.dark.png)
 
 - The first sentence says what was covered. If a limit cut anything it starts with **Partial:** and a note below names the setting to raise (`vern.search.maxFiles`, `maxFileSizeMB`, `maxWordforms`).
 - Each answer is counted in words and in tokens (occurrences). The tokens are the number to cite.
-- **Maybe** and **Undecided** words carry a reason in plain words, for example "the parse did not finish".
+- A word is **confirmed** (it uses what you searched for), **No** (no parse of it does), or **undecided**, with a reason in plain words, for example "the parse reached its work limit". Words that are not words of the grammar (another script, or a non-word rule) are not listed or counted as searched.
 
 ## 3. Copy or save the hits
 
@@ -57,7 +59,7 @@ When it finishes:
 
 ![The saved hits opened in an editor: a coverage line, a header row, then 956 rows](img/search-report-export-tsv.png)
 
-If the search was partial or stopped, the first line says so (`# Partial: searched ... ; stopped after parsing 312 of 700 words`), so a saved file never reads as complete.
+If the search was partial or stopped, the first line says so (`# Partial: searched ... ; stopped before every file was read`), so a saved file never reads as complete.
 
 ## 4. Make a Word Report
 
@@ -77,30 +79,29 @@ Which searches find words built on stems you added in Vern (**Add Root**, the Ro
 | --- | --- |
 | A prefix or suffix, or its gloss | Found: their inflected forms are listed |
 | The stem itself, picked from the list (`entry:`) | Found: every word built on it |
-| A word class (`root.class:Verb`) | Found: matching Added stems are included via `lexiconSuppliedRoots` |
-| A meaning a stem has, typed as a gloss | Found: matching Added stems are included via `lexiconSuppliedRoots` |
+| A word class (`root.class:Verb`) | Found: matching Added stems are included |
+| A meaning a stem has, typed as a gloss | Found: matching Added stems are included |
 
 ![Search results for an Added stem: the stem and its two inflected forms, confirmed (light theme)](img/search-added-stems.light.png)
 ![The same, dark theme](img/search-added-stems.dark.png)
 
-- With PanGloss v0.53.0, the screen's supplied-root cascade overlay rules out non-matching words even when a project has Added stems, instead of sending every word to parse ([#706](https://github.com/johnml1135/vern/issues/706)).
-- Searches by word class (`root.class:`) and by meaning/gloss resolve active Added stems directly via `lexiconSuppliedRoots`, so their words are found and counted alongside FieldWorks stems, and the **No** section means the grammar ruled those words out ([#707](https://github.com/johnml1135/vern/issues/707)).
+- PanGloss reads the Added stems itself, so their words are found and counted alongside FieldWorks stems, and the **No** section means no parse of those words uses what you searched for ([#707](https://github.com/johnml1135/vern/issues/707)).
 
 ## When something goes wrong
 
 - **No project open:** Search says "pick a FieldWorks project first".
-- **The grammar refuses the query** (a stale entry, or a saved query naming a stem you have since removed): the page says "The grammar did not accept this query" and names the ids to check. Nothing is parsed.
-- **A parse fails or does not finish:** the word stays Maybe with "the parse failed (deadline)" or "the parse did not finish"; it is never counted as No.
-- **Cancel before the parsing starts:** the search is cancelled and no results are kept.
+- **The grammar refuses the query** (a stale entry, or a saved query naming a stem you have since removed): the page says "The grammar did not accept this query" and names the ids to check. Nothing is searched.
+- **A word cannot be decided:** it is listed as undecided with the reason; it is never counted as No.
+- **Cancel:** every answer so far stays, and the headline says what was covered. Search again for the rest.
 
 ## Personas
 
-**Linguist (Ana, a corpus of 1,000 to 10,000 files).** She types a gloss and watches words arrive while it runs, which is what makes a five-minute search bearable; she can cancel once she has seen enough. The headline tells her at once whether the whole corpus was read. Gaps: the 500-word cap on the live list means she cannot scroll everything until it ends; the Words view's own 20,000-word cap still hides the rarest words of a big corpus (it says so).
+**Linguist (Ana, a corpus of 1,000 to 10,000 files).** She types a gloss and watches words arrive while it runs, which is what makes a long search bearable; she can cancel once she has seen enough. The headline tells her at once whether the whole corpus was read. Gaps: the 500-word cap on the live list means she cannot scroll everything until it ends; the Words view's own 20,000-word cap still hides the rarest words of a big corpus (it says so).
 
-**Academic (Dr Rao, 50,000 to 500,000 distinct words).** This is the person the change is for: every count comes with its denominator ("27,048 of 27,048 words in 281 of 281 files"), words and tokens are separate numbers, and the export carries a first line saying what it covered and a reason per row. The report's Provenance gives the grammar id, config hash and engine version. Gaps: the streamed search keeps the first 500,000 distinct words in file order, not the most frequent, when it hits `vern.search.maxWordforms` (the headline says Partial, but she cannot choose the order); a search is not reproducible across PanGloss versions beyond the version recorded in the report.
+**Academic (Dr Rao, 50,000 to 500,000 distinct words).** This is the person the change is for: every count comes with its denominator ("27,048 of 27,048 words in 280 of 280 files"), words and tokens are separate numbers, and the export carries a first line saying what it covered and a reason per row. The report's Provenance gives the grammar id, config hash and engine version. Gaps: the search keeps the first 500,000 distinct words in file order, not the most frequent, when it hits `vern.search.maxWordforms` (the headline says Partial, but she cannot choose the order); a search is not reproducible across PanGloss versions beyond the version recorded in the report.
 
-**Translator (a Paratext project, 5,000 to 15,000 distinct words).** The Word Report is the page she sends to a consultant: coverage first, provenance, a per-file table, and the counts of every word as a TSV that opens in Excel. Gaps: she has to read "Partial" and "of up to" correctly, which needs a plain-words explanation in the report; the morpheme section of the report parses every word it could not rule out with only the "Checking words" notification, which can sit for minutes.
+**Translator (a Paratext project, 5,000 to 15,000 distinct words).** The Word Report is the page she sends to a consultant: coverage first, provenance, a per-file table, and the counts of every word as a TSV that opens in Excel. Gaps: she has to read "Partial" and "of up to" correctly, which needs a plain-words explanation in the report; the morpheme section of the report searches every word with only its notification, which can sit for minutes.
 
 **Switching projects ([#644](https://github.com/johnml1135/vern/issues/644)).** Ana compares two related languages in one workspace: after she picks the other project, nothing on the page is from the first, so she cannot cite a count under the wrong name. Her typed query waits for her to press **Search**. Gap: there is no way to see the two projects' results side by side.
 
-**Added stems ([#592](https://github.com/johnml1135/vern/issues/592)).** Ana adds a name as a stem and searches for a suffix, the stem itself, its word class, or its gloss: the words built on that name are in the list with the rest, so she can cite the count. The screen rules out unrelated words even when Added stems are present ([#706](https://github.com/johnml1135/vern/issues/706)), and word-class and meaning searches include Added stems via `lexiconSuppliedRoots` ([#707](https://github.com/johnml1135/vern/issues/707)). The Academic's export has them as rows. The Translator, who adds stems for names, finds them in the Word Report's morpheme section.
+**Added stems ([#592](https://github.com/johnml1135/vern/issues/592)).** Ana adds a name as a stem and searches for a suffix, the stem itself, its word class, or its gloss: the words built on that name are in the list with the rest, so she can cite the count. Word-class and meaning searches include Added stems ([#707](https://github.com/johnml1135/vern/issues/707)). The Academic's export has them as rows. The Translator, who adds stems for names, finds them in the Word Report's morpheme section.

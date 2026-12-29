@@ -95,14 +95,14 @@ export interface Api {
   /** Where the next search looks: the whole workspace, the folder of the active editor's file, or a folder the person picks. */
   "search.scope": { params: { kind: "workspace" | "current" | "pick" }; result: null };
   /**
-   * Stop the running search. Before the parses begin the state becomes `cancelled`; while the survivors are being
-   * parsed it ends with what was parsed (`outcome.confirm.stopped`).
+   * Stop the running search. Before anything is found the state becomes `cancelled`; afterwards it ends with what was
+   * answered (`outcome.stopped`).
    */
   "search.cancel": { params: undefined; result: null };
   /** Every listed hit of the finished search: copied to the clipboard as TSV, or saved as CSV through a file dialog (#227). */
   "search.export": { params: { action: "copy-tsv" | "save-csv" }; result: null };
   /**
-   * Trace the hits whose rows are on screen (#284): a search settles every survivor untraced, so a confirmed hit
+   * Trace the hits whose rows are on screen (#284): a search traces no word, so a confirmed hit
    * (`untraced` set) has no morph line until a row shows it. The host fills in the `analyses` and posts `vern.changed`.
    * Only a finished search is traced; hits are named by wordform and project.
    */
@@ -275,9 +275,9 @@ export interface SearchState {
   error?: { code: string; message: string };
   /** A finished search's outcome, or while running the hits found so far (`partial`). */
   outcome?: WorkspaceOutcome;
-  /** Set while running: `outcome` holds what the screened batches found so far, not the answer. */
+  /** Set while running: `outcome` holds what has been answered so far, not the whole answer. */
   partial?: true;
-  /** While running: files read, words found and screened. */
+  /** While running: files read, words found and searched. */
   progress?: SearchProgress;
   /** The folder the search reads, relative to its workspace folder; absent: the whole workspace. */
   scope?: string;
@@ -310,11 +310,8 @@ export interface SearchState {
 export interface SearchProgress {
   files: number;
   wordforms: number;
-  screened: number;
+  searched: number;
   confirmed: number;
-  maybe: number;
-  /** Once every file is read and screened: survivors parsed so far of all of them. */
-  confirming?: { done: number; total: number };
 }
 
 /** One row to accept: its key, and what the person changed in the Edit form (absent fields keep the proposal's). */

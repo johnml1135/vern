@@ -1,118 +1,28 @@
 import { describe, expect, it } from "vitest";
 import {
-  type Analysis,
   exportSearch,
   type FileCandidate,
   needsTrace,
-  type PanGlossEngine,
-  type QueryAnswer,
   type StreamControl,
-  type StreamProgress,
   searchMostFrequent,
   searchWorkspaceStream,
   traceHits,
   vernacularFilter,
   type WorkspaceHit,
 } from "../src/index.ts";
-import { segmenter } from "./segmenter.ts";
+import { GO, QUERY, queryEngine } from "./query-engine.ts";
 
-const ROOT = "01a13b0d-e5dc-9486-ae4f-d0b444394d3e";
-const QUERY = { version: "motif.query.v2", from: "wordforms", where: { morph: `entry:${ROOT}` } };
-const GO = "செல்";
-const lexicon = {
-  msasByGloss: () => [],
-  stemMsasByCategory: () => [],
-  classToken: () => undefined,
-  entryOfForm: (f: string) => (f === "f" ? ROOT : undefined),
-};
 const tamil = () => vernacularFilter(["ta"], () => ({ default: "ta" }));
 
-const usesRoot = (word: string): Analysis => ({
-  id: `a-${word}`,
-  index: 0,
-  surface: word,
-  guessed: false,
-  morphs: [
-    {
-      form: GO,
-      formWs: "ta",
-      headword: GO,
-      gloss: "go",
-      glossWs: "en",
-      kind: "stem",
-      guessed: false,
-      entryId: ROOT,
-      formId: "f",
-      msaId: "m",
-    },
-  ],
-});
-
-/**
- * A grammar stand-in: the screen keeps every word holding the root; an untraced parse (`readings`, what settles a
- * survivor) confirms it unless `decide` says otherwise; only a confirmed word is traced (`analyze`, for display).
- * `parses` records the untraced parses in order, `traces` the traced ones.
- */
-function engineWith(
-  decide: (word: string) => "uses" | "no" | "fail" = () => "uses",
-  hooks: { onParse?: (n: number) => unknown } = {},
-) {
-  const parses: string[] = [];
-  const traces: string[] = [];
-  const screen: PanGlossEngine["screen"] = async (_o, words) => ({
-    ok: true,
-    value: {
-      rows: words.map((wordform, index) => ({
-        index,
-        wordform,
-        answer: (wordform.includes(GO) ? "maybe" : "no") as QueryAnswer,
-      })),
-      status: { state: "followed", members: [] },
-    },
+/** A grammar where `decide` says which of the root's forms use it. */
+const engineWith = (
+  decide: (word: string) => "uses" | "no" = () => "uses",
+  hooks: { onChunk?: (call: number) => unknown } = {},
+) =>
+  queryEngine({
+    answer: (w) => ({ answer: w.includes(GO) && decide(w) === "uses" ? "used" : "not-used" }),
+    ...hooks,
   });
-  const readings: PanGlossEngine["readings"] = async (word) => {
-    parses.push(word);
-    hooks.onParse?.(parses.length);
-    const d = decide(word);
-    if (d === "fail") return { ok: false, error: { code: "deadline", message: "slow" } };
-    return {
-      ok: true,
-      value: {
-        word,
-        status: d === "uses" ? "ok" : "no-parse",
-        capped: false,
-        unavailable: 0,
-        readings: d === "uses" ? [[{ form: "f", msa: "m" }]] : [],
-      },
-    };
-  };
-  const analyze: PanGlossEngine["analyze"] = async (word) => {
-    traces.push(word);
-    return {
-      ok: true,
-      value: {
-        word,
-        detail: "full",
-        status: "ok",
-        analyses: [usesRoot(word)],
-        capped: false,
-        guessed: false,
-        workSteps: 1,
-        elapsedMs: 1,
-      },
-    };
-  };
-  const engine = {
-    get state() {
-      return segmenter.state;
-    },
-    segment: segmenter.segment.bind(segmenter),
-    analyze,
-    readings,
-    screen,
-  };
-  return { engine, parses, traces };
-}
 
 /** `n` distinct Tamil forms of the root, each in its own file, form i written i+1 times in file i... (see `tokens`). */
 function files(forms: string[], tokens: (i: number) => number = () => 1): FileCandidate[] {
@@ -127,93 +37,61 @@ const forms = (n: number) =>
     (_, i) => `${GO}${"அ".repeat(1 + (i % 5))}${"ஆ".repeat(1 + Math.floor(i / 5))}`,
   );
 
-describe("confirming every survivor (#221)", () => {
-  it("parses all 1500 survivors of a common root, none left as a limit-cut Maybe", async () => {
-    const { engine, parses } = engineWith();
-    const r = await searchWorkspaceStream({ engine, lexicon }, QUERY, files(forms(1500)), {
-      vernacular: tamil(),
-    });
-    expect(r.ok).toBe(true);
-    if (!r.ok) return;
-    expect(r.value.counts).toMatchObject({ confirmed: 1500, maybe: 0 });
-    // Untraced until a row is shown (#284).
-    expect(
-      r.value.hits.every((h) => h.answer === "confirmed" && h.untraced?.form === h.wordform),
-    ).toBe(true);
-    expect(parses).toHaveLength(1500);
-    expect(r.value.confirm).toEqual({ survivors: 1500, parsed: 1500, stopped: false });
-  });
-
-  it("reports progress through the parses and parses the most frequent words first", async () => {
-    const { engine, parses } = engineWith();
-    const seen: NonNullable<StreamProgress["confirming"]>[] = [];
-    const list = forms(40);
-    // The last file's word is by far the most frequent.
-    const r = await searchWorkspaceStream(
-      { engine, lexicon },
-      QUERY,
-      files(list, (i) => (i === 39 ? 9 : 1)),
-      {
-        vernacular: tamil(),
-        onProgress: (p) => {
-          if (p.confirming) seen.push(p.confirming);
-        },
-      },
-    );
-    expect(r.ok).toBe(true);
-    expect(parses[0]).toBe(list[39]);
-    expect(seen.at(0)).toEqual({ done: 0, total: 40 });
-    expect(seen.at(-1)).toEqual({ done: 40, total: 40 });
-    expect(seen.filter((c) => c.done === 7)).toHaveLength(1);
-  });
-
-  it("settles survivors with the untraced parse and traces none of them: a trace waits for a shown row (S1, #284)", async () => {
-    const list = forms(30);
-    const { engine, parses, traces } = engineWith((w) =>
+describe("traced morph lines (#284)", () => {
+  it("answers every word in chunks and traces none of them: a trace waits for a shown row", async () => {
+    const list = forms(1500);
+    const { engine, chunks, traces } = engineWith((w) =>
       list.indexOf(w) % 3 === 0 ? "uses" : "no",
     );
-    const r = await searchWorkspaceStream({ engine, lexicon }, QUERY, files(list), {
-      vernacular: tamil(),
-    });
+    const r = await searchWorkspaceStream({ engine }, QUERY, files(list), { vernacular: tamil() });
     expect(r.ok).toBe(true);
     if (!r.ok) return;
-    expect(parses).toHaveLength(30);
+    expect(chunks.flat()).toHaveLength(1500);
     expect(traces).toHaveLength(0);
-    expect(r.value.counts).toMatchObject({ confirmed: 10, no: 20 });
+    expect(r.value.counts).toEqual({ confirmed: 500, undecided: 0, no: 1000 });
     expect(r.value.hits.every((h) => h.analyses.length === 0 && h.untraced)).toBe(true);
+  });
+
+  it("a traced row keeps only the analyses whose morph ids are those of a matched reading", async () => {
+    const { engine } = engineWith();
+    const deps = { engine };
+    const r = await searchWorkspaceStream(deps, QUERY, files(forms(1)), { vernacular: tamil() });
+    if (!r.ok) throw new Error("search failed");
+    await traceHits(async () => ({ ok: true, value: deps }), r.value.hits);
+    // The trace found two readings; only the one PanGloss matched (msa "m") is shown.
+    expect(r.value.hits[0]?.analyses.map((a) => a.morphs[0]?.msaId)).toEqual(["m"]);
   });
 
   it("traceHits traces only the hits it is given, once, and the rows then look as an eager trace made them (#284)", async () => {
     const list = forms(30);
     const { engine, traces } = engineWith((w) => (list.indexOf(w) % 3 === 0 ? "uses" : "no"));
-    const deps = { engine, lexicon };
+    const deps = { engine };
     const r = await searchWorkspaceStream(deps, QUERY, files(list), { vernacular: tamil() });
     expect(r.ok).toBe(true);
     if (!r.ok) return;
     const first = r.value.hits.slice(0, 4);
-    const done = await traceHits(async () => ({ ok: true, value: deps }), QUERY, first);
+    const done = await traceHits(async () => ({ ok: true, value: deps }), first);
     expect(done).toEqual({ ok: true, value: 4 });
     expect(traces).toHaveLength(4);
     expect(first.every((h) => h.analyses.length === 1 && h.untraced === undefined)).toBe(true);
     expect(r.value.hits.filter(needsTrace)).toHaveLength(6);
     // A second call over the same hits traces nothing.
-    await traceHits(async () => ({ ok: true, value: deps }), QUERY, r.value.hits.slice(0, 4));
+    await traceHits(async () => ({ ok: true, value: deps }), r.value.hits.slice(0, 4));
     expect(traces).toHaveLength(4);
-    await traceHits(async () => ({ ok: true, value: deps }), QUERY, r.value.hits);
+    await traceHits(async () => ({ ok: true, value: deps }), r.value.hits);
     expect(traces).toHaveLength(10);
     expect(r.value.hits.every((h) => h.analyses.length === 1 && !needsTrace(h))).toBe(true);
   });
 
   it("traceHits reports progress after each trace, and a cancel part way keeps the traced hits (#322)", async () => {
     const { engine } = engineWith();
-    const deps = { engine, lexicon };
+    const deps = { engine };
     const r = await searchWorkspaceStream(deps, QUERY, files(forms(10)), { vernacular: tamil() });
     if (!r.ok) throw new Error("search failed");
     const stop = new AbortController();
     const seen: [number, number][] = [];
     const done = await traceHits(
       async () => ({ ok: true, value: deps }),
-      QUERY,
       r.value.hits,
       stop.signal,
       (n, total) => {
@@ -233,9 +111,9 @@ describe("confirming every survivor (#221)", () => {
     let tracedBefore = 0;
     let partialsWithLine = 0;
     const { engine, traces } = engineWith(() => "uses", {
-      onParse: (n) => {
-        // Ask once, part way through the parsing, for the first partial's first three confirmed hits.
-        if (n !== 15 || asked.length > 0) return;
+      onChunk: (n) => {
+        // Ask once, part way through the search, for the first partial's first three confirmed hits.
+        if (n !== 3 || asked.length > 0) return;
         asked = latest
           .filter((h) => h.answer === "confirmed" && h.untraced)
           .slice(0, 3)
@@ -244,8 +122,9 @@ describe("confirming every survivor (#221)", () => {
       },
     });
     let latest: WorkspaceHit[] = [];
-    const r = await searchWorkspaceStream({ engine, lexicon }, QUERY, files(list), {
+    const r = await searchWorkspaceStream({ engine }, QUERY, files(list), {
       vernacular: tamil(),
+      batch: 10,
       partialMs: 0,
       control,
       onPartial: (o) => {
@@ -276,7 +155,7 @@ describe("confirming every survivor (#221)", () => {
     // The last 10 files hold the most tokens; file order alone would keep the first 10.
     const tokens = (i: number) => (i >= 20 ? 5 : 1);
     const run = (extra: Parameters<Parameters<typeof searchMostFrequent>[0]>[0]) =>
-      searchWorkspaceStream({ engine, lexicon }, QUERY, files(list, tokens), {
+      searchWorkspaceStream({ engine }, QUERY, files(list, tokens), {
         vernacular: tamil(),
         limits: { maxWordforms: 10 },
         ...extra,
@@ -293,7 +172,7 @@ describe("confirming every survivor (#221)", () => {
     // Nothing was cut: one pass, the first outcome.
     const roomy = await searchMostFrequent(
       (extra) =>
-        searchWorkspaceStream({ engine, lexicon }, QUERY, files(list), {
+        searchWorkspaceStream({ engine }, QUERY, files(list), {
           vernacular: tamil(),
           ...extra,
         }),
@@ -304,14 +183,13 @@ describe("confirming every survivor (#221)", () => {
 
   it("traceHits stops on a cancel and keeps what it traced (#284)", async () => {
     const { engine } = engineWith();
-    const deps = { engine, lexicon };
+    const deps = { engine };
     const r = await searchWorkspaceStream(deps, QUERY, files(forms(10)), { vernacular: tamil() });
     if (!r.ok) throw new Error("search failed");
     const stop = new AbortController();
     stop.abort();
     const done = await traceHits(
       async () => ({ ok: true, value: deps }),
-      QUERY,
       r.value.hits,
       stop.signal,
     );
@@ -322,8 +200,9 @@ describe("confirming every survivor (#221)", () => {
   it("a partial outcome lists a capped number of hits, with exact counts; the final one lists all (S2)", async () => {
     const { engine } = engineWith();
     const partials: { listed: number; confirmed: number; places: number }[] = [];
-    const r = await searchWorkspaceStream({ engine, lexicon }, QUERY, files(forms(700)), {
+    const r = await searchWorkspaceStream({ engine }, QUERY, files(forms(700)), {
       vernacular: tamil(),
+      batch: 50,
       partialMs: 0,
       onPartial: (o) =>
         partials.push({
@@ -336,114 +215,23 @@ describe("confirming every survivor (#221)", () => {
     expect(partials.length).toBeGreaterThan(10);
     expect(Math.max(...partials.map((p) => p.listed))).toBe(500);
     expect(Math.max(...partials.map((p) => p.places))).toBeLessThanOrEqual(3);
-    // Hits show while parsing: some partial already counts confirmed words.
+    // Hits show while searching: some partial already counts confirmed words.
     expect(partials.some((p) => p.confirmed > 0 && p.confirmed < 700)).toBe(true);
   });
 
-  it("a cancel while parsing keeps what was parsed and marks the rest as stopped, not as a failed search", async () => {
+  it("a cancel between chunks keeps what was answered, as a stopped search, not a failed one", async () => {
     const ac = new AbortController();
-    const { engine } = engineWith(() => "uses", { onParse: (n) => n === 10 && ac.abort() });
-    const r = await searchWorkspaceStream({ engine, lexicon }, QUERY, files(forms(50)), {
+    const { engine } = engineWith(() => "uses", { onChunk: (n) => n === 3 && ac.abort() });
+    const r = await searchWorkspaceStream({ engine }, QUERY, files(forms(50)), {
       vernacular: tamil(),
       signal: ac.signal,
+      batch: 10,
     });
     expect(r.ok).toBe(true);
     if (!r.ok) return;
-    expect(r.value.confirm.stopped).toBe(true);
-    expect(r.value.counts.confirmed).toBeGreaterThanOrEqual(9);
-    expect(r.value.counts.confirmed).toBeLessThan(50);
-    const unparsed = r.value.hits.filter((h) => h.answer !== "confirmed");
-    expect(unparsed.length).toBe(50 - r.value.counts.confirmed);
-    expect(unparsed.every((h) => h.answer === "maybe" && h.reason === "confirm.stopped")).toBe(
-      true,
-    );
-  });
-
-  it("a cancel before the parses is still a cancelled search", async () => {
-    const ac = new AbortController();
-    ac.abort();
-    const { engine } = engineWith();
-    const r = await searchWorkspaceStream({ engine, lexicon }, QUERY, files(forms(5)), {
-      vernacular: tamil(),
-      signal: ac.signal,
-    });
-    expect(r).toMatchObject({ ok: false, error: { code: "cancelled" } });
-  });
-
-  it("a parse that finds no use turns the word into No; a parse that fails keeps it Maybe with the reason", async () => {
-    const list = forms(6);
-    const { engine } = engineWith((w) => (w === list[0] ? "no" : w === list[1] ? "fail" : "uses"));
-    const r = await searchWorkspaceStream({ engine, lexicon }, QUERY, files(list), {
-      vernacular: tamil(),
-    });
-    expect(r.ok).toBe(true);
-    if (!r.ok) return;
-    expect(r.value.counts).toMatchObject({ confirmed: 4, maybe: 1, no: 1 });
-    expect(r.value.hits.find((h) => h.wordform === list[0])).toBeUndefined();
-    expect(r.value.hits.find((h) => h.wordform === list[1])).toMatchObject({
-      answer: "maybe",
-      reason: "confirm.deadline",
-    });
-  });
-
-  it("uses parse casePolicy written-then-lower in a single call and marks lowercase hits (#524)", async () => {
-    const { engine } = engineWith();
-    const policies: (string | undefined)[] = [];
-    const parses: string[] = [];
-    const readings: PanGlossEngine["readings"] = async (word, opts) => {
-      parses.push(word);
-      policies.push(opts?.casePolicy);
-      return {
-        ok: true,
-        value: {
-          word,
-          status: "ok",
-          capped: false,
-          unavailable: 0,
-          form: "lowercase",
-          readings: [[{ form: "f", msa: "m" }]],
-        },
-      };
-    };
-    const latin = vernacularFilter(["en"], () => ({ default: "en" }));
-    const screenAll: PanGlossEngine["screen"] = async (_o, words) => ({
-      ok: true,
-      value: {
-        rows: words.map((wordform, index) => ({
-          index,
-          wordform,
-          answer: "maybe" as const,
-          form: "lowercase" as const,
-        })),
-        status: { state: "followed", members: [] },
-      },
-    });
-    const r = await searchWorkspaceStream(
-      { engine: { ...engine, screen: screenAll, readings }, lexicon },
-      QUERY,
-      [{ path: "a.txt", size: 5, read: () => "Selu\n" }],
-      { vernacular: latin },
-    );
-    expect(r.ok).toBe(true);
-    if (!r.ok) return;
-    expect(parses).toEqual(["Selu"]);
-    expect(policies).toEqual(["written-then-lower"]);
-    expect(r.value.hits).toMatchObject([
-      { wordform: "Selu", answer: "confirmed", via: "lowercase" },
-    ]);
-  });
-
-  it("a caller that must stay short can still cap the parses; the rest say so", async () => {
-    const { engine, parses } = engineWith();
-    const r = await searchWorkspaceStream({ engine, lexicon }, QUERY, files(forms(30)), {
-      vernacular: tamil(),
-      limits: { maxConfirm: 10 },
-    });
-    expect(r.ok).toBe(true);
-    if (!r.ok) return;
-    expect(parses).toHaveLength(10);
-    expect(r.value.counts).toMatchObject({ confirmed: 10, maybe: 20 });
-    expect(r.value.hits.filter((h) => h.reason === "confirm.limit")).toHaveLength(20);
+    expect(r.value.stopped).toEqual({ unreadFiles: true });
+    expect(r.value.counts).toEqual({ confirmed: 20, undecided: 0, no: 0 });
+    expect(exportSearch(r.value, "tsv").split("\n")[0]).toContain("was stopped");
   });
 });
 
@@ -463,7 +251,7 @@ describe("coverage, tokens and per-file counts (#220, #227)", () => {
       const text = all.slice(i, i + 500).join(" ");
       cands.push({ path: `c${i / 500}.txt`, size: text.length, read: () => text });
     }
-    const r = await searchWorkspaceStream({ engine, lexicon }, QUERY, cands, {
+    const r = await searchWorkspaceStream({ engine }, QUERY, cands, {
       vernacular: tamil(),
       limits: { maxWordforms: 20_000 },
     });
@@ -486,7 +274,7 @@ describe("coverage, tokens and per-file counts (#220, #227)", () => {
       const text = all.slice(i, i + 500).join(" ");
       cands.push({ path: `c${i / 500}.txt`, size: text.length, read: () => text });
     }
-    const r = await searchWorkspaceStream({ engine, lexicon }, QUERY, cands, {
+    const r = await searchWorkspaceStream({ engine }, QUERY, cands, {
       vernacular: tamil(),
     });
     expect(r.ok).toBe(true);
@@ -497,7 +285,7 @@ describe("coverage, tokens and per-file counts (#220, #227)", () => {
 
   it("counts files the limits left out in the total", async () => {
     const { engine } = engineWith();
-    const r = await searchWorkspaceStream({ engine, lexicon }, QUERY, files(forms(8)), {
+    const r = await searchWorkspaceStream({ engine }, QUERY, files(forms(8)), {
       vernacular: tamil(),
       limits: { maxFiles: 5 },
     });
@@ -510,7 +298,7 @@ describe("coverage, tokens and per-file counts (#220, #227)", () => {
     const { engine } = engineWith();
     const w = forms(1)[0] as string;
     const r = await searchWorkspaceStream(
-      { engine, lexicon },
+      { engine },
       QUERY,
       [
         { path: "a.txt", size: 10, read: () => `${w} ${w} ${w}\n` },
@@ -523,7 +311,7 @@ describe("coverage, tokens and per-file counts (#220, #227)", () => {
     expect(r.value.hits).toMatchObject([
       { wordform: w, occurrenceCount: 4, perFile: { "a.txt": 3, "b.txt": 1 } },
     ]);
-    expect(r.value.tokens).toMatchObject({ confirmed: 4, maybe: 0 });
+    expect(r.value.tokens).toMatchObject({ confirmed: 4, undecided: 0 });
   });
 });
 
@@ -532,7 +320,7 @@ describe("exporting a search (#227)", () => {
     const { engine } = engineWith();
     const list = forms(12);
     const r = await searchWorkspaceStream(
-      { engine, lexicon },
+      { engine },
       QUERY,
       files(list, (i) => 1 + (i % 4)),
       { vernacular: tamil() },

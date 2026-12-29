@@ -7,10 +7,9 @@ import {
   EnginePool,
   extractFiles,
   FakeEngine,
-  type Lexicon,
   type PanGlossEngine,
+  type QueryMember,
   routeSpans,
-  type ScreenObject,
   type SourceFile,
   searchFilesRouted,
   vernacularMatcher,
@@ -125,39 +124,40 @@ describe("createRouter by language", () => {
   });
 });
 
-const lexicon: Lexicon = {
-  msasByGloss: () => [{ entryId: "e1", msaIds: ["m1"] }],
-  stemMsasByCategory: () => [],
-  classToken: () => undefined,
-  entryOfForm: () => undefined,
-};
-const query = { version: "motif.query.v2", from: "wordforms", where: { morph: "gloss" } };
+const query = { version: "motif.query.v2", from: "wordforms", where: { morph: "gloss" } } as const;
 const file = (path: string, body: string): SourceFile => ({ path, text: `<r>${body}</r>` });
 const MIXED = file(
   "mixed.xml",
   '<p xml:lang="swh">kitabu</p><p xml:lang="id">buku</p><p xml:lang="fr">livre</p><p xml:lang="swh">mtoto</p>',
 );
 
-/** The pool's engine for segmenting; screening says `undecided` and confirmation is stubbed to fail, so every screened word stays a hit. */
-const pooled = (e: PanGlossEngine, asked: (words: string[], casePolicy?: string) => void) => ({
+const gloss = (entries: number, msas: number, status: QueryMember["status"] = "followed") => [
+  { token: "read", kind: "class", status, entries, msas, suppliedEntries: 0 },
+];
+
+/** The pool's engine for segmenting; every word it is asked about is `undecided`, so each stays a hit. */
+const pooled = (
+  e: PanGlossEngine,
+  asked: (words: string[]) => void,
+  members: QueryMember[] = gloss(1, 1),
+) => ({
   get state() {
     return e.state;
   },
   segment: e.segment.bind(e),
   analyze: async () => ({ ok: false as const, error: { code: "stub", message: "no parse here" } }),
-  readings: async () => ({ ok: false as const, error: { code: "stub", message: "no parse here" } }),
-  screen: async (_objects: ScreenObject[], words: string[], opts?: { casePolicy?: string }) => {
-    asked(words, opts?.casePolicy);
+  queryWords: async (_query: unknown, words: string[]) => {
+    asked(words);
     return {
       ok: true as const,
       value: {
-        rows: words.map((wordform, index) => ({
-          index,
+        rows: words.map((wordform) => ({
           wordform,
           answer: "undecided" as const,
           reason: "test",
         })),
-        status: { state: "followed" as const, members: [] },
+        members,
+        cancelled: false,
       },
     };
   },
@@ -166,13 +166,11 @@ const pooled = (e: PanGlossEngine, asked: (words: string[], casePolicy?: string)
 function routed(maxLoaded = 2) {
   const { pool, created, disposed } = setup(maxLoaded);
   const asked: Record<string, string[]> = {};
-  const policies: Record<string, string | undefined> = {};
   return {
     pool,
     created,
     disposed,
     asked,
-    policies,
     deps: (extra: Partial<Parameters<typeof searchFilesRouted>[0]> = {}) => ({
       catalog,
       defaultProject: SWH,
@@ -180,11 +178,9 @@ function routed(maxLoaded = 2) {
       depsFor: async (project: string) => ({
         ok: true as const,
         value: {
-          engine: pooled(pool.engine(project), (words, casePolicy) => {
+          engine: pooled(pool.engine(project), (words) => {
             asked[project] = words;
-            policies[project] = casePolicy;
           }),
-          lexicon,
         },
       }),
       ...extra,
@@ -229,10 +225,6 @@ describe("searchFilesRouted", () => {
     expect(onlyInd?.wordforms).toBe(1);
     expect(onlyInd?.coverage.words).toEqual({ searched: 1, total: 1 });
     expect(onlyInd?.coverage.files).toEqual(r.value.coverage.files);
-    expect(onlyInd?.confirm).toEqual({
-      ...(r.value.byProject?.[IND]?.confirm ?? { survivors: 0, parsed: 0 }),
-      stopped: r.value.confirm.stopped,
-    });
     expect(Object.keys(onlyInd?.byProject ?? {})).toEqual([IND]);
 
     // Removing the last remaining project returns undefined so the caller clears cleanly.
@@ -244,35 +236,75 @@ describe("searchFilesRouted", () => {
 
   it("updates outcome.resolved from the remaining lane when the first project is removed (#651)", async () => {
     const t = routed();
-    const swhLex: Lexicon = {
-      ...lexicon,
-      msasByGloss: () => [{ entryId: "entry-swh", msaIds: ["msa-swh"] }],
-    };
-    const indLex: Lexicon = {
-      ...lexicon,
-      msasByGloss: () => [
-        { entryId: "entry-ind-1", msaIds: ["msa-ind-1", "msa-ind-2"] },
-        { entryId: "entry-ind-2", msaIds: ["msa-ind-3"] },
-      ],
-    };
     const r = await searchFilesRouted(
       t.deps({
         depsFor: async (project) => ({
           ok: true as const,
-          value: { engine: t.pool.engine(project), lexicon: project === SWH ? swhLex : indLex },
+          value: {
+            engine: pooled(
+              t.pool.engine(project),
+              () => {},
+              project === SWH ? gloss(1, 1) : gloss(2, 3),
+            ),
+          },
         }),
       }),
-      { version: "motif.query.v2", from: "wordforms", where: { morph: "read" } },
+      query,
       [MIXED],
     );
     expect(r.ok).toBe(true);
     if (!r.ok) return;
     // SWH is the first lane in MIXED, so the full outcome initially carries SWH's resolved counts.
-    expect(r.value.resolved).toEqual([{ token: "read", kind: "gloss", entries: 1, msas: 1 }]);
+    expect(r.value.resolved).toEqual([{ token: "read", kind: "class", entries: 1, msas: 1 }]);
     const onlyInd = withoutProjects(r.value, new Set([SWH]));
     expect(onlyInd).toBeDefined();
     expect(onlyInd?.resolved).toEqual(r.value.byProject?.[IND]?.resolved);
-    expect(onlyInd?.resolved).toEqual([{ token: "read", kind: "gloss", entries: 2, msas: 3 }]);
+    expect(onlyInd?.resolved).toEqual([{ token: "read", kind: "class", entries: 2, msas: 3 }]);
+  });
+
+  it("is no_match only when every project's grammar lacks the item", async () => {
+    const t = routed();
+    const depsWith = (swh: QueryMember[], ind: QueryMember[]) =>
+      t.deps({
+        depsFor: async (project) => ({
+          ok: true as const,
+          value: {
+            engine: pooled(t.pool.engine(project), () => {}, project === SWH ? swh : ind),
+          },
+        }),
+      });
+    const none = gloss(0, 0, "absent");
+    const one = await searchFilesRouted(depsWith(none, gloss(1, 2)), query, [MIXED]);
+    expect(one.ok && one.value.resolved).toEqual([
+      { token: "read", kind: "class", entries: 1, msas: 2 },
+    ]);
+    const all = await searchFilesRouted(depsWith(none, none), query, [MIXED]);
+    expect(all).toMatchObject({ ok: false, error: { code: "no_match" } });
+  });
+
+  it("searches the other projects when one grammar refuses the query, and says which", async () => {
+    const t = routed();
+    const refusal = { code: "query_refused", message: "unknown entry" };
+    const deps = (refusers: string[]) =>
+      t.deps({
+        depsFor: async (project) => ({
+          ok: true as const,
+          value: {
+            engine: {
+              ...pooled(t.pool.engine(project), () => {}),
+              ...(refusers.includes(project)
+                ? { queryWords: async () => ({ ok: false as const, error: refusal }) }
+                : {}),
+            },
+          },
+        }),
+      });
+    const r = await searchFilesRouted(deps([IND]), query, [MIXED]);
+    expect(r.ok && r.value.hits.map((h) => h.project)).toEqual([SWH, SWH]);
+    expect(r.ok && r.value.refused).toEqual([{ project: IND, message: "unknown entry" }]);
+    expect(r.ok && r.value.coverage.words).toEqual({ searched: 2, total: 3 });
+    const both = await searchFilesRouted(deps([IND, SWH]), query, [MIXED]);
+    expect(both).toMatchObject({ ok: false, error: refusal });
   });
 
   it("falls back through the ordered set", async () => {
@@ -343,7 +375,7 @@ describe("a routed search extracts each file once", () => {
 });
 
 describe("a routed search delegates case policy to PanGloss (#524)", () => {
-  it("sends Turkish words once with casePolicy written-then-lower", async () => {
+  it("sends Turkish words once, as written", async () => {
     const TR = "/cache/tr.fwdata";
     const t = routed();
     const r = await searchFilesRouted(
@@ -353,15 +385,14 @@ describe("a routed search delegates case policy to PanGloss (#524)", () => {
     );
     expect(r.ok).toBe(true);
     expect(t.asked[TR]).toEqual(["\u0130stanbul", "I\u015f\u0131k"]);
-    expect(t.policies[TR]).toBe("written-then-lower");
   });
 
-  it("returns cancelled when the run is aborted before any span routes", async () => {
+  it("is a stopped, empty search when aborted before any span routes", async () => {
     const t = routed();
     const ac = new AbortController();
     ac.abort();
     const r = await searchFilesRouted(t.deps(), query, [MIXED], { signal: ac.signal });
-    expect(r).toMatchObject({ ok: false, error: { code: "cancelled" } });
+    expect(r).toMatchObject({ ok: true, value: { hits: [], stopped: { unreadFiles: true } } });
   });
 });
 
@@ -386,7 +417,7 @@ describe("searchFilesRouted limits", () => {
     );
     expect(started).toEqual([SWH]);
     expect(t.created).not.toContain(IND);
-    expect(r).toMatchObject({ ok: false, error: { code: "cancelled" } });
+    expect(r).toMatchObject({ ok: true, value: { stopped: { unreadFiles: true } } });
   });
 
   it("shares one wordform cap across projects and reports what was left out", async () => {

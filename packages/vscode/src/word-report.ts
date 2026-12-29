@@ -95,17 +95,15 @@ export interface MorphemeSection {
   query: string;
   run(
     signal: AbortSignal,
-    /** Told as the search goes (#282): words screened, then the survivors parsed. */
+    /** Told as the search goes (#282). */
     onProgress?: (p: StreamProgress) => void,
-  ): Promise<Result<{ confirmed: MorphemeWord[]; maybe: number }>>;
+  ): Promise<Result<{ confirmed: MorphemeWord[]; undecided: number }>>;
 }
 
-/** What the word report's notification says while the morpheme search runs: the survivors parsed so far, once there are any. */
+/** What the word report's notification says while the morpheme search runs. */
 export function morphemeProgressText(p: StreamProgress): string {
   const n = (x: number) => x.toLocaleString("en");
-  if (p.confirming)
-    return `Parsing the words that may use the morpheme, ${n(p.confirming.done)} of ${n(p.confirming.total)}`;
-  return `Searching for the morpheme, ${n(p.screened)} of ${n(p.wordforms)} words screened`;
+  return `Searching for the morpheme, ${n(p.searched)} of ${n(p.wordforms)} words searched`;
 }
 
 export interface WordReportOptions {
@@ -184,16 +182,16 @@ export function scopedScan(
   };
 }
 
-/** The morpheme section from a search outcome: confirmed words with tokens, and how many more may use it. */
+/** The morpheme section from a search outcome: confirmed words with tokens, and how many more were undecided. */
 export function morphemeSectionOf(outcome: WorkspaceOutcome): {
   confirmed: MorphemeWord[];
-  maybe: number;
+  undecided: number;
 } {
   return {
     confirmed: outcome.hits
       .filter((h) => h.answer === "confirmed")
       .map((h) => ({ word: h.wordform, count: h.occurrenceCount })),
-    maybe: outcome.hits.filter((h) => h.answer === "maybe").length,
+    undecided: outcome.hits.filter((h) => h.answer === "undecided").length,
   };
 }
 
@@ -251,7 +249,7 @@ const fail = (error: EngineError): Result<GeneratedReport> => ({ ok: false, erro
  * Runs the Words pipeline over a scope and formats the Markdown. A cancel during the checks gives a report of
  * the words checked so far, marked incomplete (so does a cancel during the morpheme search); a cancel while still
  * reading files gives `cancelled`. A
- * morpheme search that cannot run (no `screen`, a refused query) becomes a skipped section, not a failure.
+ * morpheme search that cannot run (no `queryWords`, a refused query) becomes a skipped section, not a failure.
  */
 export async function generateWordReport(
   opts: WordReportOptions,

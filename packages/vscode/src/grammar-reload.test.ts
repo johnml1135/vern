@@ -10,7 +10,7 @@ import { WorkspaceInputs } from "./workspace-inputs.ts";
 // Every memo the PR body lists (#327), filled, then a reload, then empty. A new cache goes in this table.
 const outcome = {
   hits: [],
-  counts: { confirmed: 1, maybe: 0, no: 0, undecided: 0 },
+  counts: { confirmed: 1, no: 0, undecided: 0 },
 } as unknown as WorkspaceOutcome;
 
 async function world() {

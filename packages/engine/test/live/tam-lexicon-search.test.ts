@@ -1,17 +1,8 @@
 import { copyFileSync, cpSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { ProjectIndex } from "@vern/fieldworks";
 import { describe, expect, it } from "vitest";
-import {
-  compileQuery,
-  type Lexicon,
-  morphMatches,
-  resolveQuery,
-  ServeEngine,
-  supportsOp,
-  utf8SpansToUtf16,
-} from "../../src/index.ts";
+import { ServeEngine, supportsOp, utf8SpansToUtf16 } from "../../src/index.ts";
 
 // Live integration test on the public tam sample grammar (grammars/tam/project/tam.fwdata in johnml1135/pangloss-public-grammars).
 // Skipped when PANGLOSS_BIN or VERN_TEST_TAM is unset.
@@ -48,7 +39,7 @@ describe.skipIf(!bin || !tam)(
     }
 
     it("exposes featureAbbreviations, handles misspelled Tamil, gloss, feature, slot filter, sense restriction, and <50ms warm latency", async () => {
-      const { copy, engine, cleanup } = await setup();
+      const { engine, cleanup } = await setup();
       try {
         expect(supportsOp(engine, "inventory")).toBe(true);
         expect(supportsOp(engine, "lexiconSearch")).toBe(true);
@@ -121,32 +112,21 @@ describe.skipIf(!bin || !tam)(
         }
         console.log("[tam-lexicon-search] warm timings:", JSON.stringify(timings));
 
-        // One-sense root restriction end-to-end: resolve entry:<entryGuid>:<msaGuid>
-        const index = await ProjectIndex.build(copy, {});
-        const lexicon: Lexicon = index;
+        // One-sense root restriction end-to-end: entry:<entryGuid>:<msaGuid>
         const sel = await engine.lexiconSearch("செல்");
         if (!sel.ok) throw new Error(sel.error.message);
         const goRoot = sel.value.rows.find((r) => r.kind === "root" && r.gloss === "go");
         expect(goRoot?.entryGuid).toBeTruthy();
         expect(goRoot?.msaGuid).toBeTruthy();
-        const resolved = resolveQuery(
+        const answered = await engine.queryWords(
           {
             version: "motif.query.v2",
             from: "wordforms",
             where: { morph: `entry:${goRoot?.entryGuid}:${goRoot?.msaGuid}` },
           },
-          lexicon,
+          ["செல்கிறான்"],
         );
-        expect(resolved.ok).toBe(true);
-        if (!resolved.ok) return;
-        expect(compileQuery(resolved.value.query).ok).toBe(true);
-        const parsed = await engine.analyze("செல்கிறான்", { detail: "full" });
-        expect(parsed.ok).toBe(true);
-        if (!parsed.ok) return;
-        const match = parsed.value.analyses[0]?.morphs.some((m) =>
-          morphMatches(m, { kind: "root", id: goRoot?.entryGuid }, resolved.value.restrict),
-        );
-        expect(match).toBe(true);
+        expect(answered.ok && answered.value.rows.map((r) => r.answer)).toEqual(["used"]);
       } finally {
         await cleanup();
       }

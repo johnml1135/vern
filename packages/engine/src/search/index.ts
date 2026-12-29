@@ -28,35 +28,15 @@ export {
   type SpanRouting,
   type WordformOccurrences,
 } from "./occurrences.ts";
-export { compileQuery, morphMatches } from "./query.ts";
+export { parseQueryText } from "./query-text.ts";
+export { needsTrace, traceHits, traceWord } from "./trace.ts";
 export {
-  type Lexicon,
-  type MsaMatch,
-  type MsaRestriction,
-  parseQueryText,
-  type ResolvedToken,
-  resolveQuery,
-  resolveQueryWithSupplied,
-  type SuppliedRootLookup,
-} from "./resolve.ts";
-export {
-  addedStemIds,
-  type Confirmed,
-  type ConfirmOptions,
-  confirmWord,
-  type Screened,
-  type SearchCounts,
-  type SearchDeps,
-  screenMorphemes,
-  traceWord,
-} from "./search.ts";
-export { needsTrace, traceHits } from "./trace.ts";
-export {
-  type ConfirmOutcome,
   type CoverageShare,
   DEFAULT_MAX_WORDFORMS,
   type ProjectSearchTotals,
+  type ResolvedToken,
   type RoutedSearchDeps,
+  type SearchCounts,
   type SearchCoverage,
   type SearchLimits,
   type WorkspaceDeps,
@@ -67,7 +47,7 @@ export {
 export {
   DEFAULT_SEARCH_LIMITS,
   filesAsCandidates,
-  STREAM_BATCH,
+  QUERY_CHUNK_WORDS,
   STREAM_MAX_OCCURRENCES,
   type StreamControl,
   type StreamOptions,

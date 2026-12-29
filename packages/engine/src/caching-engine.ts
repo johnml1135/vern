@@ -22,14 +22,10 @@ import type {
   LexiconReport,
   LexiconSearchOptions,
   LexiconSearchOutcome,
-  LexiconSuppliedRootsOptions,
-  LexiconSuppliedRootsOutcome,
-  ReadingsOptions,
+  Query,
+  QueryWordsOutcome,
   RequestOptions,
   Result,
-  ScreenObject,
-  ScreenOptions,
-  ScreenResult,
   SegmentRequest,
   SegmentResult,
   StemPreview,
@@ -46,7 +42,6 @@ import type {
   WordListsPatchRequest,
   WordListsReport,
   WordListsRequest,
-  WordReadings,
 } from "./types.ts";
 
 /** A parse that says something about the word; an error, a cap or an unfinished parse is asked again. */
@@ -58,9 +53,6 @@ const FINISHED = ["ok", "no-parse", "invalid-shape"];
  */
 export const DEFAULT_CACHE_LIMIT = 300;
 
-/** Whole screens kept: a search repeated or refined over the same words asks for the same answer. */
-export const SCREEN_CACHE_LIMIT = 16;
-
 /**
  * A small memo (ADR 0002 allows a render memo) at the engine seam: wraps any engine and answers a full `analyze` while the
  * grammar it reports is unchanged. The panel, hover and search all take their engine through it. Every other cache is
@@ -70,14 +62,11 @@ export const SCREEN_CACHE_LIMIT = 16;
  *   change, or a reload, can never serve an old answer. An engine that is not ready, reports no grammar, or says
  *   it is not `cacheable` (a `+unknown` build) is passed through uncached.
  * - Stores only finished, uncapped, successful full parses; a light parse always asks the engine.
- * - `screen` answers (query and wordforms, whole) are kept the same way under the same grammar identity: only a
- *   completed, successful, followed-or-absent screen; a stopped or failed one is asked again.
  */
 export class CachingEngine implements PanGlossEngine {
   readonly #inner: PanGlossEngine;
   readonly #limit: number;
   readonly #cache = new Map<string, WordAnalysis>();
-  readonly #screens = new Map<string, ScreenResult>();
   #grammar: string | undefined;
   /** How many times PanGloss took new Added stems: an answer asked for before the latest is not remembered. */
   #lexicons = 0;
@@ -100,32 +89,13 @@ export class CachingEngine implements PanGlossEngine {
     return this.#inner.loadProject(path);
   }
 
-  async screen(
-    objects: ScreenObject[],
+  /** PanGloss keeps its own verdicts and index, so a query is not memoised. */
+  queryWords(
+    query: Query,
     words: string[],
-    opts?: ScreenOptions,
-  ): Promise<Result<ScreenResult>> {
-    const identity = this.#identity();
-    if (identity === undefined) return this.#inner.screen(objects, words, opts);
-    const key = JSON.stringify([objects, words, opts?.casePolicy ?? null]);
-    const hit = this.#screens.get(key);
-    if (hit) {
-      this.#screens.delete(key);
-      this.#screens.set(key, hit);
-      return { ok: true, value: structuredClone(hit) };
-    }
-    const r = await this.#inner.screen(objects, words, opts);
-    // Only what the grammar in force at the start produced.
-    // A refused query says the build or the ids failed, not what the words are; it is asked again.
-    if (r.ok && r.value.status.state !== "refused" && identity === this.#identity()) {
-      this.#screens.set(key, structuredClone(r.value));
-      while (this.#screens.size > SCREEN_CACHE_LIMIT) {
-        const oldest = this.#screens.keys().next().value;
-        if (oldest === undefined) break;
-        this.#screens.delete(oldest);
-      }
-    }
-    return r;
+    opts?: RequestOptions,
+  ): Promise<Result<QueryWordsOutcome>> {
+    return this.#inner.queryWords(query, words, opts);
   }
 
   stems(words: string[], opts?: StemsOptions): Promise<Result<StemsOutcome>> {
@@ -185,7 +155,7 @@ export class CachingEngine implements PanGlossEngine {
   }
 
   /**
-   * A changed text policy can change what a word is, so every remembered analysis and screen is dropped with it (as with
+   * A changed text policy can change what a word is, so every remembered analysis is dropped with it (as with
    * `lexicon`). An unchanged one, a `mode: "patch"`, or a refusal, drops nothing. The inner engine's `inputsStamp`
    * already tells the callers.
    */
@@ -197,7 +167,6 @@ export class CachingEngine implements PanGlossEngine {
     const r = await this.#inner.textPolicy(request, opts);
     if (request.mode !== "patch" && r.ok && r.value.changed) {
       this.#cache.clear();
-      this.#screens.clear();
     }
     return r;
   }
@@ -218,15 +187,6 @@ export class CachingEngine implements PanGlossEngine {
     return this.#inner.lexiconEntry
       ? this.#inner.lexiconEntry(opts)
       : Promise.resolve(fail("unsupported_op", "this engine has no lexiconEntry"));
-  }
-
-  /** Active supplied roots change per `lexicon` op, so `lexiconSuppliedRoots` is never cached here. */
-  lexiconSuppliedRoots(
-    opts?: LexiconSuppliedRootsOptions,
-  ): Promise<Result<LexiconSuppliedRootsOutcome>> {
-    return this.#inner.lexiconSuppliedRoots
-      ? this.#inner.lexiconSuppliedRoots(opts)
-      : Promise.resolve(fail("unsupported_op", "this engine has no lexiconSuppliedRoots"));
   }
 
   /** Active supplied stems change per `lexicon` op, so `lexiconSearch` is never cached here. */
@@ -259,12 +219,11 @@ export class CachingEngine implements PanGlossEngine {
       : Promise.resolve(fail("unsupported_op", "this engine has no documentStats"));
   }
 
-  /** A new lexicon changes what parses, so every remembered analysis and screen is dropped with it. */
+  /** A new lexicon changes what parses, so every remembered analysis is dropped with it. */
   async lexicon(doc: LexiconDocument, opts?: RequestOptions): Promise<Result<LexiconReport>> {
     const r = await this.#inner.lexicon(doc, opts);
     if (r.ok) {
       this.#cache.clear();
-      this.#screens.clear();
       this.#lexicons++;
       for (const l of this.#lexiconListeners) l();
     }
@@ -312,7 +271,6 @@ export class CachingEngine implements PanGlossEngine {
 
   /** Forgets every memoised answer now (the serve behind it stopped, so they would only pin memory). */
   clear(): void {
-    this.#screens.clear();
     this.#cache.clear();
     this.#grammar = undefined;
   }
@@ -347,16 +305,10 @@ export class CachingEngine implements PanGlossEngine {
       ? `${st.kind === "ready" ? st.project : ""}\0${g.grammarId}\0${g.configHash ?? ""}`
       : undefined;
     if (id !== this.#grammar) {
-      this.#screens.clear();
       this.#cache.clear();
       this.#grammar = id;
     }
     return id;
-  }
-
-  /** Untraced readings are as cheap as a lookup, so they are not memoised. */
-  readings(word: string, opts?: ReadingsOptions): Promise<Result<WordReadings>> {
-    return this.#inner.readings(word, opts);
   }
 
   async analyze(word: string, opts: AnalyzeOptions = {}): Promise<Result<WordAnalysis>> {

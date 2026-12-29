@@ -4,10 +4,8 @@
 import { copyFileSync, cpSync, existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { ProjectIndex } from "@vern/fieldworks";
 import { describe, expect, it } from "vitest";
 import {
-  addedStemIds,
   addRoot,
   CachingEngine,
   emptyDocument,
@@ -40,7 +38,6 @@ describe.skipIf(!bin || !tam)("Search with an Added stem on the tam sample (#592
     try {
       const loaded = await engine.loadProject(copy);
       if (!loaded.ok) throw new Error(loaded.error.message);
-      const lexicon = await ProjectIndex.build(copy, {});
       const inv = await engine.inventory();
       if (!inv.ok) throw new Error(inv.error.message);
       const noun = inv.value.stemClasses?.find((c) => c.pos?.label === "n");
@@ -56,45 +53,31 @@ describe.skipIf(!bin || !tam)("Search with an Added stem on the tam sample (#592
       if (!sent.ok) throw new Error(sent.error.message);
 
       const files = [{ path: "a.txt", text: WORDS.join(" "), languageId: "plaintext" }];
-      const addedStems = addedStemIds(added.value.document);
       const confirmed = async (morph: string) => {
         const found = await searchFiles(
-          { engine, lexicon, addedStems },
+          { engine },
           { version: "motif.query.v2", from: "wordforms", where: { morph } },
           files,
         );
         if (!found.ok) throw new Error(found.error.message);
         const hits = found.value.hits.filter((h) => h.answer === "confirmed");
-        return {
-          hits,
-          words: hits.map((h) => h.wordform).sort(),
-          confirm: found.value.confirm,
-        };
+        return { hits, words: hits.map((h) => h.wordform).sort() };
       };
 
       const byAffix = await confirmed(`msa:${ACC_MSA}`);
       expect(byAffix.words).toEqual([ACC]);
-      // PanGloss #1582 supplied-root cascade overlay screens out non-matching words instead of sending all to parse.
-      expect(byAffix.confirm.survivors).toBeLessThan(WORDS.length);
 
-      // By word class and by gloss, lexiconSuppliedRoots (#1688) includes the Added stem (vern#707).
+      // By word class and by gloss PanGloss includes the Added stem (vern#707).
       const byClass = await confirmed("root.class:n");
       expect(byClass.words).toEqual([STEM, ACC, DAT, "மரத்தை"].sort());
-      expect(byClass.confirm.survivors).toBeLessThan(WORDS.length);
 
       const byGloss = await confirmed("zzprobe");
       expect(byGloss.words).toEqual([STEM, ACC, DAT].sort());
-      expect(byGloss.confirm.survivors).toBeLessThan(WORDS.length);
 
       const classHit = byClass.hits.find((h) => h.wordform === ACC);
       if (!classHit) throw new Error("no accusative hit from root.class:n");
       const classTraced = await traceHits(
-        async () => ({ ok: true, value: { engine, lexicon, addedStems } }),
-        {
-          version: "motif.query.v2",
-          from: "wordforms",
-          where: { morph: "root.class:n" },
-        },
+        async () => ({ ok: true, value: { engine } }),
         [classHit],
       );
       expect(classTraced.ok).toBe(true);
@@ -105,19 +88,10 @@ describe.skipIf(!bin || !tam)("Search with an Added stem on the tam sample (#592
 
       const stem = await confirmed(`entry:${added.value.entry.id}`);
       expect(stem.words).toEqual([STEM, ACC, DAT].sort());
-      expect(stem.confirm.survivors).toBeLessThan(WORDS.length);
 
       const hit = stem.hits.find((h) => h.wordform === ACC);
       if (!hit) throw new Error("no accusative hit");
-      const traced = await traceHits(
-        async () => ({ ok: true, value: { engine, lexicon } }),
-        {
-          version: "motif.query.v2",
-          from: "wordforms",
-          where: { morph: `entry:${added.value.entry.id}` },
-        },
-        [hit],
-      );
+      const traced = await traceHits(async () => ({ ok: true, value: { engine } }), [hit]);
       expect(traced.ok).toBe(true);
       expect(hit.analyses[0]?.morphs.map((m) => [m.headword, m.gloss])).toEqual([
         [STEM, "zzprobe"],

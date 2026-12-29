@@ -8,11 +8,10 @@ import { mapInventory } from "./inventory.ts";
 import { mapKeyboardCostTable } from "./keyboard/map.ts";
 import { mapLexiconEntry } from "./lexicon-entry.ts";
 import { mapLexiconSearch } from "./lexicon-search.ts";
-import { mapLexiconSuppliedRoots } from "./lexicon-supplied-roots.ts";
+import { mapQueryWords, queryRequestEnd } from "./query-words.ts";
 import { lexiconContent, toWire } from "./roots/document.ts";
 import { inactiveNotice, mapLexicon, refusalNotice } from "./roots/report.ts";
 import type { ClassSignature, LexiconDocument } from "./roots/types.ts";
-import { joinScreens, mapScreen, QUERY_NAME, screenBatches } from "./screen.ts";
 import { mapSegment } from "./segment.ts";
 import { readyInfo, ServeClient, ServeError, type ServeResult } from "./serve-client.ts";
 import { mapClassify } from "./spell/classify-map.ts";
@@ -22,7 +21,7 @@ import { mapTextPolicy } from "./spell/text-policy-map.ts";
 import { mapWordLists } from "./spell/word-lists-map.ts";
 import { mapStemPreview, mapStems } from "./stems.ts";
 import { mapTemplates } from "./templates.ts";
-import { mapFull, mapLight, mapReadings, nameSupplied } from "./trace-details.ts";
+import { mapFull, mapLight, nameSupplied } from "./trace-details.ts";
 import type {
   AnalyzeOptions,
   CheckOptions,
@@ -44,15 +43,11 @@ import type {
   LexiconReport,
   LexiconSearchOptions,
   LexiconSearchOutcome,
-  LexiconSuppliedRootsOptions,
-  LexiconSuppliedRootsOutcome,
-  ReadingsOptions,
+  Query,
+  QueryWordsOutcome,
   RequestLane,
   RequestOptions,
   Result,
-  ScreenObject,
-  ScreenOptions,
-  ScreenResult,
   SegmentRequest,
   SegmentResult,
   StemPreview,
@@ -69,7 +64,6 @@ import type {
   WordListsPatchRequest,
   WordListsReport,
   WordListsRequest,
-  WordReadings,
 } from "./types.ts";
 import { CLASSIFY_MAX_WORDS, STEMS_BATCH_CAPABILITY, STEMS_MAX_WORDS } from "./types.ts";
 
@@ -593,32 +587,6 @@ export class ServeEngine implements PanGlossEngine {
     }
   }
 
-  async readings(word: string, opts: ReadingsOptions = {}): Promise<Result<WordReadings>> {
-    if (word === "" || /\s/.test(word)) {
-      return fail("bad_request", "readings takes one word without whitespace");
-    }
-    const ready = await this.#ready();
-    if (!ready.ok) return ready;
-    const client = ready.value;
-    try {
-      const reply = await client.request(
-        "parse",
-        {
-          word,
-          analyses: true,
-          ...(opts.casePolicy !== undefined ? { casePolicy: opts.casePolicy } : {}),
-        },
-        requestOptions(opts),
-      );
-      if (reply.stopReason === "cancelled" || reply.status === "CANCELLED") {
-        return fail("cancelled", "analysis cancelled");
-      }
-      return mapReadings(word, reply);
-    } catch (e) {
-      return this.#failed(client, e);
-    }
-  }
-
   async segment<R extends SegmentRequest>(
     request: R,
     opts: RequestOptions = {},
@@ -742,50 +710,61 @@ export class ServeEngine implements PanGlossEngine {
     }
   }
 
-  async screen(
-    objects: ScreenObject[],
+  /** `queryWords` until every word has a row or the signal aborts; a stopped request's rest is sent again. */
+  async queryWords(
+    query: Query,
     words: string[],
-    opts: ScreenOptions = {},
-  ): Promise<Result<ScreenResult>> {
-    if (objects.length === 0) return fail("bad_request", "a query needs at least one object");
-    for (const w of words) {
-      if (w === "" || /\s/.test(w)) {
-        return fail(
-          "bad_request",
-          `wordform ${JSON.stringify(w)} must be non-empty without whitespace`,
-        );
-      }
-    }
-    if (opts.signal?.aborted) return fail("cancelled", "screen cancelled");
-    if (words.length === 0) {
-      return { ok: true, value: { rows: [], status: { state: "followed", members: [] } } };
-    }
+    opts: RequestOptions = {},
+  ): Promise<Result<QueryWordsOutcome>> {
+    const bad = words.find((w) => w === "" || /\s/.test(w));
+    if (bad !== undefined)
+      return fail(
+        "bad_request",
+        `wordform ${JSON.stringify(bad)} must be non-empty without whitespace`,
+      );
+    const out: QueryWordsOutcome = { rows: [], members: [], cancelled: false };
+    const stopped = () => ({ ok: true as const, value: { ...out, cancelled: true } });
+    if (opts.signal?.aborted) return stopped();
+    if (words.length === 0) return { ok: true, value: out };
     const ready = await this.#ready();
     if (!ready.ok) return ready;
-    if (!supportsOp(this, "screen"))
-      return fail("unsupported_op", "this PanGloss does not list screen in its ready capabilities");
+    if (!supportsOp(this, "queryWords"))
+      return fail(
+        "unsupported_op",
+        "this PanGloss does not list queryWords in its ready capabilities",
+      );
     const client = ready.value;
-    const parts: ScreenResult[] = [];
-    try {
-      // Serve takes 100,000 words and 1 MiB a request; batches keep each reply quick and a cancel prompt.
-      for (const batch of screenBatches(words)) {
-        const reply = await client.request(
-          "screen",
+    while (out.rows.length < words.length) {
+      const at = out.rows.length;
+      const batch = words.slice(at, queryRequestEnd(words, at));
+      let reply: ServeResult;
+      try {
+        reply = await client.request(
+          "queryWords",
           {
+            query,
             words: batch,
-            queries: [{ name: QUERY_NAME, objects }],
-            ...(opts.casePolicy !== undefined ? { casePolicy: opts.casePolicy } : {}),
+            casePolicy: "written-then-lower",
+            scriptFilter: true,
+            includeAnalyses: true,
           },
-          requestOptions(opts),
+          requestOptions({ ...opts, lane: "background" }),
         );
-        const mapped = mapScreen(reply, batch);
-        if (!mapped.ok) return mapped;
-        parts.push(mapped.value);
+      } catch (e) {
+        if (asError(e).code === "cancelled") return stopped();
+        return this.#failed(client, e);
       }
-      return { ok: true, value: joinScreens(parts) };
-    } catch (e) {
-      return this.#failed(client, e);
+      const mapped = mapQueryWords(reply, batch);
+      if (!mapped.ok) return mapped;
+      const { rows, members, stopReason } = mapped.value;
+      out.rows.push(...rows);
+      if (out.members.length === 0) out.members = members;
+      if (stopReason === "cancelled") return stopped();
+      // PanGloss settles its first word before any limit stops it, so no row is a fault, not a reason to loop.
+      if (rows.length === 0)
+        return fail(stopReason ?? "bad_reply", `queryWords settled no word (${stopReason})`);
     }
+    return { ok: true, value: out };
   }
 
   async stems(words: string[], opts: StemsOptions = {}): Promise<Result<StemsOutcome>> {
@@ -872,36 +851,6 @@ export class ServeEngine implements PanGlossEngine {
     try {
       const reply = await client.request("inventory", {}, requestOptions(opts));
       return mapInventory(reply);
-    } catch (e) {
-      return this.#failed(client, e);
-    }
-  }
-
-  async lexiconSuppliedRoots(
-    opts: LexiconSuppliedRootsOptions = {},
-  ): Promise<Result<LexiconSuppliedRootsOutcome>> {
-    if (opts.signal?.aborted) return fail("cancelled", "lexiconSuppliedRoots cancelled");
-    const ready = await this.#ready();
-    if (!ready.ok) return ready;
-    if (!supportsOp(this, "lexiconSuppliedRoots"))
-      return fail(
-        "unsupported_op",
-        "this PanGloss does not list lexiconSuppliedRoots in its ready capabilities",
-      );
-    const client = ready.value;
-    try {
-      const reply = await client.request(
-        "lexiconSuppliedRoots",
-        {
-          ...(opts.class !== undefined ? { class: opts.class } : {}),
-          ...(opts.gloss !== undefined ? { gloss: opts.gloss } : {}),
-          ...(opts.maxWork !== undefined ? { maxWork: opts.maxWork } : {}),
-          ...(opts.wordTimeoutMs !== undefined ? { wordTimeoutMs: opts.wordTimeoutMs } : {}),
-          ...(opts.maxMemMib !== undefined ? { maxMemMib: opts.maxMemMib } : {}),
-        },
-        requestOptions(opts),
-      );
-      return mapLexiconSuppliedRoots(reply);
     } catch (e) {
       return this.#failed(client, e);
     }

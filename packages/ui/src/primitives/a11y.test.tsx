@@ -188,11 +188,11 @@ describe("view hooks", () => {
 
   it("ToggleChip accepts a title", () => {
     render(
-      <ToggleChip pressed={false} onToggle={() => {}} title="Show maybes">
-        Maybe
+      <ToggleChip pressed={false} onToggle={() => {}} title="Show all">
+        Pinned
       </ToggleChip>,
     );
-    expect(screen.getByRole("button", { name: "Maybe" }).getAttribute("title")).toBe("Show maybes");
+    expect(screen.getByRole("button", { name: "Pinned" }).getAttribute("title")).toBe("Show all");
   });
 
   it("Alert is an alert for errors and a status otherwise", () => {

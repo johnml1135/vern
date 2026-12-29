@@ -28,7 +28,7 @@ async function serve(engine: object | undefined, log: string[] = []) {
       diagnostics: [],
       grammarId: "pg1:aa:bb:0.42.0+0123456789ab",
       configHash: "cc",
-      capabilities: ["parse", "check", "suggest", "screen", "segment"],
+      capabilities: ["parse", "check", "suggest", "queryWords", "segment"],
       ...(engine ? { engine } : {}),
     },
   ];

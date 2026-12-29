@@ -45,16 +45,19 @@ const csvCell = (s: string) => {
 };
 
 /**
- * What the export covers, as one comment line above the header: the coverage ("Partial: searched ... of ..."), how far the parsing got when it was stopped, and
- * how many hits have no morph line (an export after Cancel), so a saved file of a cut or stopped search never reads as complete.
+ * What the export covers, as one comment line above the header: the coverage ("Partial: searched ... of ..."), whether
+ * the search was stopped, and how many hits have no morph line (an export after Cancel), so a saved file of a cut or
+ * stopped search never reads as complete.
  */
 export function exportNote(
-  outcome: Pick<WorkspaceOutcome, "coverage" | "confirm"> & Partial<Pick<WorkspaceOutcome, "hits">>,
+  outcome: Pick<WorkspaceOutcome, "coverage" | "stopped"> & Partial<Pick<WorkspaceOutcome, "hits">>,
 ): string {
-  const stopped = outcome.confirm.stopped
-    ? `; stopped after parsing ${outcome.confirm.parsed} of ${outcome.confirm.survivors} words, the rest are maybe`
-    : "";
-  const listed = (outcome.hits ?? []).filter((h) => h.answer !== "no");
+  const stopped = !outcome.stopped
+    ? ""
+    : outcome.stopped.unreadFiles
+      ? "; the search was stopped before every file was read"
+      : "; the search was stopped before it finished";
+  const listed = outcome.hits ?? [];
   const missing = listed.filter(needsTrace).length;
   const lines =
     missing > 0
@@ -64,13 +67,13 @@ export function exportNote(
 }
 
 /**
- * Every listed hit of a search (confirmed, then maybe, then undecided; a `no` is not listed) as TSV or CSV: one
- * comment line (`exportNote`, starting `# `), a header row, then a row per hit. Tokens and files are exact
- * (`perFile`), not the places the results list; `reason` is the engine's code for a maybe or undecided word. The
- * CSV starts with a byte-order mark so a spreadsheet reads the vernacular text as UTF-8.
+ * Every listed hit of a search (confirmed, then undecided) as TSV or CSV: one comment line (`exportNote`, starting
+ * `# `), a header row, then a row per hit. Tokens and files are exact (`perFile`), not the places the results list;
+ * `reason` is PanGloss's code for an undecided word. The CSV starts with a byte-order mark so a spreadsheet reads the
+ * vernacular text as UTF-8.
  */
 export function exportSearch(
-  outcome: Pick<WorkspaceOutcome, "hits" | "coverage" | "confirm">,
+  outcome: Pick<WorkspaceOutcome, "hits" | "coverage" | "stopped">,
   format: ExportFormat,
 ): string {
   const rows = [

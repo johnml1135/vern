@@ -83,24 +83,24 @@ suite("vern walkthrough pictures", () => {
       await vscode.commands.executeCommand("vern.words.refresh");
       assert.ok(words.length > 20_000, `a corpus of tens of thousands of words (${words.length})`);
 
-      // 1. A common suffix: thousands of survivors, so the parse takes minutes. Shoot while it parses, then done.
-      const parsing = vscode.commands.executeCommand<ReturnType<VernApi["searchState"]>>(
+      // 1. A common suffix: thousands of words to answer. Shoot while it runs, then done.
+      const searching = vscode.commands.executeCommand<ReturnType<VernApi["searchState"]>>(
         "vern.searchMorphemes",
         { query: "3SG.M.RAT" },
       );
       await until(
         () =>
-          (api.searchState().progress?.confirming?.done ?? 0) > 400 &&
+          (api.searchState().progress?.searched ?? 0) > 400 &&
           (api.searchState().outcome?.counts.confirmed ?? 0) > 20,
-        `hits to show while the survivors are parsed (${JSON.stringify(api.searchState().progress)})`,
+        `hits to show while words are searched (${JSON.stringify(api.searchState().progress)})`,
         300_000,
       );
       await sleep(2500);
       const mid = api.searchState();
       assert.strictEqual(mid.status, "running");
-      assert.ok((mid.outcome?.hits.length ?? 0) > 0, "hits are listed while parsing");
-      await shoot("search-parsing");
-      const state = await parsing;
+      assert.ok((mid.outcome?.hits.length ?? 0) > 0, "hits are listed while the search runs");
+      await shoot("search-running");
+      const state = await searching;
       assert.strictEqual(state?.status, "done", JSON.stringify(state?.error));
       await sleep(3000);
       await shoot("search-done");

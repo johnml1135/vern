@@ -31,9 +31,9 @@ export type ReportMorpheme =
   | {
       query: string;
       confirmed: readonly MorphemeWord[];
-      maybe: number;
+      undecided: number;
     }
-  /** The search could not run (no `screen`, a refused query); the section says why and the rest stands. */
+  /** The search could not run (no `queryWords`, a refused query); the section says why and the rest stands. */
   | { query: string; skipped: string };
 
 export interface MorphemeWord {
@@ -362,7 +362,7 @@ export function buildWordReport(input: ReportInput, opts: ReportOptions = {}): s
         `${plural(words.length, "confirmed word")}, ${plural(
           words.reduce((a, w) => a + w.count, 0),
           "token",
-        )}${m.maybe > 0 ? `; ${plural(m.maybe, "more word")} may use it and are not listed` : ""}.`,
+        )}${m.undecided > 0 ? `; ${plural(m.undecided, "more word")} could not be decided and ${m.undecided === 1 ? "is" : "are"} not listed` : ""}.`,
         "",
       );
       for (const w of words.slice(0, max))

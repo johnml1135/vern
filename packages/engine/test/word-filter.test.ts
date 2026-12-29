@@ -1,12 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
-  type CheckVerdict,
   classifyWord,
   compileWordPattern,
   filterUnknownWords,
-  outsideScript,
-  passesPrescreen,
-  prescreen,
   scriptClass,
   scriptsOfTags,
   unicodeScriptNames,
@@ -150,47 +146,5 @@ describe("scripts", () => {
       expect(names.length, tag).toBeGreaterThan(0);
       expect(() => new RegExp(`[${scriptClass(names)}]`, "u"), tag).not.toThrow();
     }
-  });
-
-  it("calls a word outside by the mapped scripts for zh, ja, ko and yue, without throwing", () => {
-    expect(outsideScript("你好", scriptsOfTags(["zh"]))).toBe(false);
-    expect(outsideScript("你好", scriptsOfTags(["yue"]))).toBe(false);
-    expect(outsideScript("ひらがな", scriptsOfTags(["ja"]))).toBe(false);
-    expect(outsideScript("カタカナ", scriptsOfTags(["ja"]))).toBe(false);
-    expect(outsideScript("한글", scriptsOfTags(["ko"]))).toBe(false);
-    expect(outsideScript("hello", scriptsOfTags(["ja"]))).toBe(true);
-    expect(passesPrescreen("你好", scriptsOfTags(["zh"]))).toBe(true);
-  });
-
-  it("calls a word outside only when none of its letters is in the script", () => {
-    expect(outsideScript("привет", ["Latn"])).toBe(true);
-    expect(outsideScript("kitabu", ["Latn"])).toBe(false);
-    expect(outsideScript("niño", ["Latn"])).toBe(false);
-    expect(outsideScript("kitabu-2", ["Latn"])).toBe(false);
-    expect(outsideScript("kitаbu", ["Latn"])).toBe(false); // Cyrillic а among Latin: a look-alike, not another language
-    expect(outsideScript("123", ["Latn"])).toBe(false);
-    expect(outsideScript("привет", [])).toBe(false);
-  });
-});
-
-describe("prescreen", () => {
-  const tamil = scriptsOfTags(["ta"]);
-
-  it("removes Latin words, code identifiers, digits and punctuation for a Tamil project", () => {
-    const words = ["செல்", "hello", "foo_bar", "camelCaseId", "2024", "---", "_", "வந்தான்"];
-    expect(prescreen(words, tamil)).toEqual({ kept: ["செல்", "வந்தான்"], removed: 6 });
-  });
-
-  it("keeps a word that mixes scripts: PanGloss reports it as wrong-script", () => {
-    expect(passesPrescreen("செல்a", tamil)).toBe(true);
-    expect(passesPrescreen("செல்1", tamil)).toBe(true);
-  });
-
-  it("keeps Latin words for a Latin project, and every word with a letter when the script is unknown", () => {
-    expect(prescreen(["baca", "2024", "செல்"], scriptsOfTags(["swh"]))).toEqual({
-      kept: ["baca"],
-      removed: 2,
-    });
-    expect(prescreen(["baca", "செல்", "7"], [])).toEqual({ kept: ["baca", "செல்"], removed: 1 });
   });
 });

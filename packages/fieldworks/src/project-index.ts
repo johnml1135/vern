@@ -12,14 +12,6 @@ import type {
   WsInfo,
 } from "./types.ts";
 
-/** An entry and those of its MSAs a lookup matched. */
-export interface MsaMatch {
-  entryId: string;
-  msaIds: string[];
-  /** False when none of these is a stem's analysis: the gloss is an affix's alone. */
-  stem?: boolean;
-}
-
 export interface IndexOptions {
   /**
    * `<ProgramData>/SIL/WritingSystemRepository`, used when the project store lacks a tag.
@@ -41,7 +33,6 @@ const CLASSES: ReadonlySet<string> = new Set([
   "MoDerivAffMsa",
   "MoUnclassifiedAffixMsa",
   "PartOfSpeech",
-  "MoInflClass",
 ]);
 
 interface MorphType {
@@ -74,8 +65,6 @@ interface RawSense {
 
 const nonEmpty = (m: MultiStr): MultiStr | undefined => (Object.keys(m).length ? m : undefined);
 
-const fold = (s: string): string => s.normalize("NFC").trim().toLowerCase();
-
 export class ProjectIndex {
   private readonly entries = new Map<string, RawEntry>();
   private readonly allomorphs = new Map<string, RawAllomorph>();
@@ -83,8 +72,6 @@ export class ProjectIndex {
   private readonly senses = new Map<string, RawSense>();
   private readonly msas = new Map<string, Msa>();
   private readonly pos = new Map<string, PartOfSpeech & { parent?: string }>();
-  private readonly msaOwner = new Map<string, string>();
-  private readonly inflClassNames = new Set<string>();
   private lang = {
     vern: [] as WsId[],
     analysis: [] as WsId[],
@@ -166,7 +153,6 @@ export class ProjectIndex {
         break;
       case "MoStemMsa":
       case "MoInflAffMsa":
-        if (o.ownerGuid) this.msaOwner.set(o.guid, o.ownerGuid);
         this.msas.set(o.guid, {
           id: o.guid,
           kind: o.cls === "MoStemMsa" ? "stem" : "inflectional",
@@ -175,11 +161,9 @@ export class ProjectIndex {
         break;
       case "MoUnclassifiedAffixMsa":
         // Motif reads these too (FwdataLexicon.cs, kind affix): an affix whose category is not known.
-        if (o.ownerGuid) this.msaOwner.set(o.guid, o.ownerGuid);
         this.msas.set(o.guid, { id: o.guid, kind: "affix" });
         break;
       case "MoDerivAffMsa":
-        if (o.ownerGuid) this.msaOwner.set(o.guid, o.ownerGuid);
         this.msas.set(o.guid, {
           id: o.guid,
           kind: "derivational",
@@ -195,134 +179,11 @@ export class ProjectIndex {
           ...(o.ownerGuid && { parent: o.ownerGuid }),
         });
         break;
-      case "MoInflClass":
-        for (const n of [
-          ...Object.values(multi("Name")),
-          ...Object.values(multi("Abbreviation")),
-        ]) {
-          this.inflClassNames.add(fold(n));
-        }
-        break;
     }
   }
 
   entryIds(): string[] {
     return [...this.entries.keys()];
-  }
-
-  /** Analysis writing systems in LibLCM's order: current, the other analysis ones, then English. */
-  private analysisOrder(): WsId[] {
-    const order = [...this.lang.curAnalysis];
-    for (const ws of this.lang.analysis) if (!order.includes(ws)) order.push(ws);
-    if (!order.includes("en")) order.push("en");
-    return order;
-  }
-
-  /** The text in the first writing system of `order` that has any; `***` and blank are none (as Motif's GlossOf). */
-  private firstIn(m: MultiStr | undefined, order: WsId[]): string | undefined {
-    for (const ws of order) {
-      const t = m?.[ws];
-      if (t) return t.trim() === "" || t === "***" ? undefined : t;
-    }
-    return undefined;
-  }
-
-  /** The MSAs each entry owns, in file order. */
-  private entryMsas(): Map<string, string[]> {
-    const out = new Map<string, string[]>();
-    for (const [id, owner] of this.msaOwner) {
-      if (!this.entries.has(owner)) continue;
-      const list = out.get(owner);
-      if (list) list.push(id);
-      else out.set(owner, [id]);
-    }
-    return out;
-  }
-
-  /** The sense Motif reads an MSA's gloss from: the one linked to it, else the entry's first. */
-  private senseOf(entry: RawEntry, msaId: string): RawSense | undefined {
-    const own = entry.senses.flatMap((sid) => this.senses.get(sid) ?? []);
-    return own.find((s) => s.msa?.toLowerCase() === msaId.toLowerCase()) ?? own[0];
-  }
-
-  #formOwners: Map<string, string> | undefined;
-
-  /**
-   * The entry whose lexeme form or an alternate form is this MoForm (case-insensitive guid), as an untraced parse
-   * names a morph by its form; undefined when no entry owns it.
-   */
-  entryOfForm(formId: string): string | undefined {
-    if (!this.#formOwners) {
-      const owners = new Map<string, string>();
-      for (const e of this.entries.values())
-        for (const f of [e.lexemeForm, ...e.alternateForms])
-          if (f) owners.set(f.toLowerCase(), e.id);
-      this.#formOwners = owners;
-    }
-    return this.#formOwners.get(formId.toLowerCase());
-  }
-
-  /**
-   * The analyses (MSAs) whose gloss equals `gloss` (NFC, ignoring case), as Motif's class token does:
-   * the gloss of the sense linked to the MSA, in the first analysis writing system that has one.
-   * Grouped by entry, in file order.
-   */
-  msasByGloss(gloss: string): MsaMatch[] {
-    const want = fold(gloss);
-    if (want === "") return [];
-    const order = this.analysisOrder();
-    return this.matchMsas((entry, msaId) => {
-      const sense = this.senseOf(entry, msaId);
-      const g = sense && this.firstIn(sense.gloss, order);
-      return g !== undefined && fold(g) === want;
-    });
-  }
-
-  /**
-   * The stem MSAs whose category, or any category above it, has this name or abbreviation (NFC,
-   * ignoring case), as Motif's `root.class:` does; the names are read in the first analysis writing
-   * system that has one. A stem with no category matches none.
-   */
-  stemMsasByCategory(category: string): MsaMatch[] {
-    const want = fold(category);
-    if (want === "") return [];
-    const order = this.analysisOrder();
-    return this.matchMsas((_entry, msaId) => {
-      const msa = this.msas.get(msaId);
-      if (msa?.kind !== "stem") return false;
-      const seen = new Set<string>();
-      for (let at = msa.partOfSpeech; at && !seen.has(at); at = this.pos.get(at)?.parent) {
-        seen.add(at);
-        const pos = this.pos.get(at);
-        if (!pos) break;
-        const names = [this.firstIn(pos.name, order), this.firstIn(pos.abbreviation, order)];
-        if (names.some((n) => n !== undefined && fold(n) === want)) return true;
-      }
-      return false;
-    });
-  }
-
-  private matchMsas(test: (entry: RawEntry, msaId: string) => boolean): MsaMatch[] {
-    const out: MsaMatch[] = [];
-    for (const [entryId, msaIds] of this.entryMsas()) {
-      const entry = this.entries.get(entryId) as RawEntry;
-      const hit = msaIds.filter((m) => test(entry, m));
-      if (hit.length > 0) {
-        const affix = !hit.some((m) => this.msas.get(m)?.kind === "stem");
-        out.push({ entryId, msaIds: hit, ...(affix ? { stem: false } : {}) });
-      }
-    }
-    return out;
-  }
-
-  /**
-   * The other meanings a bare token has in Motif's morph query besides a gloss: a morph kind (stem,
-   * derivational, inflectional, affix) or an inflection class's name or abbreviation.
-   */
-  classToken(token: string): "kind" | "inflection-class" | undefined {
-    const t = fold(token);
-    if (["stem", "derivational", "inflectional", "affix"].includes(t)) return "kind";
-    return this.inflClassNames.has(t) ? "inflection-class" : undefined;
   }
 
   msa(id: string): Msa | undefined {

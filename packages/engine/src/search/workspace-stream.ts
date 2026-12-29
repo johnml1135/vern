@@ -2,30 +2,30 @@ import type { CodeExtractors, Diagnostic } from "@vern/extract";
 import { inBackground } from "../engine.ts";
 import { fail } from "../internal/util.ts";
 import { type CatalogProject, chooseGrammar } from "../language/index.ts";
-import type { Result, ScreenObject } from "../types.ts";
+import type { Query, QueryMember, QueryWordRow, Result } from "../types.ts";
 import {
   extractFiles,
   type ReadError,
   type SourceFile,
-  scriptsOfTags,
   type VernacularFilter,
 } from "../words/index.ts";
 import { type FileCandidate, type FileOmissions, noOmissions } from "./files.ts";
 import { findWordformsIn, type Occurrence, routeSpans } from "./occurrences.ts";
-import { type ResolvedQuery, type ResolvedToken, resolveQueryWithSupplied } from "./resolve.ts";
-import { confirmWord, type SearchCounts, screenMorphemes, traceWord } from "./search.ts";
+import { traceWord } from "./trace.ts";
 import {
   ORDER,
   type ProjectSearchTotals,
+  type ResolvedToken,
   type RoutedSearchDeps,
+  type SearchCounts,
   type SearchLimits,
   type WorkspaceDeps,
   type WorkspaceHit,
   type WorkspaceOutcome,
 } from "./workspace.ts";
 
-/** Distinct new wordforms collected before they are screened together. */
-export const STREAM_BATCH = 2000;
+/** Distinct new wordforms sent to `queryWords` together. The serve answers one request at a time, so a chunk delays a hover. */
+export const QUERY_CHUNK_WORDS = 500;
 
 /** Hits a partial outcome lists (the final one lists all), and the places each keeps. */
 export const PARTIAL_MAX_HITS = 500;
@@ -45,34 +45,34 @@ export interface StreamProgress {
   /** Files read so far, and the path of the latest. */
   files: number;
   path?: string;
-  /** Distinct vernacular wordforms seen, and how many of them have been screened. */
+  /** Distinct vernacular wordforms found, and how many of them PanGloss has answered. */
   wordforms: number;
-  screened: number;
+  searched: number;
   confirmed: number;
-  maybe: number;
-  /** Word tokens dropped before the screen for having no letter in the project's scripts. */
+  /** Word tokens PanGloss ignored as not words of the grammar. */
   prescreened: number;
-  /** Once every file is read and screened: the survivors parsed so far of all of them (#221). */
-  confirming?: { done: number; total: number };
 }
 
 export interface StreamOptions {
   limits?: Partial<SearchLimits>;
+  /** An abort ends the run with what PanGloss has answered, marked `stopped`. */
   signal?: AbortSignal;
   code?: CodeExtractors;
   /** Called for every file read, with what its extractor noticed (an empty list when nothing). Advisory. */
   onDiagnostics?: (file: SourceFile, diagnostics: readonly Diagnostic[]) => void;
   /** Routed search only: once per file with spans no project matches. */
   onUnrouted?: (path: string, spans: number) => void;
-  /** After every file; the host throttles what it does with it. */
+  /** After every file and every answered chunk; the host throttles what it does with it. */
   onProgress?: (p: StreamProgress) => void;
-  /** The outcome so far, after a screened batch, at most every `partialMs`. Never holds more than the hits found. */
+  /** The outcome so far, after an answered chunk, at most every `partialMs`. Never holds more than the hits found. */
   onPartial?: (outcome: WorkspaceOutcome) => void;
   partialMs?: number;
-  /** Words screened together; default `STREAM_BATCH`. */
+  /** Words sent together; default `QUERY_CHUNK_WORDS`. */
   batch?: number;
   /** Filled with the tokens of every distinct word seen (up to four times the word limit), for `searchMostFrequent`. */
   countWords?: Map<string, number>;
+  /** Filled with the words PanGloss ignored, for `searchMostFrequent`. */
+  ignoredWords?: Set<string>;
   /** Only these words are admitted past the word limit's gate; the others count as omitted (`searchMostFrequent`'s second pass). */
   admit?: ReadonlySet<string>;
   /** Set by the stream while it runs, for the host to trace shown rows early (#322). */
@@ -83,38 +83,46 @@ export interface StreamOptions {
 
 /**
  * What a running search lets its host do (#322): `trace` fills in the morph lines of confirmed hits whose rows are on
- * screen while the search is still parsing. The stream sets it when it starts; it traces the run's own hits (a partial
- * outcome only holds copies), one serve call each between the parses, and then pushes a partial at once.
+ * screen while the search is still running. The stream sets it when it starts; it traces the run's own hits (a partial
+ * outcome only holds copies), one serve call each between the chunks, and then pushes a partial at once.
  */
 export interface StreamControl {
   trace?: (hits: readonly { wordform: string; project?: string }[]) => Promise<void>;
+}
+
+interface Places {
+  occurrences: Occurrence[];
+  count: number;
+  perFile: Map<string, number>;
+  /** Order of first appearance, over all lanes. */
+  seq: number;
 }
 
 /** One project's share of a run: its grammar, its words, and the hits found so far. */
 interface Lane {
   project: string | undefined;
   deps: WorkspaceDeps;
-  resolved: ResolvedQuery;
   vernacular?: VernacularFilter;
-  scripts: string[];
-  /** Every distinct wordform given to this lane (screened or pending), so a later file's copy is only counted. */
+  /** Every distinct wordform admitted to this lane, so a later file's copy is only counted. */
   seen: Set<string>;
-  /** Wordforms waiting for the next batch, with their places. */
-  pending: Map<string, { occurrences: Occurrence[]; count: number; perFile: Map<string, number> }>;
-  /** What the screen did not rule out: the only wordforms that keep their places. */
+  /** Wordforms PanGloss ignored: their later tokens are only counted as such. */
+  ignored: Set<string>;
+  /** Wordforms waiting for the next chunk, with their places. */
+  pending: Map<string, Places>;
+  /** The used and undecided wordforms: the only ones that keep their places. */
   hits: Map<string, WorkspaceHit>;
-  /** The hits no parse has settled yet. */
-  survivors: Set<string>;
-  /** The screen's objects for this lane's query, once a batch was screened. */
-  objects?: ScreenObject[];
+  seq: Map<WorkspaceHit, number>;
   /** Distinct wordforms the wordform limit left out of this lane (to say how many words, not only tokens). */
   omitted: Set<string>;
+  /** How the grammar took the query's items; empty until a chunk is answered. */
+  members: QueryMember[];
   counts: SearchCounts;
+  searched: number;
   truncated: number;
   prescreened: number;
-  deadlineSettled: number;
-  confirmSurvivors: number;
-  confirmParsed: number;
+  /** Routed only: why the grammar refused the query; its words are then not searched. */
+  refused?: string;
+  unsearched: number;
 }
 
 interface Source {
@@ -122,21 +130,50 @@ interface Source {
   lanesOf(
     extracted: Extract<Awaited<ReturnType<typeof extractFiles>>[number], { extraction: unknown }>,
   ): Promise<Result<Lane[]>>;
-  /** The lane of a query resolved before any file is read (single project), else none. */
+  /** The lane opened before any file is read (single project), else none. */
   initial?: Lane[];
   routed: boolean;
+}
+
+const allAbsent = (members: readonly QueryMember[]): boolean =>
+  members.length > 0 && members.every((m) => m.status === "absent");
+
+const noMatch = (members: readonly QueryMember[]) =>
+  fail<never>(
+    "no_match",
+    `Nothing in the grammar matches ${members.map((m) => JSON.stringify(m.token)).join(" or ")}.`,
+  );
+
+/** The gloss, class and category items, and every item no searched grammar matched. */
+function resolvedOf(lanes: readonly (readonly QueryMember[])[]): ResolvedToken[] {
+  const first = lanes.find((m) => m.length > 0) ?? [];
+  return first.flatMap((own, i): ResolvedToken[] => {
+    const found = lanes.map((m) => m[i]).find((m) => m?.status === "followed");
+    const m = found ?? own;
+    if (found && m.kind !== "category" && m.kind !== "class") return [];
+    return [
+      {
+        token: m.token,
+        kind: m.kind,
+        entries: m.entries + m.suppliedEntries,
+        msas: m.msas + m.suppliedEntries,
+        ...(found ? {} : { absent: true as const }),
+      },
+    ];
+  });
 }
 
 /** Reads one file at a time, so memory follows the distinct words and the hits, not the corpus. */
 async function runStream(
   source: Source,
+  query: Query,
   candidates: Iterable<FileCandidate> | AsyncIterable<FileCandidate>,
   opts: StreamOptions,
 ): Promise<Result<WorkspaceOutcome>> {
   const limits: SearchLimits = { ...DEFAULT_SEARCH_LIMITS, ...opts.limits };
   const signal = opts.signal;
-  const cancelled = () => fail<WorkspaceOutcome>("cancelled", "search cancelled");
-  const batchSize = opts.batch ?? STREAM_BATCH;
+  const aborted = () => signal?.aborted === true;
+  const chunk = opts.batch ?? QUERY_CHUNK_WORDS;
   const omitted: FileOmissions = { ...noOmissions(), ...opts.omitted };
   const skipped: string[] = [];
   const readErrors: ReadError[] = [];
@@ -145,179 +182,196 @@ async function runStream(
   for (const l of source.initial ?? []) lanes.set(l.project, l);
   let files = 0;
   let read = 0;
+  /** Words admitted and not ignored, over all lanes: what the wordform limit counts. */
   let distinct = 0;
-  let truncated = 0;
-  let prescreened = 0;
-  let deadlineSettled = 0;
-  let screened = 0;
+  let sequence = 0;
   let lastPartial = 0;
-  /** Survivors and parses of the confirming phase; `undefined` until every file is read and screened. */
-  let confirming: { done: number; total: number } | undefined;
-  let stopped = false;
+  let unreadFiles = false;
 
   const addError = (e: ReadError) => {
     if (!readErrors.some((x) => x.path === e.path && x.message === e.message)) readErrors.push(e);
   };
 
+  const sum = (of: (l: Lane) => number) => [...lanes.values()].reduce((n, l) => n + of(l), 0);
+
   /**
    * The outcome so far. A `partial` one (pushed to the page while the run goes on) lists at most
-   * `PARTIAL_MAX_HITS` hits, confirmed first, each with a few places and no per-file counts; its counts, tokens and
-   * coverage are exact. The final outcome lists every hit.
+   * `PARTIAL_MAX_HITS` hits, each with a few places and no per-file counts; its counts, tokens and coverage are
+   * exact. The final outcome lists every hit.
    */
   const outcome = (partialView = false): WorkspaceOutcome => {
-    const counts: SearchCounts = { confirmed: 0, maybe: 0, no: 0, undecided: 0 };
-    const tokens: SearchCounts = { confirmed: 0, maybe: 0, no: 0, undecided: 0 };
-    const hits: WorkspaceHit[] = [];
+    const counts: SearchCounts = { confirmed: 0, no: 0, undecided: 0 };
+    const tokens: SearchCounts = { confirmed: 0, no: 0, undecided: 0 };
+    const found: { hit: WorkspaceHit; seq: number; project: string | undefined }[] = [];
     const byProject: Record<string, ProjectSearchTotals> = {};
-    let omittedWords = 0;
+    const refused: { project: string; message: string }[] = [];
     for (const lane of lanes.values()) {
-      const laneTokens: SearchCounts = { confirmed: 0, maybe: 0, no: 0, undecided: 0 };
+      const laneTokens: SearchCounts = { confirmed: 0, no: 0, undecided: 0 };
       for (const k of Object.keys(counts) as (keyof SearchCounts)[]) counts[k] += lane.counts[k];
-      omittedWords += lane.omitted.size;
       for (const h of lane.hits.values()) {
         tokens[h.answer] += h.occurrenceCount;
         laneTokens[h.answer] += h.occurrenceCount;
-        hits.push(lane.project === undefined ? h : { ...h, project: lane.project });
+        found.push({ hit: h, seq: lane.seq.get(h) as number, project: lane.project });
       }
       if (source.routed && lane.project !== undefined) {
+        if (lane.refused !== undefined)
+          refused.push({ project: lane.project, message: lane.refused });
         byProject[lane.project] = {
           counts: { ...lane.counts },
           tokens: laneTokens,
-          wordforms: lane.seen.size,
+          wordforms: lane.searched,
+          unsearched: lane.pending.size + lane.unsearched,
           omittedWords: lane.omitted.size,
           truncated: lane.truncated,
           prescreened: lane.prescreened,
-          deadlineSettled: lane.deadlineSettled,
-          confirm: {
-            survivors: confirming ? lane.confirmSurvivors : lane.survivors.size,
-            parsed: lane.confirmParsed,
-          },
-          resolved: lane.resolved.resolved,
+          resolved: resolvedOf([lane.members]),
         };
       }
     }
-    hits.sort((a, b) => ORDER[a.answer] - ORDER[b.answer]);
-    const listed = partialView
-      ? hits
-          .slice(0, PARTIAL_MAX_HITS)
-          .map((h) => ({ ...h, occurrences: h.occurrences.slice(0, PARTIAL_PLACES), perFile: {} }))
-      : hits;
+    found.sort(
+      (a, b) =>
+        ORDER[a.hit.answer] - ORDER[b.hit.answer] ||
+        b.hit.occurrenceCount - a.hit.occurrenceCount ||
+        a.seq - b.seq,
+    );
+    const listed = (partialView ? found.slice(0, PARTIAL_MAX_HITS) : found).map(
+      ({ hit, project }) => {
+        const h = project === undefined ? hit : { ...hit, project };
+        return partialView
+          ? { ...h, occurrences: h.occurrences.slice(0, PARTIAL_PLACES), perFile: {} }
+          : h;
+      },
+    );
+    const searched = sum((l) => l.searched);
+    const unsearched = sum((l) => l.pending.size + l.unsearched);
+    const omittedWords = sum((l) => l.omitted.size);
     const readErrorFiles = new Set(readErrors.map((e) => e.path)).size;
-    const filesTotal =
-      files +
-      skipped.length +
-      readErrorFiles +
-      omitted.files +
-      omitted.oversize +
-      omitted.overTotal;
-    const first = lanes.values().next().value as Lane | undefined;
+    const stopped = aborted() && (unreadFiles || sum((l) => l.pending.size) > 0);
     return {
       ...(source.routed ? { byProject } : {}),
+      ...(refused.length > 0 ? { refused } : {}),
       hits: listed,
       counts,
-      deadlineSettled,
       files,
       skipped,
       readErrors,
       problemFiles: [...problemFiles],
-      wordforms: distinct,
-      truncated,
+      wordforms: searched,
+      truncated: sum((l) => l.truncated),
+      omittedWords,
       omitted,
-      resolved: first?.resolved.resolved ?? ([] as ResolvedToken[]),
-      prescreened,
+      resolved: resolvedOf([...lanes.values()].map((l) => l.members)),
+      prescreened: sum((l) => l.prescreened),
       limits,
       coverage: {
-        words: { searched: distinct, total: distinct + omittedWords },
-        files: { searched: files, total: filesTotal },
+        words: { searched, total: searched + unsearched + omittedWords },
+        files: {
+          searched: files,
+          total:
+            files +
+            skipped.length +
+            readErrorFiles +
+            omitted.files +
+            omitted.oversize +
+            omitted.overTotal,
+        },
       },
       tokens,
-      confirm: {
-        survivors: confirming?.total ?? survivorCount(),
-        parsed: confirming?.done ?? 0,
-        stopped,
-      },
+      ...(stopped ? { stopped: { unreadFiles } } : {}),
     };
   };
 
-  const survivorCount = () => {
-    let n = 0;
-    for (const l of lanes.values()) n += l.survivors.size;
-    return n;
-  };
-
-  const progress = (path?: string) => {
-    let confirmed = 0;
-    let maybe = 0;
-    for (const l of lanes.values()) {
-      confirmed += l.counts.confirmed;
-      maybe += l.counts.maybe;
-    }
+  const progress = (path?: string) =>
     opts.onProgress?.({
       files: read,
       ...(path ? { path } : {}),
       wordforms: distinct,
-      screened,
-      confirmed,
-      maybe,
-      prescreened,
-      ...(confirming ? { confirming: { ...confirming } } : {}),
+      searched: sum((l) => l.searched),
+      confirmed: sum((l) => l.counts.confirmed),
+      prescreened: sum((l) => l.prescreened),
     });
-  };
 
-  async function flush(lane: Lane): Promise<Result<void>> {
-    if (lane.pending.size === 0) return { ok: true, value: undefined };
-    const words = [...lane.pending.keys()];
-    // PanGloss owns case policy (ADR 0002, #1584): screen written then lowercase in one request.
-    const r = await screenMorphemes(
-      lane.deps,
-      lane.resolved.query,
-      words,
-      signal,
-      "written-then-lower",
-    );
-    if (!r.ok) return r;
-    lane.objects = r.value.objects;
-    deadlineSettled += r.value.deadlineSettled;
-    lane.deadlineSettled += r.value.deadlineSettled;
-    for (const row of r.value.rows) {
-      if (row.answer === "no") {
-        lane.counts.no++;
-        continue;
-      }
-      const w = row.wordform;
-      const f = lane.pending.get(w);
-      lane.counts[row.answer]++;
-      lane.survivors.add(w);
-      lane.hits.set(w, {
-        wordform: w,
-        answer: row.answer,
-        analyses: [],
-        ...(row.form === "lowercase" ? { via: "lowercase" as const } : {}),
-        occurrences: f?.occurrences ?? [],
-        occurrenceCount: f?.count ?? 0,
-        perFile: Object.fromEntries(f?.perFile ?? []),
-      });
+  function partial(): void {
+    const now = Date.now();
+    if (opts.onPartial && now - lastPartial >= (opts.partialMs ?? 750)) {
+      lastPartial = now;
+      opts.onPartial(outcome(true));
     }
-    screened += words.length;
-    lane.pending.clear();
-    partial();
-    return { ok: true, value: undefined };
+  }
+
+  /** Records one answered word; an ignored one is no word of the grammar, so only its tokens are counted. */
+  function settle(lane: Lane, row: QueryWordRow): void {
+    const w = row.wordform;
+    const places = lane.pending.get(w) as Places;
+    lane.pending.delete(w);
+    if (row.answer === "ignored") {
+      lane.ignored.add(w);
+      opts.ignoredWords?.add(w);
+      lane.prescreened += places.count;
+      distinct--;
+      return;
+    }
+    lane.searched++;
+    if (row.answer === "not-used") {
+      lane.counts.no++;
+      return;
+    }
+    const answer = row.answer === "used" ? "confirmed" : "undecided";
+    lane.counts[answer]++;
+    const hit: WorkspaceHit = {
+      wordform: w,
+      answer,
+      analyses: [],
+      ...(answer === "undecided" && row.reason !== undefined ? { reason: row.reason } : {}),
+      ...(row.form === "lowercase" ? { via: "lowercase" as const } : {}),
+      ...(row.readings ? { untraced: { form: w, readings: row.readings } } : {}),
+      occurrences: places.occurrences,
+      occurrenceCount: places.count,
+      perFile: Object.fromEntries(places.perFile),
+    };
+    lane.hits.set(w, hit);
+    lane.seq.set(hit, places.seq);
+  }
+
+  /** Sends full chunks of the lane's waiting words, or every waiting word with `all`. */
+  async function flush(lane: Lane, all = false): Promise<Result<void>> {
+    const done = { ok: true as const, value: undefined };
+    while (!aborted() && lane.pending.size >= (all ? 1 : chunk)) {
+      const words: string[] = [];
+      for (const w of lane.pending.keys()) {
+        words.push(w);
+        if (words.length >= chunk) break;
+      }
+      const r = await lane.deps.engine.queryWords(query, words, signal ? { signal } : {});
+      if (!r.ok) {
+        if (r.error.code === "cancelled") return done;
+        if (!source.routed || r.error.code !== "query_refused") return r;
+        // Another project's entry is unknown to this grammar: it has no hits here, and the outcome says so.
+        lane.refused = r.error.message;
+        lane.unsearched += lane.pending.size;
+        lane.pending.clear();
+        return done;
+      }
+      if (lane.members.length === 0) lane.members = r.value.members;
+      if (!source.routed && allAbsent(lane.members)) return noMatch(lane.members);
+      for (const row of r.value.rows) settle(lane, row);
+      progress();
+      partial();
+      if (r.value.cancelled) return done;
+    }
+    return done;
   }
 
   /** Traces the named confirmed hits now (#322), each at most once: the hit itself is updated, so the final outcome keeps it. */
   async function traceLive(want: readonly { wordform: string; project?: string }[]): Promise<void> {
     let any = false;
     for (const w of want) {
-      if (signal?.aborted) break;
+      if (aborted()) break;
       const lane = lanes.get(w.project);
       const hit = lane?.hits.get(w.wordform);
       const untraced = hit?.untraced;
-      if (!lane || !hit || !untraced || hit.answer !== "confirmed" || !lane.objects) continue;
-      const r = await traceWord(lane.deps, lane.objects, untraced.form, {
-        ...(signal ? { signal } : {}),
-        restrict: lane.resolved.restrict,
-        casePolicy: "written-then-lower",
-      });
+      if (!lane || !hit || !untraced) continue;
+      const r = await traceWord(lane.deps.engine, untraced.form, untraced.readings, signal);
       if (!r.ok) break;
       // The hit may have been traced meanwhile by an earlier, overlapping request.
       if (hit.untraced) {
@@ -333,89 +387,11 @@ async function runStream(
   }
   if (opts.control) opts.control.trace = traceLive;
 
-  function partial(): void {
-    const now = Date.now();
-    if (opts.onPartial && now - lastPartial >= (opts.partialMs ?? 750)) {
-      lastPartial = now;
-      opts.onPartial(outcome(true));
-    }
-  }
-
-  /**
-   * Parses the survivors, most frequent first (#221), so what a cancel or a limit leaves unparsed is the least
-   * used. A cancel here is not a failure: the run ends with what was parsed, the rest stay Maybe with the reason
-   * `confirm.stopped`, and the outcome says so.
-   */
-  async function confirmSurvivors(): Promise<Result<void>> {
-    const queue: { lane: Lane; word: string }[] = [];
-    for (const lane of lanes.values()) {
-      lane.confirmSurvivors = lane.survivors.size;
-      lane.confirmParsed = 0;
-      for (const word of lane.survivors) queue.push({ lane, word });
-    }
-    const count = (item: { lane: Lane; word: string }) =>
-      item.lane.hits.get(item.word)?.occurrenceCount ?? 0;
-    queue.sort((x, y) => count(y) - count(x));
-    confirming = { done: 0, total: queue.length };
-    let budget = limits.maxConfirm ?? Number.POSITIVE_INFINITY;
-    progress();
-    for (const [at, { lane, word }] of queue.entries()) {
-      const hit = lane.hits.get(word);
-      if (!hit || !lane.survivors.has(word) || !lane.objects) continue;
-      if (signal?.aborted || budget <= 0) {
-        // Everything from here on is unparsed.
-        const why = signal?.aborted ? "confirm.stopped" : "confirm.limit";
-        if (signal?.aborted) stopped = true;
-        for (const rest of queue.slice(at)) {
-          const h = rest.lane.hits.get(rest.word);
-          if (h) h.reason = why;
-        }
-        break;
-      }
-      budget--;
-      const c = await confirmWord(lane.deps, lane.objects, word, {
-        ...(signal ? { signal } : {}),
-        restrict: lane.resolved.restrict,
-        trace: false,
-        casePolicy: "written-then-lower",
-      });
-      if (!c.ok) {
-        // A cancel in flight: this word stays unparsed with the rest.
-        if (c.error.code !== "cancelled") return c;
-        stopped = true;
-        for (const rest of queue.slice(at)) {
-          const h = rest.lane.hits.get(rest.word);
-          if (h) h.reason = "confirm.stopped";
-        }
-        return { ok: true, value: undefined };
-      }
-      if (c.value.kind === "no") {
-        lane.counts[hit.answer]--;
-        lane.counts.no++;
-        lane.hits.delete(word);
-      } else {
-        if (c.value.form === "lowercase") hit.via = "lowercase";
-        else if (c.value.form === "written") delete hit.via;
-        if (c.value.kind === "used") {
-          lane.counts[hit.answer]--;
-          lane.counts.confirmed++;
-          hit.answer = "confirmed";
-          hit.analyses = c.value.analyses;
-          hit.untraced = { form: word };
-          delete hit.reason;
-        } else hit.reason = c.value.reason;
-      }
-      lane.survivors.delete(word);
-      lane.confirmParsed++;
-      confirming.done++;
-      progress();
-      partial();
-    }
-    return { ok: true, value: undefined };
-  }
-
   /** Adds one file's words to a lane; the text of the file is not needed after this. */
-  function take(lane: Lane, found: Awaited<ReturnType<typeof findWordformsIn>>["wordforms"]): void {
+  async function take(
+    lane: Lane,
+    found: Awaited<ReturnType<typeof findWordformsIn>>["wordforms"],
+  ): Promise<Result<void>> {
     for (const [w, f] of found) {
       const counts = opts.countWords;
       if (counts && (counts.has(w) || counts.size < limits.maxWordforms * 4))
@@ -441,26 +417,44 @@ async function runStream(
         }
         continue;
       }
-      // Screened before and ruled out: nothing to keep.
+      if (lane.ignored.has(w)) {
+        lane.prescreened += f.count;
+        continue;
+      }
+      // Answered before and not used: nothing to keep.
       if (lane.seen.has(w)) continue;
-      if (distinct >= limits.maxWordforms || (opts.admit && !opts.admit.has(w))) {
-        truncated += f.count;
+      // At the limit, answer what waits first: PanGloss may ignore some of it, which frees their places.
+      if (distinct >= limits.maxWordforms && lane.pending.size > 0 && !lane.omitted.has(w)) {
+        const sent = await flush(lane, true);
+        if (!sent.ok) return sent;
+      }
+      if (
+        distinct >= limits.maxWordforms ||
+        lane.omitted.has(w) ||
+        (opts.admit && !opts.admit.has(w))
+      ) {
         lane.truncated += f.count;
         lane.omitted.add(w);
         continue;
       }
-      distinct++;
       lane.seen.add(w);
+      if (lane.refused !== undefined) {
+        lane.unsearched++;
+        continue;
+      }
+      distinct++;
       lane.pending.set(w, {
         occurrences: [...f.occurrences],
         count: f.count,
         perFile: new Map(f.perFile),
+        seq: sequence++,
       });
     }
+    return { ok: true, value: undefined };
   }
 
   for await (const c of candidates) {
-    if (signal?.aborted) return cancelled();
+    if (aborted()) break;
     if (read >= limits.maxFiles) {
       omitted.files++;
       continue;
@@ -485,7 +479,7 @@ async function runStream(
       ...(opts.code ? { code: opts.code } : {}),
       ...(signal ? { signal } : {}),
     });
-    if (signal?.aborted) return cancelled();
+    if (aborted()) break;
     if (!e) continue;
     if ("skipped" in e) {
       skipped.push(file.path);
@@ -495,91 +489,95 @@ async function runStream(
       addError({ path: file.path, message: e.error });
       continue;
     }
-    files++;
     const chosen = await source.lanesOf(e);
-    if (!chosen.ok) return chosen;
+    if (!chosen.ok) {
+      if (aborted()) break;
+      return chosen;
+    }
     if (e.extraction.diagnostics.length > 0) problemFiles.add(file.path);
     try {
       opts.onDiagnostics?.(file, e.extraction.diagnostics);
     } catch {
       // Diagnostics are advisory; the search goes on.
     }
+    files++;
     for (const lane of chosen.value) {
       if (!lanes.has(lane.project)) lanes.set(lane.project, lane);
       const found = await findWordformsIn([e], {
         segmenter: inBackground<"segment">(lane.deps.engine),
         maxOccurrences: STREAM_MAX_OCCURRENCES,
-        prescreenScripts: lane.scripts,
         ...(lane.vernacular ? { vernacular: lane.vernacular } : {}),
         ...(signal ? { signal } : {}),
       });
-      if (signal?.aborted) return cancelled();
-      prescreened += found.prescreened;
-      lane.prescreened += found.prescreened;
+      if (aborted()) break;
       for (const err of found.errors) addError(err);
-      take(lane, found.wordforms);
-      if (lane.pending.size >= batchSize) {
-        const done = await flush(lane);
-        if (!done.ok) return done;
-      }
+      const taken = await take(lane, found.wordforms);
+      if (!taken.ok) return taken;
+      const sent = await flush(lane);
+      if (!sent.ok) return sent;
     }
+    if (aborted()) break;
     progress(file.path);
   }
-  if (signal?.aborted) return cancelled();
+  // The listing itself ends early on an abort, so any abort before this point left files unread.
+  unreadFiles = aborted();
   for (const lane of lanes.values()) {
-    const done = await flush(lane);
-    if (!done.ok) return done;
+    const sent = await flush(lane, true);
+    if (!sent.ok) return sent;
   }
   progress();
-  if (signal?.aborted) return cancelled();
-  const confirmed = await confirmSurvivors();
-  if (!confirmed.ok) return confirmed;
-  progress();
+  const all = [...lanes.values()];
+  if (
+    source.routed &&
+    !aborted() &&
+    all.length > 0 &&
+    all.every((l) => l.refused !== undefined || allAbsent(l.members))
+  ) {
+    const absent = all.find((l) => allAbsent(l.members));
+    return absent ? noMatch(absent.members) : fail("query_refused", all[0]?.refused as string);
+  }
   return { ok: true, value: outcome() };
 }
 
 const newLane = (
   project: string | undefined,
   deps: WorkspaceDeps,
-  resolved: ResolvedQuery,
   vernacular: VernacularFilter | undefined,
 ): Lane => ({
   project,
   deps,
-  resolved,
   ...(vernacular ? { vernacular } : {}),
-  scripts: scriptsOfTags(vernacular?.tags ?? []),
   seen: new Set(),
+  ignored: new Set(),
   pending: new Map(),
   hits: new Map(),
-  survivors: new Set(),
+  seq: new Map(),
   omitted: new Set(),
-  counts: { confirmed: 0, maybe: 0, no: 0, undecided: 0 },
+  members: [],
+  counts: { confirmed: 0, no: 0, undecided: 0 },
+  searched: 0,
   truncated: 0,
   prescreened: 0,
-  deadlineSettled: 0,
-  confirmSurvivors: 0,
-  confirmParsed: 0,
+  unsearched: 0,
 });
 
 /**
- * Morpheme search that reads the files one at a time (#217): each file is extracted and segmented, only the
- * words in the project's scripts are kept (`prescreen`), new distinct wordforms are screened in batches, and
- * the file's text is dropped. What stays is the set of distinct wordforms seen, and the places of the ones the
- * screen did not rule out (at most `STREAM_MAX_OCCURRENCES` each), so memory follows the vocabulary, not the corpus.
- * A limit that cuts something is reported in the outcome, never silent.
+ * Morpheme search that reads the files one at a time (#217): each file is extracted and segmented, new distinct
+ * wordforms are sent to `queryWords` in chunks as they are read, and the file's text is dropped. What stays is the set
+ * of distinct wordforms seen, and the places of the waiting and listed ones (at most `STREAM_MAX_OCCURRENCES` each),
+ * so memory follows the vocabulary, not the corpus. A limit that cuts something is reported in the outcome, never
+ * silent.
  */
 export async function searchWorkspaceStream(
   deps: WorkspaceDeps,
-  query: unknown,
+  query: Query,
   candidates: Iterable<FileCandidate> | AsyncIterable<FileCandidate>,
   opts: StreamOptions & { vernacular?: VernacularFilter } = {},
 ): Promise<Result<WorkspaceOutcome>> {
-  const resolved = await resolveQueryWithSupplied(query, deps, opts.signal);
-  if (!resolved.ok) return resolved;
-  const lane = newLane(undefined, deps, resolved.value, opts.vernacular);
+  const lane = newLane(undefined, deps, opts.vernacular);
   return runStream(
     { routed: false, initial: [lane], lanesOf: async () => ({ ok: true, value: [lane] }) },
+    query,
     candidates,
     opts,
   );
@@ -597,7 +595,7 @@ export const filesAsCandidates = (files: readonly SourceFile[]): FileCandidate[]
 /** `searchWorkspaceStream` over files already read: the in-memory way into the one search path. */
 export const searchFiles = (
   deps: WorkspaceDeps,
-  query: unknown,
+  query: Query,
   files: readonly SourceFile[],
   opts: StreamOptions & { vernacular?: VernacularFilter } = {},
 ): Promise<Result<WorkspaceOutcome>> =>
@@ -606,7 +604,7 @@ export const searchFiles = (
 /** `searchWorkspaceStreamRouted` over files already read. */
 export const searchFilesRouted = (
   deps: RoutedSearchDeps,
-  query: unknown,
+  query: Query,
   files: readonly SourceFile[],
   opts: StreamOptions = {},
 ): Promise<Result<WorkspaceOutcome>> =>
@@ -615,7 +613,7 @@ export const searchFilesRouted = (
 /** `searchWorkspaceStream` for files whose spans go to different projects (#21): one lane per project, opened on first use. */
 export async function searchWorkspaceStreamRouted(
   deps: RoutedSearchDeps,
-  query: unknown,
+  query: Query,
   candidates: Iterable<FileCandidate> | AsyncIterable<FileCandidate>,
   opts: StreamOptions = {},
 ): Promise<Result<WorkspaceOutcome>> {
@@ -641,8 +639,6 @@ export async function searchWorkspaceStreamRouted(
         if (!lane) {
           const d = await deps.depsFor(project);
           if (!d.ok) return d;
-          const resolved = await resolveQueryWithSupplied(query, d.value, opts.signal);
-          if (!resolved.ok) return resolved;
           const entry = catalog.find((p) => p.project === project);
           if (!entry)
             return fail("unknown_project", `project ${project} is not in the grammar catalog`);
@@ -651,7 +647,7 @@ export async function searchWorkspaceStreamRouted(
             sources: deps.sources,
             accepts: (languages) => choose(languages) === project,
           };
-          lane = newLane(project, d.value, resolved.value, vernacular);
+          lane = newLane(project, d.value, vernacular);
           opened.set(project, lane);
         }
         out.push(lane);
@@ -660,25 +656,33 @@ export async function searchWorkspaceStreamRouted(
     },
   };
   // `onUnrouted` fires as files are routed, so a host can show each file's note while the run goes on.
-  return runStream(source, candidates, opts);
+  return runStream(source, query, candidates, opts);
 }
 
 /**
  * A search that, when the word limit cuts words, keeps the most frequent ones instead of the first in file order
  * (#282). `run` is one search over the same files with the extra options given (it must build its candidates afresh
  * each call). The first pass counts every word; only when it was cut, a second pass admits the `maxWordforms`
- * most frequent words (ties by the word). So the common case costs one pass and the capped one costs two.
+ * most frequent words PanGloss did not ignore (ties by the word). So the common case costs one pass and the capped
+ * one costs two. A second pass stopped before it covered what the first did gives the first's answer.
  */
 export async function searchMostFrequent(
-  run: (extra: Pick<StreamOptions, "countWords" | "admit">) => Promise<Result<WorkspaceOutcome>>,
+  run: (
+    extra: Pick<StreamOptions, "countWords" | "ignoredWords" | "admit">,
+  ) => Promise<Result<WorkspaceOutcome>>,
   maxWordforms: number = DEFAULT_SEARCH_LIMITS.maxWordforms,
 ): Promise<Result<WorkspaceOutcome>> {
   const counts = new Map<string, number>();
-  const first = await run({ countWords: counts });
-  if (!first.ok || first.value.truncated === 0) return first;
+  const ignored = new Set<string>();
+  const first = await run({ countWords: counts, ignoredWords: ignored });
+  if (!first.ok || first.value.truncated === 0 || first.value.stopped) return first;
   const top = [...counts]
+    .filter(([w]) => !ignored.has(w))
     .sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0))
     .slice(0, maxWordforms)
     .map(([w]) => w);
-  return run({ admit: new Set(top) });
+  const second = await run({ admit: new Set(top) });
+  return second.ok && second.value.stopped && second.value.wordforms < first.value.wordforms
+    ? first
+    : second;
 }

@@ -19,14 +19,10 @@ import type {
   LexiconReport,
   LexiconSearchOptions,
   LexiconSearchOutcome,
-  LexiconSuppliedRootsOptions,
-  LexiconSuppliedRootsOutcome,
-  ReadingsOptions,
+  Query,
+  QueryWordsOutcome,
   RequestOptions,
   Result,
-  ScreenObject,
-  ScreenOptions,
-  ScreenResult,
   SegmentRequest,
   SegmentResult,
   StemPreview,
@@ -43,7 +39,6 @@ import type {
   WordListsPatchRequest,
   WordListsReport,
   WordListsRequest,
-  WordReadings,
 } from "./types.ts";
 
 /** The one interface every view uses. Backends: `pangloss serve` now, WASM later. */
@@ -62,24 +57,16 @@ export interface PanGlossEngine {
   /** Analyze one word. `full` (default) returns morphs; `light` returns status and signature. */
   analyze(word: string, opts?: AnalyzeOptions): Promise<Result<WordAnalysis>>;
   /**
-   * The untraced parse (`parse` with `analyses: true`): each reading's morph ids and no trace, one to two orders of
-   * magnitude cheaper than `analyze(full)`. A search settles its survivors with this and traces only the words it
-   * confirmed. An aborted `opts.signal` returns the error code `cancelled`.
+   * PanGloss's `queryWords` op: for each wordform, whether a reading uses one of the query's items, and which readings
+   * do. Sent in the background lane, written then lowercase, with other scripts ignored. A request PanGloss stopped is
+   * sent again for the words left; a cancel answers with the settled rows and `cancelled`, so a missing row is never
+   * read as `not-used`. A server whose `ready` does not list `queryWords` answers `unsupported_op`.
    */
-  readings(word: string, opts?: ReadingsOptions): Promise<Result<WordReadings>>;
-  /**
-   * PanGloss's `screen` op with one query: for each wordform, whether some analysis could use one of the
-   * ORed `objects` (`maybe`), provably cannot (`no`) or the FST cannot tell (`undecided`), and how the query
-   * was taken. FST only; a `maybe` is confirmed by `analyze`. A server whose `ready` does not list `screen`
-   * answers `unsupported_op`. A run a bound or a cancel stopped is an error with that code (`work_limit`,
-   * `deadline`, `cancelled`), never a partial list: a missing row is not a `no`. `build_deadline` is a
-   * `deadline` that stopped the first cascade build; nothing was kept.
-   */
-  screen(
-    objects: ScreenObject[],
+  queryWords(
+    query: Query,
     words: string[],
-    opts?: ScreenOptions,
-  ): Promise<Result<ScreenResult>>;
+    opts?: RequestOptions,
+  ): Promise<Result<QueryWordsOutcome>>;
   /**
    * PanGloss's `segment` op: which characters form or join words, and the words of a text, judged by
    * the loaded project's writing systems. The answer type follows `request.mode`. An aborted
@@ -156,13 +143,6 @@ export interface PanGlossEngine {
    * PanGloss serve op `lexiconEntry` (v0.52.0, #1751): resolves full lexicon entries by entry, sense, or MSA GUIDs.
    */
   lexiconEntry?(opts?: LexiconEntryOptions): Promise<Result<LexiconEntryOutcome>>;
-  /**
-   * PanGloss serve op `lexiconSuppliedRoots` (v0.53.0, #1688): lists entry IDs of active supplied roots,
-   * optionally filtered by `class` and exact whole `gloss`.
-   */
-  lexiconSuppliedRoots?(
-    opts?: LexiconSuppliedRootsOptions,
-  ): Promise<Result<LexiconSuppliedRootsOutcome>>;
   /**
    * PanGloss serve op `lexiconSearch` (v0.46.0, #1310 v1+v2; extended v0.52.0 #1715): searches the grammar's senses/MSAs and active
    * supplied stems by form, allomorph, citationForm, gloss or feature with facet counts and fuzzy suggestions.
@@ -257,8 +237,7 @@ export async function callCheckStamped(
 /** The requests a background reader makes: scanning, checking, searching and proposing, never a person's menu. */
 export type BackgroundOps =
   | "analyze"
-  | "readings"
-  | "screen"
+  | "queryWords"
   | "segment"
   | "check"
   | "checkStamped"
@@ -276,8 +255,7 @@ export function inBackground<K extends BackgroundOps>(
   const e = engine as Pick<PanGlossEngine, BackgroundOps>;
   const all: Partial<Pick<PanGlossEngine, BackgroundOps>> = {
     analyze: (word, opts) => e.analyze(word, { ...opts, lane }),
-    readings: (word, opts) => e.readings(word, { ...opts, lane }),
-    screen: (objects, words, opts) => e.screen(objects, words, { ...opts, lane }),
+    queryWords: (query, words, opts) => e.queryWords(query, words, { ...opts, lane }),
     segment: (request, opts) => e.segment(request, { ...opts, lane }),
     check: (words, opts) => e.check(words, { ...opts, lane }),
     checkStamped: (words, opts) => callCheckStamped(e, words, { ...opts, lane }),
