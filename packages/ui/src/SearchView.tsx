@@ -6,6 +6,7 @@ import type {
   WorkspaceHit,
   WorkspaceOutcome,
 } from "@vern/engine";
+import { coverageText } from "@vern/engine/coverage";
 import type { Entry } from "@vern/fieldworks/types";
 import {
   Fragment,
@@ -147,20 +148,6 @@ function byFile(hits: WorkspaceHit[]): FileGroup[] {
     rows: rows.sort((x, y) => (x.occurrence?.start ?? 0) - (y.occurrence?.start ?? 0)),
   }));
   return none.length > 0 ? [...groups, { path: undefined, rows: none }] : groups;
-}
-
-/** "Searched 20,000 of 30,188 words in 450 of 450 files", with `Partial: ` in front when anything was left out. */
-function coverageSentence(
-  c: NonNullable<WorkspaceOutcome["coverage"]>,
-  partial: boolean,
-  stopped: WorkspaceOutcome["stopped"],
-): string {
-  const n = (x: number) => x.toLocaleString("en-US");
-  // Stopped while reading: the number of words in the files never read is unknown, and the sentence says so.
-  if (stopped?.unreadFiles)
-    return `Partial: searched ${n(c.words.searched)} of ${n(c.words.total)} words found in the ${n(c.files.searched)} ${c.files.searched === 1 ? "file" : "files"} read; stopped before the rest were read`;
-  const body = `searched ${n(c.words.searched)} of ${n(c.words.total)} words in ${n(c.files.searched)} of ${n(c.files.total)} files`;
-  return partial ? `Partial: ${body}` : `${body[0]?.toUpperCase()}${body.slice(1)}`;
 }
 
 /** "12 confirmed (340 tokens)": words and the tokens they stand for. */
@@ -611,15 +598,6 @@ export function SearchView({
   );
   const filesWithHits = allGroups.filter((g) => g.path !== undefined).length;
   const cover = o?.coverage;
-  const partial =
-    o !== undefined &&
-    (o.truncated > 0 ||
-      o.omitted.files > 0 ||
-      o.omitted.oversize > 0 ||
-      o.omitted.overTotal > 0 ||
-      o.stopped !== undefined ||
-      (cover !== undefined &&
-        (cover.words.searched < cover.words.total || cover.files.searched < cover.files.total)));
   const placesComplete = (o?.hits ?? []).every((h) => h.occurrenceCount <= h.occurrences.length);
   return (
     <div className="vern-search" ref={root}>
@@ -729,7 +707,7 @@ export function SearchView({
         <div className="vern-search-results">
           <p role="status">
             {running ? "Partial result so far. " : ""}
-            {cover ? <strong>{coverageSentence(cover, partial, o.stopped)}. </strong> : null}
+            {cover ? <strong>{coverageText(cover)}. </strong> : null}
             {[
               answerCount(o.counts.confirmed, o.tokens.confirmed, "confirmed"),
               ...(o.counts.undecided > 0
@@ -739,7 +717,6 @@ export function SearchView({
             {filesWithHits > 0
               ? ` in ${placesComplete ? "" : "at least "}${filesWithHits} ${filesWithHits === 1 ? "file" : "files"} with hits`
               : ""}
-            {o.stopped && !o.stopped.unreadFiles ? ". Stopped before it finished" : ""}
           </p>
           {running && o.hits.length < o.counts.confirmed + o.counts.undecided ? (
             <p className="vern-muted" role="note">

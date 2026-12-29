@@ -1,6 +1,6 @@
 import { formulaSafe } from "../internal/util.ts";
 import { languageBreakdown, wordCharacters } from "../language/breakdown.ts";
-import { coverageText } from "../search/coverage.ts";
+import { coverageComplete, coverageText } from "../search/coverage.ts";
 import type { SearchCoverage } from "../search/workspace.ts";
 import type { WordClass } from "./word-filter.ts";
 
@@ -32,6 +32,10 @@ export type ReportMorpheme =
       query: string;
       confirmed: readonly MorphemeWord[];
       undecided: number;
+      /** What the search covered: a stopped or cut one makes the section, and the report, partial. */
+      coverage: SearchCoverage;
+      /** Projects whose grammar refused the query, so none of their words were searched. */
+      refused?: readonly { project: string; message: string }[];
     }
   /** The search could not run (no `queryWords`, a refused query); the section says why and the rest stands. */
   | { query: string; skipped: string };
@@ -213,6 +217,20 @@ export function buildWordReport(input: ReportInput, opts: ReportOptions = {}): s
   if (input.filesChanged)
     out.push("> Files changed while the report ran; it shows them as they were when read.", "");
   if (input.incomplete) out.push(`> Incomplete: ${input.incomplete}`, "");
+  const searched = input.morpheme && !("skipped" in input.morpheme) ? input.morpheme : undefined;
+  const refused = searched?.refused ?? [];
+  if (searched?.coverage.stopped)
+    out.push(
+      "> Incomplete: the morpheme search was cancelled, so its section covers only part of the words.",
+      "",
+    );
+  if (refused.length > 0)
+    out.push(
+      `> Incomplete: the morpheme search did not search ${refused.map((r) => r.project).join(", ")}; the grammar refused the query.`,
+      "",
+    );
+  const sectionPartial =
+    searched !== undefined && (refused.length > 0 || !coverageComplete(searched.coverage));
 
   if (input.coverage) {
     const said = coverageText(input.coverage, { wordsAtMost: input.coverageWordsAtMost === true });
@@ -221,7 +239,9 @@ export function buildWordReport(input: ReportInput, opts: ReportOptions = {}): s
     out.push(
       partial
         ? "Every total below covers only those words and files; the notes at the end say which limits cut it."
-        : "Every total below covers all of them.",
+        : sectionPartial
+          ? "Every total below covers all of them, except in the morpheme section, which is partial."
+          : "Every total below covers all of them.",
       "",
     );
   }
@@ -358,6 +378,12 @@ export function buildWordReport(input: ReportInput, opts: ReportOptions = {}): s
         (a, b) => b.count - a.count || (a.word < b.word ? -1 : 1),
       );
       const max = opts.maxMorphemeWords ?? 200;
+      if (!coverageComplete(m.coverage))
+        out.push(
+          `**${coverageText(m.coverage)}.** The counts in this section cover only what was searched.`,
+          "",
+        );
+      for (const r of m.refused ?? []) out.push(`Not searched: ${r.project} (${r.message})`, "");
       out.push(
         `${plural(words.length, "confirmed word")}, ${plural(
           words.reduce((a, w) => a + w.count, 0),

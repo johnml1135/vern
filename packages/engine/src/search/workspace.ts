@@ -67,8 +67,6 @@ export interface WorkspaceOutcome {
   coverage: SearchCoverage;
   /** Tokens (occurrences) of the listed wordforms per answer, the number a count is cited by (#227). */
   tokens: SearchCounts;
-  /** The person cancelled before the end. `unreadFiles`: not every file was read, so their number is unknown. */
-  stopped?: { unreadFiles: boolean };
   /** Routed search only: projects whose grammar refused the query, so none of their words were searched. */
   refused?: { project: string; message: string }[];
   /** Routed search only: totals per project so removing one can drop only its hits and recompute (#651). */
@@ -137,8 +135,8 @@ export function withoutProjects(
       : {}),
     resolved: resolved ?? outcome.resolved,
     coverage: {
+      ...outcome.coverage,
       words: { searched: wordforms, total: wordforms + unsearched + omittedWords },
-      files: outcome.coverage.files,
     },
     byProject,
   };
@@ -153,6 +151,8 @@ export interface CoverageShare {
 export interface SearchCoverage {
   words: CoverageShare;
   files: CoverageShare;
+  /** The person cancelled before the end. `unreadFiles`: not every file was read, so their number is unknown. */
+  stopped?: { unreadFiles: boolean };
 }
 
 /** The limits of a streaming search; each is a `vern.search.*` setting in the extension. */

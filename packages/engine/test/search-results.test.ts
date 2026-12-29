@@ -229,9 +229,9 @@ describe("traced morph lines (#284)", () => {
     });
     expect(r.ok).toBe(true);
     if (!r.ok) return;
-    expect(r.value.stopped).toEqual({ unreadFiles: true });
+    expect(r.value.coverage.stopped).toEqual({ unreadFiles: true });
     expect(r.value.counts).toEqual({ confirmed: 20, undecided: 0, no: 0 });
-    expect(exportSearch(r.value, "tsv").split("\n")[0]).toContain("was stopped");
+    expect(exportSearch(r.value, "tsv").split("\n")[0]).toContain("stopped before");
   });
 });
 

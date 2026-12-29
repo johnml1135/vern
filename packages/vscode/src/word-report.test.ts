@@ -1,15 +1,20 @@
-import type {
-  Result,
-  WordClass,
-  WordVerdict,
-  WorkspaceOutcome,
-  WorkspaceWords,
+import {
+  parseQueryText,
+  type Result,
+  searchFiles,
+  searchFilesRouted,
+  type WordClass,
+  type WordVerdict,
+  type WorkspaceOutcome,
+  type WorkspaceWords,
 } from "@vern/engine";
 import { describe, expect, it } from "vitest";
+import { queryEngine } from "../../engine/test/query-engine.ts";
 import {
   generateWordReport,
   honouredTarget,
   inScope,
+  type MorphemeSection,
   morphemeProgressText,
   morphemeSectionOf,
   provenanceOf,
@@ -255,7 +260,14 @@ describe("generateWordReport", () => {
         query: "PL",
         async run() {
           ran++;
-          return { ok: true, value: { confirmed: [{ word: "vitabu", count: 2 }], undecided: 0 } };
+          return {
+            ok: true,
+            value: {
+              confirmed: [{ word: "vitabu", count: 2 }],
+              undecided: 0,
+              coverage: { words: { searched: 1, total: 1 }, files: { searched: 1, total: 1 } },
+            },
+          };
         },
       },
     });
@@ -274,7 +286,14 @@ describe("generateWordReport", () => {
         async run(_signal, onProgress) {
           const p = { files: 3, wordforms: 12_000, searched: 0, confirmed: 0, prescreened: 0 };
           onProgress?.({ ...p, searched: 4_000 });
-          return { ok: true, value: { confirmed: [], undecided: 0 } };
+          return {
+            ok: true,
+            value: {
+              confirmed: [],
+              undecided: 0,
+              coverage: { words: { searched: 1, total: 1 }, files: { searched: 1, total: 1 } },
+            },
+          };
         },
       },
     });
@@ -492,31 +511,97 @@ describe("morpheme section and cancel", () => {
     });
     const outcome = {
       hits: [hit("vitabu", "confirmed", 2), hit("kitu", "undecided", 1), hit("nyumba", "no", 4)],
+      coverage: { words: { searched: 3, total: 3 }, files: { searched: 1, total: 1 } },
     } as unknown as WorkspaceOutcome;
     expect(morphemeSectionOf(outcome)).toEqual({
       confirmed: [{ word: "vitabu", count: 2 }],
       undecided: 1,
+      coverage: outcome.coverage,
     });
   });
 
+  /** A morpheme section that runs the real streaming search, as the host's does. */
+  const searched = (
+    search: (signal: AbortSignal) => Promise<Result<WorkspaceOutcome>>,
+  ): MorphemeSection => ({
+    query: "PL",
+    async run(signal) {
+      const s = await search(signal);
+      return s.ok ? { ok: true, value: morphemeSectionOf(s.value) } : s;
+    },
+  });
+  const text = (path: string, body: string) => ({ path, text: body, languageId: "plaintext" });
+  const tamil = [
+    text("f0.txt", "செல் வா"),
+    text("f1.txt", "செல்வான் மரம்"),
+    text("f2.txt", "சென்றான் செல்கள்"),
+  ];
+  const query = () => {
+    const q = parseQueryText("PL");
+    if (!q.ok) throw new Error(q.error.message);
+    return q.value;
+  };
+
   it("keeps the finished word report, marked incomplete, when the cancel lands in the morpheme search", async () => {
     const ctl = new AbortController();
+    const { engine } = queryEngine();
     const r = await generateWordReport({
       scope: "workspace",
       signal: ctl.signal,
       controllerFor: controllerFor(),
-      morpheme: {
-        query: "PL",
-        async run() {
-          ctl.abort();
-          return { ok: false, error: { code: "cancelled", message: "search cancelled" } };
-        },
-      },
+      morpheme: searched(() =>
+        searchFiles({ engine }, query(), tamil, {
+          signal: ctl.signal,
+          batch: 2,
+          onProgress: () => ctl.abort(),
+        }),
+      ),
     });
-    const text = r.ok ? r.value.markdown : "";
-    expect(text).toContain("> Incomplete: cancelled during the morpheme search");
-    expect(text).toContain("Skipped: search cancelled");
-    expect(text).toContain("| a.md | 3 |");
+    const md = r.ok ? r.value.markdown : "";
+    expect(md).toContain("> Incomplete: the morpheme search was cancelled");
+    expect(md).toContain(
+      "**Partial: searched 2 of 2 words found in the 1 file read; stopped before the rest were read.**",
+    );
+    expect(md).not.toContain("Every total below covers all of them.");
+    expect(md).toContain("| a.md | 3 |");
+  });
+
+  it("names a project whose grammar refused the query, and says the report is incomplete", async () => {
+    const answering = queryEngine().engine;
+    const refusing: typeof answering = {
+      ...answering,
+      state: answering.state,
+      queryWords: async () => ({
+        ok: false,
+        error: { code: "query_refused", message: "no such entry" },
+      }),
+    };
+    const r = await generateWordReport({
+      scope: "workspace",
+      signal: new AbortController().signal,
+      controllerFor: controllerFor(),
+      morpheme: searched(() =>
+        searchFilesRouted(
+          {
+            catalog: [
+              { project: "tam", vernacular: ["ta"] },
+              { project: "oth", vernacular: ["hi"] },
+            ],
+            sources: (f) => ({ default: f.path === "h.txt" ? "hi" : "ta" }),
+            depsFor: async (p) => ({
+              ok: true,
+              value: { engine: p === "tam" ? answering : refusing },
+            }),
+          },
+          query(),
+          [text("f0.txt", "செல் வா"), text("h.txt", "घर")],
+        ),
+      ),
+    });
+    const md = r.ok ? r.value.markdown : "";
+    expect(md).toContain("> Incomplete: the morpheme search did not search oth");
+    expect(md).toContain("Not searched: oth (no such entry)");
+    expect(md).not.toContain("Every total below covers all of them.");
   });
 });
 

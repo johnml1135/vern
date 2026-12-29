@@ -18,6 +18,7 @@ import {
   type ResolvedToken,
   type RoutedSearchDeps,
   type SearchCounts,
+  type SearchCoverage,
   type SearchLimits,
   type WorkspaceDeps,
   type WorkspaceHit,
@@ -247,6 +248,20 @@ async function runStream(
     const omittedWords = sum((l) => l.omitted.size);
     const readErrorFiles = new Set(readErrors.map((e) => e.path)).size;
     const stopped = aborted() && (unreadFiles || sum((l) => l.pending.size) > 0);
+    const coverage: SearchCoverage = {
+      words: { searched, total: searched + unsearched + omittedWords },
+      files: {
+        searched: files,
+        total:
+          files +
+          skipped.length +
+          readErrorFiles +
+          omitted.files +
+          omitted.oversize +
+          omitted.overTotal,
+      },
+      ...(stopped ? { stopped: { unreadFiles } } : {}),
+    };
     return {
       ...(source.routed ? { byProject } : {}),
       ...(refused.length > 0 ? { refused } : {}),
@@ -263,21 +278,8 @@ async function runStream(
       resolved: resolvedOf([...lanes.values()].map((l) => l.members)),
       prescreened: sum((l) => l.prescreened),
       limits,
-      coverage: {
-        words: { searched, total: searched + unsearched + omittedWords },
-        files: {
-          searched: files,
-          total:
-            files +
-            skipped.length +
-            readErrorFiles +
-            omitted.files +
-            omitted.oversize +
-            omitted.overTotal,
-        },
-      },
+      coverage,
       tokens,
-      ...(stopped ? { stopped: { unreadFiles } } : {}),
     };
   };
 
@@ -675,14 +677,16 @@ export async function searchMostFrequent(
   const counts = new Map<string, number>();
   const ignored = new Set<string>();
   const first = await run({ countWords: counts, ignoredWords: ignored });
-  if (!first.ok || first.value.truncated === 0 || first.value.stopped) return first;
+  if (!first.ok || first.value.truncated === 0 || first.value.coverage.stopped) return first;
   const top = [...counts]
     .filter(([w]) => !ignored.has(w))
     .sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0))
     .slice(0, maxWordforms)
     .map(([w]) => w);
   const second = await run({ admit: new Set(top) });
-  return second.ok && second.value.stopped && second.value.wordforms < first.value.wordforms
+  return second.ok &&
+    second.value.coverage.stopped &&
+    second.value.wordforms < first.value.wordforms
     ? first
     : second;
 }

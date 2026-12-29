@@ -392,7 +392,10 @@ describe("a routed search delegates case policy to PanGloss (#524)", () => {
     const ac = new AbortController();
     ac.abort();
     const r = await searchFilesRouted(t.deps(), query, [MIXED], { signal: ac.signal });
-    expect(r).toMatchObject({ ok: true, value: { hits: [], stopped: { unreadFiles: true } } });
+    expect(r).toMatchObject({
+      ok: true,
+      value: { hits: [], coverage: { stopped: { unreadFiles: true } } },
+    });
   });
 });
 
@@ -417,7 +420,7 @@ describe("searchFilesRouted limits", () => {
     );
     expect(started).toEqual([SWH]);
     expect(t.created).not.toContain(IND);
-    expect(r).toMatchObject({ ok: true, value: { stopped: { unreadFiles: true } } });
+    expect(r).toMatchObject({ ok: true, value: { coverage: { stopped: { unreadFiles: true } } } });
   });
 
   it("shares one wordform cap across projects and reports what was left out", async () => {

@@ -45,25 +45,23 @@ const csvCell = (s: string) => {
 };
 
 /**
- * What the export covers, as one comment line above the header: the coverage ("Partial: searched ... of ..."), whether
- * the search was stopped, and how many hits have no morph line (an export after Cancel), so a saved file of a cut or
- * stopped search never reads as complete.
+ * What the export covers, as one comment line above the header: the coverage ("Partial: searched ... of ...", with
+ * a stop), the projects whose grammar refused the query, and how many hits have no morph line (an export after
+ * Cancel), so a saved file of a cut or stopped search never reads as complete.
  */
 export function exportNote(
-  outcome: Pick<WorkspaceOutcome, "coverage" | "stopped"> & Partial<Pick<WorkspaceOutcome, "hits">>,
+  outcome: Pick<WorkspaceOutcome, "coverage"> & Partial<Pick<WorkspaceOutcome, "hits" | "refused">>,
 ): string {
-  const stopped = !outcome.stopped
-    ? ""
-    : outcome.stopped.unreadFiles
-      ? "; the search was stopped before every file was read"
-      : "; the search was stopped before it finished";
+  const refused = outcome.refused?.length
+    ? `; not searched (the grammar refused the query): ${outcome.refused.map((r) => r.project).join(", ")}`
+    : "";
   const listed = outcome.hits ?? [];
   const missing = listed.filter(needsTrace).length;
   const lines =
     missing > 0
       ? `; morph lines missing for ${missing} of ${listed.length} hits (export cancelled)`
       : "";
-  return `# ${coverageText(outcome.coverage)}${stopped}${lines}.`;
+  return `# ${coverageText(outcome.coverage)}${refused}${lines}.`;
 }
 
 /**
@@ -73,7 +71,7 @@ export function exportNote(
  * vernacular text as UTF-8.
  */
 export function exportSearch(
-  outcome: Pick<WorkspaceOutcome, "hits" | "coverage" | "stopped">,
+  outcome: Pick<WorkspaceOutcome, "hits" | "coverage" | "refused">,
   format: ExportFormat,
 ): string {
   const rows = [

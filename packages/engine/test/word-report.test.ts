@@ -59,6 +59,7 @@ const input: ReportInput = {
       { word: "vyumba", count: 1 },
     ],
     undecided: 3,
+    coverage: { words: { searched: 9, total: 9 }, files: { searched: 2, total: 2 } },
   },
 };
 

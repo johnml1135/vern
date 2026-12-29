@@ -152,8 +152,11 @@ describe("SearchView", () => {
       status: "done",
       outcome: {
         ...outcome,
-        stopped: { unreadFiles: true },
-        coverage: { words: { searched: 500, total: 700 }, files: { searched: 12, total: 12 } },
+        coverage: {
+          words: { searched: 500, total: 700 },
+          files: { searched: 12, total: 12 },
+          stopped: { unreadFiles: true },
+        },
       },
     });
     expect(screen.getByRole("status").textContent).toMatch(

@@ -96,7 +96,7 @@ export interface Api {
   "search.scope": { params: { kind: "workspace" | "current" | "pick" }; result: null };
   /**
    * Stop the running search. Before anything is found the state becomes `cancelled`; afterwards it ends with what was
-   * answered (`outcome.stopped`).
+   * answered (`outcome.coverage.stopped`).
    */
   "search.cancel": { params: undefined; result: null };
   /** Every listed hit of the finished search: copied to the clipboard as TSV, or saved as CSV through a file dialog (#227). */
