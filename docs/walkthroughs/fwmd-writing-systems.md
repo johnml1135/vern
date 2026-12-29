@@ -4,7 +4,7 @@ For someone who writes notes or lessons in Markdown, in the language of a FieldW
 
 ## Before you start
 
-- Install [FieldWorks Markdown](https://marketplace.visualstudio.com/items?itemName=johnml1135.fwmd) **0.5.1 or later**. Installing Vern installs it too; if you removed it, or have an older one, install or update it. It opens `*.fw.md` files in its Rich Text Editor. To open them as plain text instead, run **FieldWorks Markdown: Open as Plain Text**, or set `"workbench.editorAssociations": { "*.fw.md": "default" }`.
+- Vern includes the FieldWorks Markdown editor and preview. It opens `*.fw.md` files in its Rich Text Editor. To open them as plain text instead, run **FieldWorks Markdown: Edit Markdown**, or set `"workbench.editorAssociations": { "*.fw.md": "default" }`.
 - Install your project's fonts on this computer. Vern passes on their names, not the fonts.
 
 ## 1. Mark the language of your words

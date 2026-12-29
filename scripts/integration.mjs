@@ -11,7 +11,6 @@ import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { fetchFwmd } from "./fetch-fwmd.mjs";
 import { defaultCache, prepareFixture } from "./integration-fixture.mjs";
 import { PARTS } from "./integration-parts.mjs";
 import { pictureFontsEnv } from "./picture-fonts.mjs";
@@ -27,7 +26,7 @@ if (part && !Object.hasOwn(PARTS, part)) {
   process.exit(2);
 }
 const labels = part ? PARTS[part] : [];
-// The `main` part has no FieldWorks Markdown window, so it neither builds it nor asks for its markers.
+// The `main` part skips the FieldWorks Markdown window markers.
 const withFwmd = part !== "main";
 const root = resolve(import.meta.dirname, "..");
 const key = `${process.platform}-${process.arch}`;
@@ -50,7 +49,6 @@ const m = await prepareFixture(resolve(out), defaultCache());
 console.log(
   `fixture: ${m.corpusFiles} files, ${m.corpusTokens} tokens, word list ${m.wordList.lines} lines (${m.wordList.distinct} distinct), sample ${m.sample.tag} (zip from ${m.sample.zipFrom}) in ${((Date.now() - started) / 1000).toFixed(1)} s`,
 );
-const fwmd = withFwmd ? await fetchFwmd() : "";
 // The windows' debugging port: tests read, type and right-click in webviews over it (#569).
 // A free port, so two local runs do not drive each other's window.
 process.env.VERN_INTEGRATION_CDP_PORT ||= String(
@@ -87,7 +85,6 @@ const r = spawnSync(
       ...fontEnv,
       PANGLOSS_BIN: bin,
       VERN_INTEGRATION_WORKSPACE: m.workspace,
-      VERN_INTEGRATION_FWMD: fwmd,
       VERN_INTEGRATION_FWMD_RAN: fwmdRan,
       VERN_INTEGRATION_FWMD_LIVE_RAN: fwmdLiveRan,
       VERN_INTEGRATION_FWMD_LANG_RAN: fwmdLangRan,

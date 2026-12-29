@@ -1,6 +1,8 @@
 // The gloss, morpheme and dictionary link pickers of FieldWorks Markdown's Rich editor (#549): a QuickPick over PanGloss's
 // `lexiconSearch` in the open project that holds the request's language. The rows, their order and "did you mean"
 // are PanGloss's; nothing is matched, ranked or filtered here (ADR 0002).
+
+import type { FwmdApi, PickerRequest, PickerResult } from "@fwmd/editor/vscode-api";
 import {
   type CostTable,
   canLexiconEntry,
@@ -10,7 +12,6 @@ import {
   type PanGlossEngine,
   type Result,
 } from "@vern/engine";
-import type { FwmdApi, PickerRequest, PickerResult } from "@vern/extract/fwmd-api";
 import type { WsInfo } from "@vern/fieldworks/types";
 import type * as vscode from "vscode";
 import type { ProjectNames } from "./project-names.ts";

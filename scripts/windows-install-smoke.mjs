@@ -1,6 +1,5 @@
 // Install test for a built vsix on plain VS Code (issue #17): downloads VS Code with @vscode/test-electron,
-// installs the vsix with `code --install-extension` into an isolated extensions dir, checks that FieldWorks Markdown
-// came with it (from the Marketplace, so this needs the network), removes FieldWorks Markdown, starts VS Code on that
+// installs the vsix with `code --install-extension` into an isolated extensions dir, starts VS Code on that
 // dir and runs scripts/windows-install-smoke/suite.cjs (extension activates, its commands are registered,
 // the bundled pinned PanGloss binary starts and reports the version in pangloss.pin.json).
 // Usage: node scripts/windows-install-smoke.mjs <vsix> <target, e.g. win32-x64>
@@ -68,17 +67,9 @@ const expect = (ok, message) => {
   }
 };
 
-// The install a person gets (#573): the extension pack fetches FieldWorks Markdown from the Marketplace. VS Code only
-// warns when it cannot, for a vsix, so the list is what shows it. It is then removed, and the smoke test below runs
-// Vern without it.
 run(["--install-extension", q(vsix)]);
 const after = installedIds();
 expect(after.includes("johnml1135.vern"), "johnml1135.vern is not listed after install");
-expect(after.includes("johnml1135.fwmd"), "installing vern did not install johnml1135.fwmd");
-run(["--uninstall-extension", "johnml1135.fwmd"]);
-const left = installedIds();
-expect(left.includes("johnml1135.vern"), "removing johnml1135.fwmd removed vern");
-expect(!left.includes("johnml1135.fwmd"), "johnml1135.fwmd is still listed after uninstall");
 
 // Starts the installed extension: the stub is only the host's development folder; the extension under test
 // is the vsix copy in extensionsDir.

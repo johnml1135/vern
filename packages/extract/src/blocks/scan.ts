@@ -7,7 +7,7 @@ import {
   type Inside,
   normalizeLabel,
   readDefinitions,
-} from "../../vendor/markdown-it-fwmd/runs.js";
+} from "markdown-it-fwmd/runs";
 import { isBlockCutMarker, SKIP_LINE } from "../usfm-markers.ts";
 import { blockCuts, type CutRun, runCuts } from "./cut-run.ts";
 import { Hasher } from "./hash.ts";

@@ -10,7 +10,7 @@ import {
   type DivStack,
   type DocContext,
   findCuts,
-} from "../../vendor/markdown-it-fwmd/runs.js";
+} from "markdown-it-fwmd/runs";
 import { lineHash, pickCut } from "./scan-util.ts";
 
 /** A run that was cut, kept in the outline for the next scan. */

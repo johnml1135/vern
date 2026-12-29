@@ -14,8 +14,8 @@ import {
 
 const findCutsCalls = { count: 0 };
 
-vi.mock("../vendor/markdown-it-fwmd/runs.js", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../vendor/markdown-it-fwmd/runs.js")>();
+vi.mock("markdown-it-fwmd/runs", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("markdown-it-fwmd/runs")>();
   return {
     ...actual,
     findCuts: (...args: Parameters<typeof actual.findCuts>) => {
@@ -26,7 +26,7 @@ vi.mock("../vendor/markdown-it-fwmd/runs.js", async (importOriginal) => {
 });
 
 const { runCuts } = await import("../src/blocks/cut-run.ts");
-const { findCuts: realFindCuts } = await import("../vendor/markdown-it-fwmd/runs.js");
+const { findCuts: realFindCuts } = await import("markdown-it-fwmd/runs");
 
 const words = (i: number): string =>
   `kitabu${i % 97} changu${i % 89} nyumba${i % 83} mtoto${i % 79}`;

@@ -1,3 +1,4 @@
+import type { PickerRequest } from "@fwmd/editor/vscode-api";
 import {
   FakeEngine,
   type FakeEngineData,
@@ -5,7 +6,6 @@ import {
   type PanGlossEngine,
   type Result,
 } from "@vern/engine";
-import type { PickerRequest } from "@vern/extract/fwmd-api";
 import { describe, expect, it, vi } from "vitest";
 import {
   grammarFor,

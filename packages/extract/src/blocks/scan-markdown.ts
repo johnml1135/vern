@@ -1,5 +1,6 @@
 import MarkdownIt from "markdown-it";
-import { canCutBefore, type DocContext, fwmdSyntax } from "../../vendor/markdown-it-fwmd/runs.js";
+import { fwmdSyntax } from "markdown-it-fwmd";
+import { canCutBefore, type DocContext } from "markdown-it-fwmd/runs";
 import { documentContext } from "../markdown.ts";
 import { eachLine, isBlank } from "./scan-util.ts";
 import { lineRanges, type TextSource } from "./source.ts";
@@ -14,7 +15,7 @@ const md = new MarkdownIt("commonmark").enable("table");
 md.core.ruler.disable(["inline", "text_join", "linkify", "replacements", "smartquotes"], true);
 
 /**
- * FWMD block-structure parser used when `fwmd` is true: reuses the vendored `fwmdSyntax` directly so div
+ * FWMD block-structure parser used when `fwmd` is true: reuses `fwmdSyntax` directly from `markdown-it-fwmd` so div
  * openers/closers (#725), `endBeforeCloser` for fences and HTML blocks, and `{...}` attribute lines (#665) match the
  * whole-file reader without copying any rule. Only `normalize` and `block` run.
  */

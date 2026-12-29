@@ -344,17 +344,10 @@ describe("package.json interlinear manifest (#767)", () => {
     expect(ce).toBeDefined();
     expect(ce?.priority).toBe("option");
     expect(ce?.selector.map((s) => s.filenamePattern)).toEqual(
-      expect.arrayContaining([
-        "*.usfm",
-        "*.sfm",
-        "*.usx",
-        "*.txt",
-        "*.md",
-        "*.markdown",
-        "*.fw.md",
-        "*.fwmd",
-      ]),
+      expect.arrayContaining(["*.usfm", "*.sfm", "*.usx", "*.txt", "*.md", "*.markdown"]),
     );
+    expect(ce?.selector.map((s) => s.filenamePattern)).not.toContain("*.fw.md");
+    expect(ce?.selector.map((s) => s.filenamePattern)).not.toContain("*.fwmd");
     expect(pkg.contributes.commands.some((c) => c.command === INTERLINEAR_TOGGLE_COMMAND)).toBe(
       true,
     );

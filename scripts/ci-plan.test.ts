@@ -110,7 +110,6 @@ describe("which paths count", () => {
   it("runs everything on main for a pin, the lock file, the Node version, .github and the plan itself", () => {
     for (const p of [
       "pangloss.pin.json",
-      "fwmd.pin.json",
       "vern-sample.pin.json",
       "package-lock.json",
       ".nvmrc",

@@ -1,3 +1,4 @@
+import type { WritingSystemProvider } from "@fwmd/editor/vscode-api";
 import { stringSource } from "@vern/extract";
 import type { WsInfo } from "@vern/fieldworks/types";
 import { describe, expect, it, vi } from "vitest";
@@ -26,10 +27,11 @@ const h = vi.hoisted(() => ({
   opened: [] as ((d: FakeDoc) => void)[],
   changed: [] as ((e: { document: FakeDoc; contentChanges: readonly unknown[] }) => void)[],
   closed: [] as ((d: FakeDoc) => void)[],
-  extensionsChanged: [] as (() => void)[],
   diagnostics: new Map<string, FakeDiag[]>(),
-  installed: false,
-  activated: 0,
+  wsProvider: undefined as WritingSystemProvider | undefined,
+  wsChanges: 0,
+  editorsAttached: 0,
+  pickersRegistered: [] as string[],
 }));
 
 vi.mock("vscode", () => {
@@ -79,17 +81,6 @@ vi.mock("vscode", () => {
       ) => on(h.changed, f),
       onDidCloseTextDocument: (f: (d: FakeDoc) => void) => on(h.closed, f),
     },
-    extensions: {
-      getExtension: () =>
-        h.installed
-          ? {
-              activate: async () => {
-                h.activated++;
-              },
-            }
-          : undefined,
-      onDidChange: (f: () => void) => on(h.extensionsChanged, f),
-    },
   };
 });
 
@@ -129,15 +120,27 @@ function setup(
     opened: [],
     changed: [],
     closed: [],
-    extensionsChanged: [],
-    activated: 0,
+    wsProvider: undefined,
+    wsChanges: 0,
+    editorsAttached: 0,
+    pickersRegistered: [],
   });
   h.diagnostics.clear();
-  h.installed = true;
   const openDocs = makeOpenDocs();
   const changed: (() => void)[] = [];
   const grammarsChanged: (() => void)[] = [];
   register({ subscriptions: [] } as never, {
+    fwmd: {
+      registerWritingSystems: (provider: WritingSystemProvider) => {
+        h.wsProvider = provider;
+        provider.onDidChange?.(() => h.wsChanges++);
+        return { dispose() {} };
+      },
+      registerPicker: (kind: string) => {
+        h.pickersRegistered.push(kind);
+        return { dispose() {} };
+      },
+    } as never,
     projectChosen: chosen,
     writingSystems: opts.writingSystems ?? (() => []),
     otherWritingSystems: opts.otherWritingSystems ?? (() => []),
@@ -146,7 +149,12 @@ function setup(
       grammarsChanged.push(f as () => void);
       return { dispose() {} };
     },
-    editors: { attach() {}, detach() {} } as never,
+    editors: {
+      attach() {
+        h.editorsAttached++;
+      },
+      detach() {},
+    } as never,
     openDocs: openDocs as never,
     pickers: {} as never,
     onProjectChanged: (f) => {
@@ -171,22 +179,16 @@ const never = new Promise<never>(() => {});
 const settle = (ms = 20) => new Promise((r) => setTimeout(r, ms));
 const waitFor = <T>(fn: () => T) => vi.waitFor(fn, { timeout: 2000, interval: 10 });
 
-describe("when vern wakes FieldWorks Markdown", () => {
-  it("does so when a Markdown document opens, not another kind", async () => {
-    setup(() => true, never);
-    const plain = makeDoc("/a.txt", "hello", "plaintext");
-    h.documents.push(plain);
-    for (const f of h.opened) f(plain);
-    await settle();
-    expect(h.activated).toBe(0);
-    const md = makeDoc("/a.md", "# hello", "markdown");
-    h.documents.push(md);
-    for (const f of h.opened) f(md);
-    await settle();
-    expect(h.activated).toBe(1);
+describe("in-process FieldWorks Markdown wiring", () => {
+  it("attaches editors, pickers, and writing systems immediately without waiting for Markdown", () => {
+    setup(() => false, never);
+    expect(h.editorsAttached).toBe(1);
+    expect(h.pickersRegistered).toEqual(["gloss", "morpheme", "link"]);
+    expect(h.wsProvider).toBeDefined();
+    expect(h.wsProvider?.getWritingSystems()).toBeUndefined();
   });
 
-  it("does so when the last project has been restored, which fires no project change", async () => {
+  it("publishes writing systems when the last project has been restored, which fires no project change", async () => {
     let chosen = false;
     let restore = () => {};
     setup(
@@ -194,35 +196,33 @@ describe("when vern wakes FieldWorks Markdown", () => {
       new Promise<void>((r) => {
         restore = r;
       }),
+      { writingSystems: () => [makeWs("ta", "vern", "Noto Sans Tamil")] },
     );
-    h.documents.push(makeDoc("/a.md", "# hello", "markdown"));
     chosen = true;
     await settle();
-    expect(h.activated).toBe(0);
+    expect(h.wsChanges).toBe(0);
     restore();
     await settle();
-    expect(h.activated).toBe(1);
+    expect(h.wsChanges).toBe(1);
+    expect(h.wsProvider?.getWritingSystems()).toEqual({ ta: { font: "Noto Sans Tamil" } });
   });
 
-  it("does so on a project change and on FieldWorks Markdown being installed", async () => {
+  it("updates writing systems on project and grammar changes", () => {
     let chosen = false;
-    const t = setup(() => chosen, never);
-    h.documents.push(makeDoc("/a.md", "# hello", "markdown"));
+    let others: (readonly WsInfo[])[] = [];
+    const t = setup(() => chosen, never, {
+      writingSystems: () => [makeWs("ta", "vern", "Noto Sans Tamil")],
+      otherWritingSystems: () => others,
+    });
     chosen = true;
     t.projectChanged();
-    await settle();
-    expect(h.activated).toBe(1);
-
-    setup(() => true, never);
-    h.installed = false;
-    const md = makeDoc("/a.md", "# hello", "markdown");
-    h.documents.push(md);
-    for (const f of h.opened) f(md);
-    await settle();
-    h.installed = true;
-    for (const f of h.extensionsChanged) f();
-    await settle();
-    expect(h.activated).toBe(1);
+    expect(h.wsProvider?.getWritingSystems()).toEqual({ ta: { font: "Noto Sans Tamil" } });
+    others = [[makeWs("sw", "vern", "Charis")]];
+    t.grammarsChanged();
+    expect(h.wsProvider?.getWritingSystems()).toEqual({
+      ta: { font: "Noto Sans Tamil" },
+      sw: { font: "Charis" },
+    });
   });
 });
 

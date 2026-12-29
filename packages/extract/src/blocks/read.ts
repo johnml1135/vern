@@ -1,4 +1,4 @@
-import { isGlossFenceLine } from "../../vendor/markdown-it-fwmd/runs.js";
+import { isGlossFenceLine } from "markdown-it-fwmd/runs";
 import { readPieceSteps } from "../markdown.ts";
 import { plainSpans } from "../plain.ts";
 import type { Diagnostic, Extraction } from "../types.ts";

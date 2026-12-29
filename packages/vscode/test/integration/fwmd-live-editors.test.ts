@@ -8,8 +8,7 @@ import { takeScreenshot } from "../suite/screenshot.ts";
 import { quietWindow, setSetting } from "../suite/settings.ts";
 import { RichWindow } from "./cdp.ts";
 
-// #569: vern follows the caret and the visible text in FieldWorks Markdown's Rich Text Editor, with the real pair on
-// the public tam sample, at the FWMD commit pinned in fwmd.pin.json.
+// #569: vern follows the caret and the visible text in the built-in Rich Text Editor, on the public tam sample.
 const manifestPath = process.env.VERN_INTEGRATION_MANIFEST;
 const bin = process.env.PANGLOSS_BIN;
 const cdpPort = Number(process.env.VERN_INTEGRATION_CDP_PORT ?? 0);
@@ -77,12 +76,11 @@ suite("vern follows FieldWorks Markdown's Rich Text Editor", () => {
 
   suiteSetup(async () => {
     assert.ok(manifestPath && bin && cdpPort, "run `npm run test:integration` at the repo root");
-    const extension = vscode.extensions.getExtension("johnml1135.fwmd");
     const vern = vscode.extensions.getExtension<VernApi>("johnml1135.vern");
-    assert.ok(extension && vern, "both extensions loaded");
-    const exported = (await extension.activate()) as object;
-    assert.ok("revealRange" in exported, "the pinned FieldWorks Markdown has no live editors");
-    fwmd = exported as unknown as FwmdApi;
+    assert.ok(vern, "Vern is loaded");
+    api = await vern.activate();
+    assert.ok(api.fwmd && "revealRange" in api.fwmd, "Vern exposes the live editor API");
+    fwmd = api.fwmd;
     const manifest = JSON.parse(readFileSync(manifestPath, "utf8")) as {
       project: string;
       workspace: string;
@@ -96,7 +94,6 @@ suite("vern follows FieldWorks Markdown's Rich Text Editor", () => {
     for (let i = 0; i < PARAGRAPHS; i++) lines.push(ta(`${paragraph}.`), "");
     lastLine = lines.length - 2;
     writeFileSync(uri.fsPath, lines.join("\n"));
-    api = await vern.activate();
     await quietWindow();
     await setSetting("pangloss.path", bin);
     await vscode.commands.executeCommand("vern.closeProject");

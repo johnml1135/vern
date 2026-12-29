@@ -1,4 +1,4 @@
-import type { DivStack, DocContext, Inside } from "../../vendor/markdown-it-fwmd/runs.js";
+import type { DivStack, DocContext, Inside } from "markdown-it-fwmd/runs";
 import type { Extractor } from "../types.ts";
 import type { CutRun } from "./cut-run.ts";
 

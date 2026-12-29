@@ -1,5 +1,5 @@
+import type { FwmdApi, WritingSystemMap, WritingSystemProvider } from "@fwmd/editor/vscode-api";
 import { matchWritingSystem } from "@vern/extract";
-import type { FwmdApi, WritingSystemMap, WritingSystemProvider } from "@vern/extract/fwmd-api";
 import type { WsInfo } from "@vern/fieldworks/types";
 
 /**
@@ -82,9 +82,8 @@ export function writingSystemClashes(
 }
 
 export interface FwmdHost {
-  /** FWMD when it is installed and enabled. */
-  extension(): { activate(): PromiseLike<unknown> } | undefined;
-  markdownOpen(): boolean;
+  /** In-process FieldWorks Markdown writing-system registration API. */
+  api: Pick<FwmdApi, "registerWritingSystems">;
   projectChosen(): boolean;
   writingSystems(): readonly WsInfo[];
   /** Those of each other open grammar project. */
@@ -92,19 +91,12 @@ export interface FwmdHost {
   /** The chosen project's name, then the others' in the same order. */
   projectNames?(): readonly (string | undefined)[];
   log(line: string): void;
-  /** FWMD's API, once it is activated. */
-  connected?(api: unknown): void;
-  /** FWMD was removed or disabled. */
-  removed?(): void;
 }
 
-const PREFIX = "FieldWorks Markdown does not get the project's writing systems:";
-
-/** Keeps FWMD supplied with the open projects' writing systems; `update` whenever a `FwmdHost` answer changes. */
+/** Keeps the in-process FieldWorks Markdown layer supplied with the open projects' writing systems. */
 export class FwmdWritingSystems {
   private current: WritingSystemMap = {};
   private registration: { dispose(): void } | undefined;
-  private connecting: Promise<void> | undefined;
   private readonly listeners = new Set<() => void>();
   private readonly said = new Set<string>();
   private disposed = false;
@@ -121,6 +113,7 @@ export class FwmdWritingSystems {
 
   constructor(host: FwmdHost) {
     this.host = host;
+    this.registration = host.api.registerWritingSystems(this.provider);
   }
 
   /** The writing-system tags currently supplied to FieldWorks Markdown. */
@@ -128,56 +121,21 @@ export class FwmdWritingSystems {
     return Object.keys(this.current);
   }
 
-  update(): Promise<void> {
-    if (this.disposed) return Promise.resolve();
+  update(): void {
+    if (this.disposed) return;
     const chosen = this.host.projectChosen();
     const others = chosen ? (this.host.otherWritingSystems?.() ?? []) : [];
     const next = chosen ? writingSystemMap(this.host.writingSystems(), others) : {};
-    if (others.length > 0 && this.host.extension())
+    if (others.length > 0)
       for (const line of writingSystemClashes(
         [this.host.writingSystems(), ...others],
         this.host.projectNames?.() ?? [],
       ))
         this.sayOnce(line);
-    if (this.registration && !this.host.extension()) {
-      this.registration.dispose();
-      this.registration = undefined;
-      this.host.removed?.();
-    }
     if (JSON.stringify(next) !== JSON.stringify(this.current)) {
       this.current = next;
       for (const listener of this.listeners) listener();
     }
-    // FWMD is not woken until there is something it would show: a chosen project and a Markdown document.
-    if (!this.connecting && !this.registration && chosen && this.host.markdownOpen()) {
-      this.connecting = this.connect().finally(() => {
-        this.connecting = undefined;
-      });
-    }
-    return this.connecting ?? Promise.resolve();
-  }
-
-  private async connect(): Promise<void> {
-    const extension = this.host.extension();
-    if (!extension) return this.say("it is not installed, or is disabled.");
-    try {
-      const api = (await extension.activate()) as Partial<FwmdApi> | undefined;
-      if (this.disposed) return;
-      if (
-        typeof api?.apiVersion !== "number" ||
-        api.apiVersion < 1 ||
-        typeof api.registerWritingSystems !== "function"
-      )
-        return this.say("this version of it does not offer FwmdApi 1 or newer.");
-      this.registration = api.registerWritingSystems(this.provider);
-      this.host.connected?.(api);
-    } catch (e) {
-      this.say(`it failed: ${e instanceof Error ? e.message : String(e)}`);
-    }
-  }
-
-  private say(why: string): void {
-    this.sayOnce(`${PREFIX} ${why}`);
   }
 
   private sayOnce(line: string): void {

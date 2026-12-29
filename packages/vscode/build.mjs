@@ -35,15 +35,44 @@ if (tests) {
   copyGrammars("dist");
   copyUsfmStylesheets("dist");
   copyFileSync("../../THIRD-PARTY-NOTICES.md", "dist/THIRD-PARTY-NOTICES.md");
-  await build({
-    entryPoints: ["src/extension.ts"],
-    outfile: "dist/extension.cjs",
-    bundle: true,
-    platform: "node",
-    format: "cjs",
-    target: "node22",
-    external: ["vscode"],
-    ...extractBundleOptions,
-    sourcemap: true,
-  });
+  await Promise.all([
+    build({
+      entryPoints: ["src/extension.ts"],
+      outfile: "dist/extension.cjs",
+      bundle: true,
+      platform: "node",
+      format: "cjs",
+      target: "node22",
+      external: ["vscode"],
+      ...extractBundleOptions,
+      sourcemap: true,
+    }),
+    build({
+      entryPoints: ["src/fwmd/check-worker.ts"],
+      outfile: "dist/check-worker.cjs",
+      bundle: true,
+      platform: "node",
+      format: "cjs",
+      target: "node22",
+      sourcemap: true,
+    }),
+    build({
+      entryPoints: ["src/fwmd/webview/main.ts"],
+      outfile: "dist/webview.js",
+      bundle: true,
+      platform: "browser",
+      format: "iife",
+      target: "es2022",
+      sourcemap: true,
+    }),
+    build({
+      entryPoints: ["src/fwmd/webview/preview.ts"],
+      outfile: "dist/fwmd-preview.js",
+      bundle: true,
+      platform: "browser",
+      format: "iife",
+      target: "es2022",
+      sourcemap: true,
+    }),
+  ]);
 }

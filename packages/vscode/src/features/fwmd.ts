@@ -1,3 +1,4 @@
+import type { FwmdApi } from "@fwmd/editor/vscode-api";
 import { FWMD_EXTENSIONS, isFwmdFile } from "@vern/extract";
 import type { WsInfo } from "@vern/fieldworks/types";
 import * as vscode from "vscode";
@@ -9,7 +10,6 @@ import type { OpenDocuments } from "../open-documents.ts";
 import { headForFormat } from "../open-documents-adapter.ts";
 import type { Editors } from "./editors.ts";
 
-const FWMD_EXTENSION = "johnml1135.fwmd";
 const DIAGNOSTIC_SOURCE = "Vern";
 const NEAR_MISS_DEBOUNCE_MS = 250;
 
@@ -33,13 +33,14 @@ function toVsCodeDiagnostic(d: FwmdWsNearMiss): vscode.Diagnostic {
 }
 
 /**
- * Gives FieldWorks Markdown the open projects' writing systems, the chosen one's first (#548, #567), fills its gloss and morpheme pickers (#549),
- * follows its Rich editors (#569), and reports writing-system near misses in `.fw.md` documents (#568). FWMD is
- * optional: it is looked up at run time, not named in `extensionDependencies`.
+ * Connects Vern's in-process FieldWorks Markdown editor/preview layer to the open projects' writing systems
+ * (#548, #567), gloss and morpheme pickers (#549), Rich editor tracking (#569), and `.fw.md` writing-system
+ * near-miss diagnostics (#568).
  */
 export function register(
   context: vscode.ExtensionContext,
   deps: {
+    fwmd: FwmdApi;
     projectChosen(): boolean;
     writingSystems(): readonly WsInfo[];
     otherWritingSystems(): readonly (readonly WsInfo[])[];
@@ -59,11 +60,6 @@ export function register(
     log(line: string): void;
   },
 ): void {
-  let pickers: { dispose(): void } | undefined;
-  const dropPickers = () => {
-    pickers?.dispose();
-    pickers = undefined;
-  };
   const pickerHost: PickerHost = {
     ...deps.pickers,
     projectChosen: deps.projectChosen,
@@ -73,23 +69,15 @@ export function register(
     addIcon: new vscode.ThemeIcon("add"),
     info: (text) => void vscode.window.showInformationMessage(text),
   };
+  deps.editors.attach(deps.fwmd);
+  const pickers = registerPickers(deps.fwmd, pickerHost);
   const link = new FwmdWritingSystems({
-    extension: () => vscode.extensions.getExtension(FWMD_EXTENSION),
-    markdownOpen: () => vscode.workspace.textDocuments.some((d) => d.languageId === "markdown"),
+    api: deps.fwmd,
     projectChosen: deps.projectChosen,
     writingSystems: deps.writingSystems,
     otherWritingSystems: deps.otherWritingSystems,
     projectNames: deps.projectNames,
     log: deps.log,
-    connected: (api) => {
-      deps.editors.attach(api);
-      dropPickers();
-      pickers = registerPickers(api, pickerHost);
-    },
-    removed: () => {
-      deps.editors.detach();
-      dropPickers();
-    },
   });
 
   const collection = vscode.languages.createDiagnosticCollection("vern-fwmd-ws");
@@ -173,7 +161,7 @@ export function register(
   };
 
   const update = () => {
-    void link.update();
+    link.update();
     recheckAll();
   };
 
@@ -181,19 +169,20 @@ export function register(
     link,
     collection,
     { dispose: cancelAll },
-    { dispose: dropPickers },
+    {
+      dispose: () => {
+        deps.editors.detach();
+        pickers?.dispose();
+      },
+    },
     deps.onProjectChanged(update),
     deps.onGrammarsChanged(update),
     deps.openDocs.onClose((rec) => forgetDoc(rec.view.uri)),
-    vscode.workspace.onDidOpenTextDocument((d) => {
-      if (d.languageId === "markdown") void link.update();
-      scheduleCheck(d, 0);
-    }),
+    vscode.workspace.onDidOpenTextDocument((d) => scheduleCheck(d, 0)),
     vscode.workspace.onDidChangeTextDocument((e) => {
       if (e.contentChanges.length > 0) scheduleCheck(e.document, NEAR_MISS_DEBOUNCE_MS);
     }),
     vscode.workspace.onDidCloseTextDocument((d) => forgetDoc(d.uri)),
-    vscode.extensions.onDidChange(() => void link.update()),
   );
   void deps.restored.then(update);
 }
