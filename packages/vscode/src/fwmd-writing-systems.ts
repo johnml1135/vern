@@ -163,8 +163,12 @@ export class FwmdWritingSystems {
     try {
       const api = (await extension.activate()) as Partial<FwmdApi> | undefined;
       if (this.disposed) return;
-      if (api?.apiVersion !== 1 || typeof api.registerWritingSystems !== "function")
-        return this.say("this version of it does not offer FwmdApi 1.");
+      if (
+        typeof api?.apiVersion !== "number" ||
+        api.apiVersion < 1 ||
+        typeof api.registerWritingSystems !== "function"
+      )
+        return this.say("this version of it does not offer FwmdApi 1 or newer.");
       this.registration = api.registerWritingSystems(this.provider);
       this.host.connected?.(api);
     } catch (e) {

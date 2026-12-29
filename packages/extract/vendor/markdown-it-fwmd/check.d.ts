@@ -1,3 +1,4 @@
+import type { WsProps } from './ws.js';
 export interface Diagnostic {
     code: string;
     severity: 'error' | 'warning' | 'info';
@@ -18,5 +19,9 @@ export interface Diagnostic {
 export interface CheckOptions {
     /** Diagnostic codes to leave out of the result. */
     ignore?: string[];
+    /** Writing-system entries supplied by the host, below front matter (ADR 0005). */
+    hostWs?: {
+        [tag: string]: WsProps;
+    };
 }
 export declare function check(src: string, options?: CheckOptions): Diagnostic[];

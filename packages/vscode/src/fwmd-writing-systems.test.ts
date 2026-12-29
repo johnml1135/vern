@@ -17,7 +17,17 @@ const ws = (id: string, more: Partial<WsInfo> = {}): WsInfo => ({
   ...more,
 });
 
-function setup(extension: "good" | "absent" | "old" | "throws-on-activate" | "throws-on-register") {
+function setup(
+  extension:
+    | "good"
+    | "absent"
+    | "old"
+    | "v1"
+    | "v0"
+    | "missing-version"
+    | "throws-on-activate"
+    | "throws-on-register",
+) {
   const state = {
     chosen: false,
     markdown: false,
@@ -29,13 +39,27 @@ function setup(extension: "good" | "absent" | "old" | "throws-on-activate" | "th
   let provider: WritingSystemProvider | undefined;
   let installed = extension !== "absent";
   const api: Pick<FwmdApi, "apiVersion" | "registerWritingSystems"> = {
-    apiVersion: 1,
+    apiVersion: 2,
     registerWritingSystems: (p) => {
       if (extension === "throws-on-register") throw new Error("boom");
       provider = p;
       p.onDidChange?.(() => seen.changes++);
       return { dispose: () => void seen.disposed++ };
     },
+  };
+  const returned = () => {
+    switch (extension) {
+      case "old":
+        return {};
+      case "v1":
+        return { ...api, apiVersion: 1 };
+      case "v0":
+        return { ...api, apiVersion: 0 };
+      case "missing-version":
+        return { registerWritingSystems: api.registerWritingSystems };
+      default:
+        return api;
+    }
   };
   const host: FwmdHost = {
     extension: () =>
@@ -44,7 +68,7 @@ function setup(extension: "good" | "absent" | "old" | "throws-on-activate" | "th
             activate: async () => {
               seen.activated++;
               if (extension === "throws-on-activate") throw new Error("boom");
-              return extension === "old" ? {} : api;
+              return returned();
             },
           }
         : undefined,
@@ -148,17 +172,31 @@ describe("FwmdWritingSystems", () => {
     expect(t.seen.activated).toBe(1);
   });
 
-  it.each(["absent", "old", "throws-on-activate", "throws-on-register"] as const)(
-    "carries on and logs once when FWMD is %s",
-    async (kind) => {
+  it.each([
+    "absent",
+    "old",
+    "v0",
+    "missing-version",
+    "throws-on-activate",
+    "throws-on-register",
+  ] as const)("carries on and logs once when FWMD is %s", async (kind) => {
+    const t = setup(kind);
+    Object.assign(t.state, { chosen: true, markdown: true });
+    await t.link.update();
+    await t.link.update();
+    expect(t.seen.log).toHaveLength(1);
+    expect(t.get()).toBeUndefined();
+  });
+
+  it("connects to both FwmdApi 2 and FwmdApi 1", async () => {
+    for (const kind of ["good", "v1"] as const) {
       const t = setup(kind);
       Object.assign(t.state, { chosen: true, markdown: true });
       await t.link.update();
-      await t.link.update();
-      expect(t.seen.log).toHaveLength(1);
-      expect(t.get()).toBeUndefined();
-    },
-  );
+      expect(t.seen.log).toEqual([]);
+      expect(t.get()).toEqual({ ta: { font: "Noto Sans Tamil" } });
+    }
+  });
 
   it("connects to FWMD installed later, and lets go of one that is removed", async () => {
     const t = setup("good");
