@@ -91,7 +91,7 @@ import { OpenDocuments } from "./open-documents.ts";
 import { connectOpenDocuments, textSourceOf } from "./open-documents-adapter.ts";
 import { openRefusedFile } from "./open-place.ts";
 import { watchPangloss } from "./pangloss-folder.ts";
-import { type PanGlossInfo, PanGlossLocator } from "./pangloss-locator.ts";
+import { PanGlossLocator } from "./pangloss-locator.ts";
 import {
   type ChoiceInput,
   type ChoiceUi,
@@ -135,17 +135,6 @@ const CHOSEN_FOLDER_KEY = "vern.chosenProjectsFolder";
 
 /** What the integration test can observe. */
 export interface VernApi {
-  /** Version of this API shape; 1 is the first. Another extension checks it before using a newer member. */
-  readonly apiVersion: 1;
-  /**
-   * The PanGloss Vern runs: its path, the version the binary reports (`pangloss --version`) and where
-   * it came from. Resolves after any first-use download (one shared download); rejects with an `Error`
-   * whose `reason` is `unsupported`, `download`, `hash-mismatch`, `write`, `version-unreadable` or
-   * `cancelled`. A `vern.pangloss.path` override is version-checked the same way.
-   */
-  getPanGloss(): Promise<PanGlossInfo>;
-  /** Fires when `vern.pangloss.path` changes or a new resolution replaces the path; call `getPanGloss()` again. */
-  readonly onDidChangePanGloss: vscode.Event<void>;
   getProject(): string | undefined;
   /** The index of the open project, undefined until one is opened. */
   getIndex(): ProjectIndex | undefined;
@@ -468,12 +457,9 @@ export function activate(context: vscode.ExtensionContext): VernApi {
   );
 
   const projectChanged = new vscode.EventEmitter<void>();
-  const panGlossChanged = new vscode.EventEmitter<void>();
-  context.subscriptions.push(panGlossChanged);
-  // One resolution at a time, shared by the engine and `getPanGloss()`, so a first-use download runs once.
+  // One resolution at a time, shared by engine callers, so a first-use download runs once.
   const panGloss = new PanGlossLocator({
     resolve: () => locateBinary(context),
-    onChange: () => panGlossChanged.fire(),
   });
   const engineReady = new vscode.EventEmitter<void>();
   context.subscriptions.push(projectChanged, engineReady);
@@ -1840,9 +1826,6 @@ export function activate(context: vscode.ExtensionContext): VernApi {
   syncScoped();
 
   return {
-    apiVersion: 1,
-    getPanGloss: () => panGloss.get(),
-    onDidChangePanGloss: panGlossChanged.event,
     languages,
     projectChoices,
     globalStorage: context.globalStorageUri.fsPath,

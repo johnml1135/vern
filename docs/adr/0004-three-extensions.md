@@ -1,7 +1,7 @@
 # 4. The Guide leaves vern; three extensions
 
 Date: 2026-12-16
-Status: Accepted (owner decision)
+Status: Superseded by [ADR 0007](0007-one-extension-no-motif.md)
 
 ## Context
 

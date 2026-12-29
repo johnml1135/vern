@@ -18,13 +18,9 @@ Terms as docs/design uses them. Terms only, no implementation.
 
 
 
-**Draft**: A set of proposed changes to a project, prepared in Motif. Nothing in the project changes until a person Applies it.
-
-**Apply**: The person's act, in Motif, of accepting a Draft so the change is made. Avoid: "commit", "merge".
-
 **engine**: PanGloss, the parser and checker vern asks for every verdict. Avoid: "backend", "server" for this.
 
-**Added stem**: A stem a person adds for a word the grammar does not recognize, with a word class from the grammar and an optional gloss. A name is an Added stem in a proper-noun class. All of a grammar's Added stems are kept in one roots file, the file handed to Motif. Avoid: "name list", "supplied root", "user dictionary".
+**Added stem**: A stem a person adds for a word the grammar does not recognize, with a word class from the grammar and an optional gloss. A name is an Added stem in a proper-noun class. All of a grammar's Added stems are kept in one workspace roots file under .pangloss/, read by the **engine**. Avoid: "name list", "supplied root", "user dictionary".
 
 ## Lexicon and words
 
@@ -38,7 +34,7 @@ Terms as docs/design uses them. Terms only, no implementation.
 
 **Build a Word**: Making one valid word by choosing a root and then inflectional affixes one at a time (later, by choosing **glosses** and **features**), with the **engine** giving the surface form after each step. It explores the grammar; it does not **collect**. Derivation and compounds are not part of it. Avoid: "word generator".
 
-**collect**: To keep words and data in the workspace for a person to take into Motif, where they may become a **Draft**. vern never changes the **project** or the **grammar pack**. Avoid: "save to the lexicon", "add to the project".
+**collect**: To keep words and data as **workspace inputs** under .pangloss/ for the **engine** to read. vern never changes the **project** or the **grammar pack**. Avoid: "save to the lexicon", "add to the project".
 
 
 **grammar pack**: The compiled **grammar** file the **engine** reads (`.pgpack`). Built from a **project**, never written by vern. Avoid: "pack" alone, "dictionary".
@@ -57,7 +53,7 @@ Terms as docs/design uses them. Terms only, no implementation.
 
 **word list**: A per-language file of **accepted words** and **ignored words** stored in the workspace and read by the **engine** when checking and suggesting. Avoid: "ignore file", "user dictionary".
 
-**accepted word**: A word a person marks as correct in a **word list** — offered by suggestions and counted as known, without a word class or a Motif **Draft** (unlike an **Added stem**). Avoid: "Added stem" (for a flat word without a word class).
+**accepted word**: A word a person marks as correct in a **word list** — offered by suggestions and counted as known, without a word class or roots-file entry (unlike an **Added stem**). Avoid: "Added stem" (for a flat word without a word class).
 
 **ignored word**: A word a person asks not to be flagged in a **word list**, with no claim that it belongs to the language (such as a foreign word or name) — omitted from suggestions and not counted as known. Avoid: "accepted word", "skipped word".
 
