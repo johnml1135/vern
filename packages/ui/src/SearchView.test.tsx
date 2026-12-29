@@ -485,7 +485,8 @@ describe("SearchView", () => {
       outcome,
     });
     expect(screen.getByText(/120 files read, 900 words found, 800 searched/)).toBeTruthy();
-    expect(screen.getByText(/^Partial result so far/)).toBeTruthy();
+    const headline = screen.getByText(/^So far: searched 7 words in 3 files\./).parentElement;
+    expect(headline?.textContent).not.toContain("Partial");
   });
 
   it("says how many word occurrences were not words of the grammar", () => {
