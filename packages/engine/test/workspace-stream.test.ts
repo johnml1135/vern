@@ -3,6 +3,7 @@ import {
   exportSearch,
   type FileCandidate,
   searchFiles,
+  searchMostFrequent,
   searchWorkspaceStream,
   vernacularFilter,
 } from "../src/index.ts";
@@ -304,5 +305,25 @@ describe("the export of a stopped search", () => {
     expect(r.ok && exportSearch(r.value, "tsv").split("\n")[0]).toContain(
       "# Partial: searched 2 of 2 words found in the 1 file read; stopped before the rest were read;",
     );
+  });
+});
+
+describe("searchMostFrequent (#282)", () => {
+  it("fills the word limit with words PanGloss does not ignore, also ones first seen after the cut", async () => {
+    const files = textFiles(["கல் பல் சொல்", "the the the and and and for for for", "நெல் நெல்"]);
+    const { engine } = queryEngine({
+      answer: (w) => ({ answer: /^[a-z]+$/.test(w) ? "ignored" : "used" }),
+    });
+    const r = await searchMostFrequent(
+      (extra) =>
+        searchFiles({ engine }, QUERY, files, {
+          ...extra,
+          limits: { maxWordforms: 3 },
+          batch: 2,
+        }),
+      3,
+    );
+    expect(r.ok && r.value.hits.map((h) => h.wordform)).toEqual(["நெல்", "கல்", "சொல்"]);
+    expect(r.ok && r.value.coverage.words).toEqual({ searched: 3, total: 4 });
   });
 });
