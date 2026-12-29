@@ -278,9 +278,35 @@ export class RichWindow {
   }
 
   async click(at: Point, button: "left" | "right" = "left"): Promise<void> {
-    await this.page.send("Input.dispatchMouseEvent", { type: "mouseMoved", ...at });
+    await this.move(at);
     for (const type of ["mousePressed", "mouseReleased"])
       await this.page.send("Input.dispatchMouseEvent", { type, ...at, button, clickCount: 1 });
+  }
+
+  async move(at: Point): Promise<void> {
+    await this.page.send("Input.dispatchMouseEvent", { type: "mouseMoved", ...at });
+  }
+
+  /** From now on, notes whether the editor's document gets the pointer and an answer to a hover (vern#774). */
+  async watchPointer(): Promise<void> {
+    await this.frame.evaluate(
+      `(() => { const w = document.getElementById('active-frame').contentWindow;
+        if (!w.vernPointer) {
+          for (const type of ['mousemove', 'mousedown'])
+            w.addEventListener(type, () => { w.vernPointer[type] = true; }, true);
+          w.addEventListener('message', (e) => { if (e.data?.type === 'hoverReply') w.vernPointer.hoverReply = e.data.hover ? 'yes' : 'empty'; });
+        }
+        w.vernPointer = { mousemove: false, mousedown: false, hoverReply: 'no' }; })()`,
+    );
+  }
+
+  /** What has arrived since `watchPointer`, as words for a log; no document text. */
+  async pointerSeen(): Promise<string> {
+    return this.frame.evaluate<string>(
+      `(() => { const p = document.getElementById('active-frame').contentWindow.vernPointer;
+        return p ? 'mousemove=' + (p.mousemove ? 'yes' : 'no') + ' mousedown=' + (p.mousedown ? 'yes' : 'no') + ' hoverReply=' + p.hoverReply
+          : 'unknown (the editor was drawn anew)'; })()`,
+    );
   }
 
   async key(key: string, code: number, modifiers = 0): Promise<void> {
