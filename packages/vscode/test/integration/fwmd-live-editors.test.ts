@@ -559,9 +559,19 @@ suite("vern follows FieldWorks Markdown's Rich Text Editor", () => {
     const open = async () => {
       await window.key("Escape", 27);
       // A click puts the caret in the first marked paragraph and gives the Rich editor the focus.
+      // In FWMD v0.10.0+, clicking a marked word also opens its quick-fix menu, which closes and suppresses the hover
+      // tooltip while open; dismiss it before resting the pointer so the hover shows first.
       const first = await window.word(UNKNOWN);
       await window.watchPointer();
       await window.click(first);
+      await until(
+        () => window.shown(".fwmd-quickfix-popover"),
+        "the click quick-fix menu",
+        1_000,
+      ).catch(() => {});
+      await window.key("Escape", 27);
+      await window.move({ x: first.x + 1, y: first.y });
+      await window.move(first);
       // The pointer rests on the marked word until its hover shows: the menu must still be on top (FWMD#81). A pointer
       // event can miss the webview, and nothing starts a hover without another, so it is given again (vern#774).
       let tried = Date.now();
@@ -572,9 +582,10 @@ suite("vern follows FieldWorks Markdown's Rich Text Editor", () => {
           console.log(
             `[integration] hover retry; in the webview since the first click: ${await window.pointerSeen()}`,
           );
+          if (await window.shown(".fwmd-quickfix-popover")) await window.key("Escape", 27);
           const at = await window.word(UNKNOWN);
           await window.move({ x: at.x + 1, y: at.y });
-          await window.click(at);
+          await window.move(at);
           tried = Date.now();
           return false;
         },
