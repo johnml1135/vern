@@ -70,16 +70,32 @@ export interface StreamOptions {
   partialMs?: number;
   /** Words sent together; default `QUERY_CHUNK_WORDS`. */
   batch?: number;
-  /** Filled with the tokens of every distinct word seen (up to four times the word limit), for `searchMostFrequent`. */
-  countWords?: Map<string, number>;
-  /** Filled with the words PanGloss ignored, for `searchMostFrequent`. */
-  ignoredWords?: Set<string>;
-  /** Only these words are admitted past the word limit's gate; the others count as omitted (`searchMostFrequent`'s second pass). */
-  admit?: ReadonlySet<string>;
+  /** Filled with what each lane saw (up to four times the word limit of words in all), for `searchMostFrequent`. */
+  tally?: Map<string | undefined, LaneTally>;
+  /**
+   * `searchMostFrequent`'s second pass, per lane: only `words` are admitted past the word limit's gate, the others
+   * count as omitted; `ignored` are words PanGloss already said are not words of the grammar.
+   */
+  admit?: ReadonlyMap<
+    string | undefined,
+    { words: ReadonlySet<string>; ignored: ReadonlySet<string> }
+  >;
   /** Set by the stream while it runs, for the host to trace shown rows early (#322). */
   control?: StreamControl;
   /** What the host's own limits left out before the candidates were offered; added to the outcome's. */
   omitted?: FileOmissions;
+}
+
+/** What one lane of a first pass leaves for `searchMostFrequent`. */
+export interface LaneTally {
+  /** Tokens of each distinct word. */
+  counts: Map<string, number>;
+  /** Words already answered, and among them or since, the ones PanGloss ignored. */
+  seen: ReadonlySet<string>;
+  ignored: Set<string>;
+  /** The grammar refused the query: its words are never searched and take no place under the limit. */
+  refused: boolean;
+  ask(words: string[]): ReturnType<WorkspaceDeps["engine"]["queryWords"]>;
 }
 
 /**
@@ -180,7 +196,22 @@ async function runStream(
   const readErrors: ReadError[] = [];
   const problemFiles = new Set<string>();
   const lanes = new Map<string | undefined, Lane>();
-  for (const l of source.initial ?? []) lanes.set(l.project, l);
+  /** Words counted into `opts.tally`, over all lanes. */
+  let counted = 0;
+  function open(lane: Lane): void {
+    if (lanes.has(lane.project)) return;
+    lanes.set(lane.project, lane);
+    for (const w of opts.admit?.get(lane.project)?.ignored ?? []) lane.ignored.add(w);
+    opts.tally?.set(lane.project, {
+      counts: new Map(),
+      seen: lane.seen,
+      ignored: lane.ignored,
+      refused: false,
+      ask: (words) =>
+        lane.deps.engine.queryWords(query, words, opts.signal ? { signal: opts.signal } : {}),
+    });
+  }
+  for (const l of source.initial ?? []) open(l);
   let files = 0;
   let read = 0;
   /** Words admitted and not ignored, over all lanes: what the wordform limit counts. */
@@ -308,7 +339,6 @@ async function runStream(
     lane.pending.delete(w);
     if (row.answer === "ignored") {
       lane.ignored.add(w);
-      opts.ignoredWords?.add(w);
       lane.prescreened += places.count;
       distinct--;
       return;
@@ -350,7 +380,11 @@ async function runStream(
         if (!source.routed || r.error.code !== "query_refused") return r;
         // Another project's entry is unknown to this grammar: it has no hits here, and the outcome says so.
         lane.refused = r.error.message;
+        const t = opts.tally?.get(lane.project);
+        if (t) t.refused = true;
         lane.unsearched += lane.pending.size;
+        // They take no place under the word limit.
+        distinct -= lane.pending.size;
         lane.pending.clear();
         return done;
       }
@@ -395,9 +429,11 @@ async function runStream(
     found: Awaited<ReturnType<typeof findWordformsIn>>["wordforms"],
   ): Promise<Result<void>> {
     for (const [w, f] of found) {
-      const counts = opts.countWords;
-      if (counts && (counts.has(w) || counts.size < limits.maxWordforms * 4))
+      const counts = opts.tally?.get(lane.project)?.counts;
+      if (counts && (counts.has(w) || counted < limits.maxWordforms * 4)) {
+        if (!counts.has(w)) counted++;
         counts.set(w, (counts.get(w) ?? 0) + f.count);
+      }
       const hit = lane.hits.get(w);
       if (hit) {
         hit.occurrenceCount += f.count;
@@ -433,7 +469,7 @@ async function runStream(
       if (
         distinct >= limits.maxWordforms ||
         lane.omitted.has(w) ||
-        (opts.admit && !opts.admit.has(w))
+        (opts.admit && !opts.admit.get(lane.project)?.words.has(w))
       ) {
         lane.truncated += f.count;
         lane.omitted.add(w);
@@ -504,7 +540,7 @@ async function runStream(
     }
     files++;
     for (const lane of chosen.value) {
-      if (!lanes.has(lane.project)) lanes.set(lane.project, lane);
+      open(lane);
       const found = await findWordformsIn([e], {
         segmenter: inBackground<"segment">(lane.deps.engine),
         maxOccurrences: STREAM_MAX_OCCURRENCES,
@@ -661,29 +697,69 @@ export async function searchWorkspaceStreamRouted(
   return runStream(source, query, candidates, opts);
 }
 
+/** The `max` most frequent words (ties by the word) PanGloss does not ignore, per lane; undefined on a cancel. */
+async function mostFrequent(
+  tally: ReadonlyMap<string | undefined, LaneTally>,
+  max: number,
+): Promise<Result<NonNullable<StreamOptions["admit"]> | undefined>> {
+  const admit = new Map<string | undefined, { words: Set<string>; ignored: Set<string> }>();
+  const ranked: { project: string | undefined; t: LaneTally; w: string; n: number }[] = [];
+  for (const [project, t] of tally) {
+    admit.set(project, { words: new Set(), ignored: t.ignored });
+    for (const [w, n] of t.counts) ranked.push({ project, t, w, n });
+  }
+  ranked.sort((a, b) => b.n - a.n || (a.w < b.w ? -1 : a.w > b.w ? 1 : 0));
+  let kept = 0;
+  for (let i = 0; i < ranked.length && kept < max; ) {
+    const next = ranked.slice(i, i + Math.min(QUERY_CHUNK_WORDS, max - kept));
+    i += next.length;
+    for (const t of tally.values()) {
+      // A word the first pass left out was never sent, so whether PanGloss ignores it is not known yet.
+      const unknown = next
+        .filter((x) => x.t === t && !t.refused && !t.seen.has(x.w) && !t.ignored.has(x.w))
+        .map((x) => x.w);
+      if (unknown.length === 0) continue;
+      const r = await t.ask(unknown);
+      if (!r.ok) {
+        if (r.error.code === "cancelled") return { ok: true, value: undefined };
+        if (r.error.code !== "query_refused") return r;
+        t.refused = true;
+        continue;
+      }
+      if (r.value.cancelled) return { ok: true, value: undefined };
+      for (const row of r.value.rows) if (row.answer === "ignored") t.ignored.add(row.wordform);
+    }
+    for (const x of next) {
+      if (x.t.ignored.has(x.w) || x.t.refused) continue;
+      admit.get(x.project)?.words.add(x.w);
+      kept++;
+    }
+  }
+  // A refused lane's words are all let in, so the second pass is refused too and says so.
+  for (const [project, t] of tally)
+    if (t.refused) for (const w of t.counts.keys()) admit.get(project)?.words.add(w);
+  return { ok: true, value: admit };
+}
+
 /**
  * A search that, when the word limit cuts words, keeps the most frequent ones instead of the first in file order
  * (#282). `run` is one search over the same files with the extra options given (it must build its candidates afresh
- * each call). The first pass counts every word; only when it was cut, a second pass admits the `maxWordforms`
- * most frequent words PanGloss did not ignore (ties by the word). So the common case costs one pass and the capped
- * one costs two. A second pass stopped before it covered what the first did gives the first's answer.
+ * each call). The first pass counts every word; only when it was cut, PanGloss is asked about the counted words in
+ * order of frequency until `maxWordforms` of them are words it does not ignore, and a second pass reads the files
+ * again for those. So the common case costs one pass and the capped one costs two. A second pass stopped before it
+ * covered what the first did gives the first's answer.
  */
 export async function searchMostFrequent(
-  run: (
-    extra: Pick<StreamOptions, "countWords" | "ignoredWords" | "admit">,
-  ) => Promise<Result<WorkspaceOutcome>>,
+  run: (extra: Pick<StreamOptions, "tally" | "admit">) => Promise<Result<WorkspaceOutcome>>,
   maxWordforms: number = DEFAULT_SEARCH_LIMITS.maxWordforms,
 ): Promise<Result<WorkspaceOutcome>> {
-  const counts = new Map<string, number>();
-  const ignored = new Set<string>();
-  const first = await run({ countWords: counts, ignoredWords: ignored });
+  const tally = new Map<string | undefined, LaneTally>();
+  const first = await run({ tally });
   if (!first.ok || first.value.truncated === 0 || first.value.coverage.stopped) return first;
-  const top = [...counts]
-    .filter(([w]) => !ignored.has(w))
-    .sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0))
-    .slice(0, maxWordforms)
-    .map(([w]) => w);
-  const second = await run({ admit: new Set(top) });
+  const top = await mostFrequent(tally, maxWordforms);
+  if (!top.ok) return top;
+  if (!top.value) return first;
+  const second = await run({ admit: top.value });
   return second.ok &&
     second.value.coverage.stopped &&
     second.value.wordforms < first.value.wordforms
