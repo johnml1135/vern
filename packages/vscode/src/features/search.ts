@@ -464,6 +464,7 @@ export function register(context: vscode.ExtensionContext, deps: SearchDeps): Se
               { ...shared, ...extra, onUnrouted: (path, n) => unrouted.set(path, n) },
             ),
           limits.maxWordforms,
+          shared.onProgress,
         );
         showUnrouted();
         return finish(r);
@@ -487,6 +488,7 @@ export function register(context: vscode.ExtensionContext, deps: SearchDeps): Se
             },
           ),
         limits.maxWordforms,
+        shared.onProgress,
       );
       return finish(r);
     },
