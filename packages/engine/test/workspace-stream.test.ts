@@ -446,3 +446,18 @@ describe("searchMostFrequent while choosing", () => {
     });
   });
 });
+
+describe("a cancel while the last file's words are asked (vern#776)", () => {
+  it.each([
+    [1, false],
+    [2, true],
+  ])("with %i file(s) says files were left unread: %s", async (count, unreadFiles) => {
+    const ctl = new AbortController();
+    const { engine } = queryEngine({ onChunk: () => ctl.abort() });
+    const r = await searchFiles({ engine }, QUERY, textFiles([`${GO} வா`, "மரம்"].slice(0, count)), {
+      signal: ctl.signal,
+      batch: 2,
+    });
+    expect(r.ok && r.value.coverage.stopped).toEqual({ unreadFiles });
+  });
+});
