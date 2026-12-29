@@ -559,9 +559,28 @@ suite("vern follows FieldWorks Markdown's Rich Text Editor", () => {
     const open = async () => {
       await window.key("Escape", 27);
       // A click puts the caret in the first marked paragraph and gives the Rich editor the focus.
-      await window.click(await window.word(UNKNOWN));
-      // The pointer rests on the marked word until its hover shows: the menu must still be on top (FWMD#81).
-      await until(() => window.shown(".fwmd-tooltip"), "the hover of the marked word", 20_000);
+      const first = await window.word(UNKNOWN);
+      await window.watchPointer();
+      await window.click(first);
+      // The pointer rests on the marked word until its hover shows: the menu must still be on top (FWMD#81). A pointer
+      // event can miss the webview, and nothing starts a hover without another, so it is given again (vern#774).
+      let tried = Date.now();
+      await until(
+        async () => {
+          if (await window.shown(".fwmd-tooltip")) return true;
+          if (Date.now() - tried < 4000) return false;
+          console.log(
+            `[integration] hover retry; in the webview since the first click: ${await window.pointerSeen()}`,
+          );
+          const at = await window.word(UNKNOWN);
+          await window.move({ x: at.x + 1, y: at.y });
+          await window.click(at);
+          tried = Date.now();
+          return false;
+        },
+        "the hover of the marked word",
+        20_000,
+      );
       let seen: string[] = [];
       return until(async () => {
         await window.key("Escape", 27);
