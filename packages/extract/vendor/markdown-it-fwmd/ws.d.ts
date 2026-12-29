@@ -21,6 +21,16 @@ export interface ResolvedWs {
 }
 /** Parses a keyboard value: `keyman:<id>` (id is [a-z0-9_]+) or `system:<layout>` (opaque, non-empty). */
 export declare function parseKeyboard(value: string): KeyboardRef | undefined;
+/**
+ * Formats a BCP 47 language tag in RFC 5646 canonical case: lowercase language, variants and private-use/extension
+ * subtags; titlecase 4-letter script subtag; uppercase 2-letter region subtag (UN M.49 digits stay as written).
+ */
+export declare function canonicalizeBcp47(tag: string): string;
+/**
+ * The script of a BCP 47 tag: the one written in it, else the likely script of its language and region, else of its
+ * language. Undefined when neither says (an unknown language, or a private-use tag).
+ */
+export declare function scriptOfTag(tag: string): string | undefined;
 export type WsMatchReason = 'exact' | 'implied-script' | 'region-ignored';
 export interface WsMatch {
     /** The matched id, as given; absent when nothing matches. */

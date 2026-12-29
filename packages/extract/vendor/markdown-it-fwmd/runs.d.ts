@@ -4,7 +4,7 @@ import { WsProps } from './ws.js';
 import { type OpenItem } from './positions.js';
 export type { OpenItem } from './positions.js';
 export type { Diagnostic } from './check.js';
-export type RunKind = 'prose' | 'tx' | 'mb' | 'ge' | 'ps' | 'ft' | 'lt' | 'nt';
+export type RunKind = 'prose' | 'tx' | 'mb' | 'lc' | 'ge' | 'ps' | 'wg' | 'wc' | 'ft' | 'lt' | 'nt';
 export interface Run {
     /** The text, with entities and escapes decoded. A line break is `\n`. */
     text: string;
@@ -29,6 +29,21 @@ export interface Run {
      */
     group: number;
 }
+export interface SourceRange {
+    /** UTF-16 offsets in the file of the source that writes the stretch of text. */
+    from: number;
+    to: number;
+    /**
+     * Whether writing other text over `from`..`to` changes only those characters. False when the range also holds
+     * markup or line prefixes (`ki**tap**lar`), or when the stretch cuts a character, an entity or a CRLF in two.
+     */
+    replaceable: boolean;
+}
+/**
+ * The source of `run.text.slice(from, to)`, such as a word found in the run. An entity or an escape counts whole.
+ * Null when the stretch is empty or not in the text, or holds a character whose position is not known.
+ */
+export declare function sourceRange(run: Pick<Run, 'map' | 'text'>, from: number, to: number): SourceRange | null;
 export interface DocContext {
     /** Whether FWMD syntax is read. */
     fwmd: boolean;

@@ -1,4 +1,4 @@
-// markdown-it-fwmd/runs (+ fwmdSyntax, matchWritingSystem) of johnml1135/Fieldworks-Markdown at c3f23402e3658351d006877b232e8f76e80b2763. MIT; see LICENSE.
+// markdown-it-fwmd/runs (+ fwmdSyntax, matchWritingSystem) of johnml1135/Fieldworks-Markdown at b22bdb99d8b2a2cfad73d4a0281b9c0d9f9cb40c. MIT; see LICENSE.
 // Built by scripts/vendor-fwmd-runs.mjs. Do not edit.
 var __create = Object.create;
 var __defProp = Object.defineProperty;
@@ -155,10 +155,13 @@ function splitFrontMatter(src) {
 }
 
 // src/gloss-tiers.ts
-var KNOWN = /* @__PURE__ */ new Set(["tx", "mb", "ge", "ps", "sn", "ft", "lt", "nt"]);
-var SINGLE = /* @__PURE__ */ new Set(["tx", "mb", "ge", "ps", "sn"]);
+var KNOWN = /* @__PURE__ */ new Set(["tx", "mb", "lc", "ge", "ps", "wg", "wc", "ap", "wa", "am", "ms", "sn", "ft", "lt", "nt"]);
+var SINGLE = /* @__PURE__ */ new Set(["tx", "mb", "lc", "ge", "ps", "wg", "wc", "ap", "wa", "am", "ms", "sn"]);
+var NO_LANG = /* @__PURE__ */ new Set(["ap", "wa", "am", "ms", "sn"]);
+var GUID_TIERS = /* @__PURE__ */ new Set(["wa", "am", "ms", "sn"]);
+var APPROVAL = /* @__PURE__ */ new Set(["approved", "unapproved", "parser", "none", "*"]);
 var GUID = /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/;
-var VERNACULAR = /* @__PURE__ */ new Set(["tx", "mb"]);
+var VERNACULAR = /* @__PURE__ */ new Set(["tx", "mb", "lc"]);
 function validTag(tag) {
   return /^(?:[A-Za-z]{2,3}(?:-[A-Za-z0-9]{1,8})*|[xX](?:-[A-Za-z0-9]{1,8})+)$/.test(tag);
 }
@@ -203,11 +206,11 @@ function readGlossTiers(text, defaults = {}, fenceLine = 0, diag) {
       failLine("unknown-tier", "fwmd.gloss.unknown-tier", lineno, "unknown tier marker \\" + mk, { raw, start: 0, end: 3 });
       return;
     }
-    if (mk === "sn" && tag !== null) {
-      failLine("bad-line", "fwmd.gloss.bad-line", lineno, "\\sn takes no language suffix", firstTok);
+    if (NO_LANG.has(mk) && tag !== null) {
+      failLine("bad-line", "fwmd.gloss.bad-line", lineno, `\\${mk} takes no language suffix`, firstTok);
       return;
     }
-    if (mk === "sn") {
+    if (GUID_TIERS.has(mk)) {
       const tokRe = /\S+/g;
       tokRe.lastIndex = 3;
       for (let tm = tokRe.exec(raw); tm; tm = tokRe.exec(raw)) {
@@ -216,7 +219,21 @@ function readGlossTiers(text, defaults = {}, fenceLine = 0, diag) {
             "bad-guid",
             "fwmd.gloss.bad-guid",
             lineno,
-            "\\sn: not a GUID or *: " + tm[0],
+            `\\${mk}: not a GUID or *: ` + tm[0],
+            { raw, start: tm.index, end: tm.index + tm[0].length }
+          );
+        }
+      }
+    } else if (mk === "ap") {
+      const tokRe = /\S+/g;
+      tokRe.lastIndex = 3;
+      for (let tm = tokRe.exec(raw); tm; tm = tokRe.exec(raw)) {
+        if (!APPROVAL.has(tm[0])) {
+          failLine(
+            "bad-approval",
+            "fwmd.gloss.bad-approval",
+            lineno,
+            "\\ap: not approved, unapproved, parser, none or *: " + tm[0],
             { raw, start: tm.index, end: tm.index + tm[0].length }
           );
         }
@@ -232,7 +249,7 @@ function readGlossTiers(text, defaults = {}, fenceLine = 0, diag) {
       invalid = true;
     } else if (tag !== null) {
       diag?.declared(tag, lineno, tagTok);
-    } else if (mk !== "sn" && !dflt) {
+    } else if (!NO_LANG.has(mk) && !dflt) {
       err(
         "fwmd.gloss.missing-lang",
         lineno,
@@ -313,6 +330,17 @@ function alignGloss(tiers, fenceLine, diag) {
   if (by.sn && !by.mb) {
     return fail("missing-tier", "fwmd.gloss.missing-tier", by.sn.line, "\\sn needs \\mb and \\ge: it aligns to the morphemes", by.sn.where);
   }
+  for (const mk of ["lc", "am", "ms"]) {
+    if (by[mk] && !by.mb) {
+      return fail(
+        "missing-tier",
+        "fwmd.gloss.missing-tier",
+        by[mk].line,
+        `\\${mk} needs \\mb and \\ge: it aligns to the morphemes`,
+        by[mk].where
+      );
+    }
+  }
   if (by.mb) {
     g.mbwords = wordsOfLine(by.mb.text);
     g.gewords = wordsOfLine(by.ge.text);
@@ -351,9 +379,9 @@ function alignGloss(tiers, fenceLine, diag) {
     }
     const geErr = mismatch(by.ge, "\\ge", g.gewords);
     if (geErr) return geErr;
+    const nmorph = g.mbwords.reduce((n, w) => n + w.length, 0);
     if (by.sn) {
       g.snmorphs = by.sn.text.split(/\s+/).filter(Boolean);
-      const nmorph = g.mbwords.reduce((n, w) => n + w.length, 0);
       if (g.snmorphs.length !== nmorph) {
         return fail(
           "misaligned",
@@ -367,6 +395,47 @@ function alignGloss(tiers, fenceLine, diag) {
     if (g.pswords) {
       const psErr = mismatch(by.ps, "\\ps", g.pswords);
       if (psErr) return psErr;
+    }
+    const flatMorphs = [
+      ["lc", "lcmorphs", "entries"],
+      ["am", "ammorphs", "allomorphs"],
+      ["ms", "msmorphs", "MSAs"]
+    ];
+    for (const [mk, field, noun] of flatMorphs) {
+      if (by[mk]) {
+        const toks = by[mk].text.split(/\s+/).filter(Boolean);
+        g[field] = toks;
+        if (toks.length !== nmorph) {
+          return fail(
+            "misaligned",
+            "fwmd.gloss.misaligned",
+            by[mk].line,
+            `\\${mk} has ${toks.length} ${noun}, \\mb has ${nmorph} morphemes`,
+            by[mk].where
+          );
+        }
+      }
+    }
+  }
+  const wordTiers = [
+    ["wg", "wgwords", "words"],
+    ["wc", "wcwords", "words"],
+    ["ap", "apwords", "words"],
+    ["wa", "wawords", "analyses"]
+  ];
+  for (const [mk, field, noun] of wordTiers) {
+    if (by[mk]) {
+      const toks = by[mk].text.split(/\s+/).filter(Boolean);
+      g[field] = toks;
+      if (toks.length !== g.txwords.length) {
+        return fail(
+          "misaligned",
+          "fwmd.gloss.misaligned",
+          by[mk].line,
+          `\\${mk} has ${toks.length} ${noun}, \\tx has ${g.txwords.length}`,
+          by[mk].where
+        );
+      }
     }
   }
   return { ok: true, gloss: g };
@@ -560,20 +629,55 @@ function likelyScript(lang, region = "") {
   const l = lang.toLowerCase();
   return (/^([a-z]{2}|\d{3})$/i.test(region) ? likely.get(`${l}-${region.toUpperCase()}`) : void 0) ?? likely.get(l);
 }
-function scriptOf(tag) {
+function canonicalizeBcp47(tag) {
   const parts = tag.split("-");
-  if (parts[0].toLowerCase() === "x") return { ipa: false };
-  let script;
-  let ipa = false;
-  for (let i = 1; i < parts.length; i++) {
-    const p = parts[i];
+  let inSingleton = false;
+  let seenScript = false;
+  let seenRegion = false;
+  let seenVariant = false;
+  return parts.map((raw, i) => {
+    const low = raw.toLowerCase();
+    if (i === 0) {
+      if (low === "x") inSingleton = true;
+      return low;
+    }
+    if (inSingleton) return low;
+    if (low.length === 1) {
+      inSingleton = true;
+      return low;
+    }
+    if (!seenScript && !seenRegion && !seenVariant && /^[a-z]{4}$/.test(low)) {
+      seenScript = true;
+      return low[0].toUpperCase() + low.slice(1);
+    }
+    if (!seenRegion && !seenVariant && /^[a-z]{2}$/.test(low)) {
+      seenRegion = true;
+      return low.toUpperCase();
+    }
+    if (!seenRegion && !seenVariant && /^\d{3}$/.test(low)) {
+      seenRegion = true;
+      return low;
+    }
+    seenVariant = true;
+    return low;
+  }).join("-");
+}
+function scriptOfTag(tag) {
+  const parts = tag.split("-");
+  if (parts[0].toLowerCase() === "x") return void 0;
+  for (const p of parts.slice(1)) {
     if (p.toLowerCase() === "x") break;
-    if (!script && /^[A-Za-z]{4}$/.test(p)) script = p[0].toUpperCase() + p.slice(1).toLowerCase();
-    else if (p.toLowerCase() === "fonipa") ipa = true;
+    if (/^[A-Za-z]{4}$/.test(p)) return p[0].toUpperCase() + p.slice(1).toLowerCase();
   }
-  if (script && /^Qa[ab][a-x]$/i.test(script)) return { ipa };
-  if (!script) script = likelyScript(parts[0], parts[1]);
-  return { script, ipa };
+  return likelyScript(parts[0], parts[1]);
+}
+function scriptOf(tag) {
+  const parts = tag.toLowerCase().split("-");
+  if (parts[0] === "x") return { ipa: false };
+  const end = parts.indexOf("x");
+  const ipa = parts.slice(1, end < 0 ? void 0 : end).includes("fonipa");
+  const script = scriptOfTag(tag);
+  return { script: script && /^Qa[ab][a-x]$/i.test(script) ? void 0 : script, ipa };
 }
 function tagParts(tag) {
   const p = tag.toLowerCase().split("-");
@@ -1628,23 +1732,38 @@ function noteSyntax(md) {
   } catch {
     md.core.ruler.after("inline", "fwmd_nested_notes", nestedReferences);
   }
+  const esc = (s) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+  const prefixOf = (tok) => {
+    const p = tok.meta?.idPrefix;
+    return p ? esc(p) : "";
+  };
   const rules = md.renderer.rules;
   rules.fwmd_note_open = rules.fwmd_note_close = () => "";
   rules.fwmd_note_ref = (tokens, i) => {
     const { n, body, dropped } = tokens[i].meta;
     if (dropped || !n) return "";
-    const id = body ? ` id="fnref${n}"` : "";
-    return `<a href="#fn${n}" class="footnote-ref"${id} role="doc-noteref"><sup>${n}</sup></a>`;
+    const prefix = prefixOf(tokens[i]);
+    const id = body ? ` id="${prefix}fnref${n}"` : "";
+    return `<a href="#${prefix}fn${n}" class="footnote-ref"${id} role="doc-noteref"><sup>${n}</sup></a>`;
   };
-  rules.fwmd_notes_open = () => '<section id="footnotes" class="footnotes footnotes-end-of-document" role="doc-endnotes">\n<hr>\n<ol>\n';
+  rules.fwmd_notes_open = (tokens, i) => `<section id="${prefixOf(tokens[i])}footnotes" class="footnotes footnotes-end-of-document" role="doc-endnotes">
+<hr>
+<ol>
+`;
   rules.fwmd_notes_close = () => "</ol>\n</section>\n";
-  rules.fwmd_note_item_open = (tokens, i) => `<li id="fn${tokens[i].meta.n}">
+  rules.fwmd_note_item_open = (tokens, i) => `<li id="${prefixOf(tokens[i])}fn${tokens[i].meta.n}">
 `;
   rules.fwmd_note_item_close = () => "</li>\n";
-  rules.fwmd_note_back = (tokens, i) => `<a href="#fnref${tokens[i].meta.n}" class="footnote-back" role="doc-backlink">↩︎</a>`;
+  rules.fwmd_note_back = (tokens, i) => `<a href="#${prefixOf(tokens[i])}fnref${tokens[i].meta.n}" class="footnote-back" role="doc-backlink">↩︎</a>`;
 }
 
 // src/plugin.ts
+function normalizeWsMap(map) {
+  if (!map) return void 0;
+  const out = {};
+  for (const [k, v] of Object.entries(map)) out[k.toLowerCase()] = v;
+  return out;
+}
 function resolveDirFont(ctx, tag) {
   const r = resolveWs(ctx.ws, tag, ctx.hostWs);
   return { dir: r.direction, font: r.font };
@@ -1665,16 +1784,19 @@ var cssFont = (s) => s.replace(/[\u0000-\u001f\u007f'"\\;<>&{}]/g, "");
 var FALLBACK = {
   tx: "vernacular",
   mb: "vernacular",
+  lc: "vernacular",
   ge: "analysis",
   ps: "analysis",
-  sn: "analysis",
+  wg: "analysis",
+  wc: "analysis",
   ft: "analysis",
   lt: "analysis",
   nt: "analysis"
 };
 function tierTag(ctx, t) {
   if (t.invalid) return void 0;
-  return t.tag || ctx[FALLBACK[t.marker]];
+  const kind = FALLBACK[t.marker];
+  return t.tag || (kind ? ctx[kind] : void 0);
 }
 var OPEN = /^(:{3,})\s*(?:\{(.*)\}|([^\s{}:](?:[^\s{}]|(?<=[\])])\{)*))\s*$/;
 var CLOSER = /^[ \t>]*:{3,}[ \t]*$/;
@@ -1869,7 +1991,7 @@ function hiddenOpenersRule(state, startLine, endLine, silent) {
   state.line = next;
   return true;
 }
-function resolveToken(ctx, tok) {
+function resolveToken(ctx, tok, canonicalizeLang = false) {
   const cls = (tok.attrGet("class") || "").split(/\s+/).filter(Boolean);
   const hasV = cls.includes("v");
   const hasA = cls.includes("a");
@@ -1891,7 +2013,7 @@ function resolveToken(ctx, tok) {
     drop("a");
   }
   if (!tag || !validTag(tag)) return;
-  tok.attrSet("lang", tag);
+  tok.attrSet("lang", canonicalizeLang ? canonicalizeBcp47(tag) : tag);
   const { dir, font } = resolveDirFont(ctx, tag);
   if (dir && tok.attrGet("dir") === null) tok.attrSet("dir", dir);
   if (font) {
@@ -1915,13 +2037,13 @@ function letter(i) {
 function frontMatterRule(state) {
   const src = stripBom(state.src);
   state.src = src;
+  const env = state.env;
+  const callerHostWs = normalizeWsMap(env.fwmd?.hostWs);
   const { meta, body, lines } = splitFrontMatter(src);
-  if (!meta) {
-    state.env.fwmd = { ws: {}, offset: 0 };
-    return;
-  }
-  state.src = body;
-  state.env.fwmd = readMeta(meta, lines);
+  const ctx = meta ? readMeta(meta, lines) : { ws: {}, offset: 0 };
+  if (callerHostWs) ctx.hostWs = callerHostWs;
+  if (meta) state.src = body;
+  env.fwmd = ctx;
 }
 var isTableTag = (state, line) => state.md.options.html && inTable(state) && state.sCount[line] - state.blkIndent < 4 && htmlBlock(lineText(state, line), false) === HTML_BLOCKS.length - 1;
 function endBeforeCloser(md, name, first, alt) {
@@ -2379,20 +2501,37 @@ function checkTokens(tokens, ctx, srcLines, whole) {
     return reason !== void 0 && reason !== "region-ignored";
   };
   const wsIds = Object.keys(ctx.ws);
+  const hostWsIds = ctx.hostWs ? Object.keys(ctx.hostWs) : [];
   const declared = (tag, line, at) => {
     const m = matchWritingSystem(tag, wsIds);
     if (m.reason === "region-ignored") {
-      report(
-        "info",
-        "fwmd.ws.region-ignored",
-        line,
-        `writing system ${tag} uses the font, direction and keyboard of ${m.id}`,
-        void 0,
-        at
-      );
+      const hm = hostWsIds.length ? matchWritingSystem(tag, hostWsIds) : void 0;
+      if (!hm || hm.reason === "region-ignored" || hm.id === void 0) {
+        report(
+          "info",
+          "fwmd.ws.region-ignored",
+          line,
+          `writing system ${tag} uses the font, direction and keyboard of ${m.id}`,
+          void 0,
+          at
+        );
+      }
     } else if (m.id === void 0 && wsIds.length > 0 && !same2(tag, ctx.vernacular) && !same2(tag, ctx.analysis)) {
-      const near = m.nearMisses.length ? ` (not used for it: ${m.nearMisses.join(", ")})` : "";
-      report("warning", "fwmd.ws.undeclared", line, `writing system ${tag} is not in writing-systems${near}`, void 0, at);
+      const hm = hostWsIds.length ? matchWritingSystem(tag, hostWsIds) : void 0;
+      if (hm?.reason === "region-ignored") {
+        report(
+          "info",
+          "fwmd.ws.region-ignored",
+          line,
+          `writing system ${tag} uses the font, direction and keyboard of ${hm.id}`,
+          void 0,
+          at
+        );
+      } else if (!hm || hm.id === void 0) {
+        const misses = [.../* @__PURE__ */ new Set([...m.nearMisses, ...hm?.nearMisses || []])].sort();
+        const near = misses.length ? ` (not used for it: ${misses.join(", ")})` : "";
+        report("warning", "fwmd.ws.undeclared", line, `writing system ${tag} is not in writing-systems${near}`, void 0, at);
+      }
     }
   };
   const diag = {
@@ -2665,6 +2804,7 @@ function checkTokens(tokens, ctx, srcLines, whole) {
       } else if (c.type === "link_open") {
         const block = attrBlockOf(c, region, where);
         const f = mk({ region });
+        resolve2(c, line, block ? { block, region } : {});
         const d = destOf(c, region, where);
         const dest = d ? d.text : "";
         const guid = c.attrGet("guid");
@@ -2713,6 +2853,25 @@ function checkTokens(tokens, ctx, srcLines, whole) {
 }
 
 // src/runs.ts
+function sourceRange(run, from, to) {
+  const halves = (at) => (run.text.codePointAt(at - 1) ?? 0) > 65535;
+  let start = -1;
+  let end = -1;
+  let covered = from;
+  let replaceable = !halves(from) && !halves(to);
+  for (const [index, source, length, size] of run.map) {
+    if (index + length <= from || index >= to) continue;
+    if (source < 0) return null;
+    const literal = length === size;
+    const at = literal ? source + Math.max(0, from - index) : source;
+    if (start < 0) start = at;
+    else if (at !== end) replaceable = false;
+    if (!literal && (from > index || to < index + length)) replaceable = false;
+    end = literal ? source + Math.min(length, to - index) : source + size;
+    covered = Math.min(to, index + length);
+  }
+  return from >= 0 && from < to && covered === to && start >= 0 ? { from: start, to: end, replaceable } : null;
+}
 function readContext(head, options = {}) {
   const on = options.fwmd ?? true;
   const { meta, body } = splitFrontMatter(head);
@@ -3024,7 +3183,7 @@ function emitInline(p, token, where, ctx, lang, fallback) {
       p.builder.break();
       continue;
     }
-    if (t.type === "span_open" && ctx) resolveToken(ctx, t);
+    if ((t.type === "span_open" || t.type === "link_open") && ctx) resolveToken(ctx, t);
     if (t.nesting === 1) langs.push(ownLang(t, langs[langs.length - 1]));
     else if (t.nesting === -1) {
       if (langs.length > 1) langs.pop();
@@ -3061,7 +3220,7 @@ function emitGloss(p, token, lines, ctx, lang) {
     from += part.length + 1;
   });
   for (const tier of readGlossTiers(content, ctx).tiers) {
-    if (tier.marker === "sn" || !tier.text) continue;
+    if (NO_LANG.has(tier.marker) || !tier.text) continue;
     const at = tier.line - 1;
     const start = starts[at] + tier.textStart;
     const line = lines[token.map[0] + 1 + at];
@@ -3197,5 +3356,6 @@ export {
   readBlockSteps,
   readContext,
   readDefinitions,
+  sourceRange,
   updateCuts
 };
