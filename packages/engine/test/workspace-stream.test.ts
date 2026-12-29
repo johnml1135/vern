@@ -3,11 +3,12 @@ import {
   exportSearch,
   type FileCandidate,
   searchFiles,
+  searchFilesRouted,
   searchMostFrequent,
   searchWorkspaceStream,
   vernacularFilter,
 } from "../src/index.ts";
-import { GO, member, QUERY, queryEngine } from "./query-engine.ts";
+import { GO, member, QUERY, type QueryEngineHooks, queryEngine } from "./query-engine.ts";
 
 const tamilVern = () => vernacularFilter(["ta"], () => ({ default: "ta" }));
 const SUFFIXES = ["கிறான்", "ந்தான்", "வதற்காக", "ல்ல", "வோம்", "ல்லுங்கள்"];
@@ -325,5 +326,123 @@ describe("searchMostFrequent (#282)", () => {
     );
     expect(r.ok && r.value.hits.map((h) => h.wordform)).toEqual(["நெல்", "கல்", "சொல்"]);
     expect(r.ok && r.value.coverage.words).toEqual({ searched: 3, total: 4 });
+  });
+});
+
+const latinIgnored: QueryEngineHooks["answer"] = (w) => ({
+  answer: /^[a-z]+$/.test(w) ? "ignored" : "used",
+});
+
+describe("searchMostFrequent with a project whose grammar refuses the query (vern#776)", () => {
+  const good = () => queryEngine({ answer: latinIgnored }).engine;
+  const refusing = () => ({
+    ...good(),
+    queryWords: async () => ({
+      ok: false as const,
+      error: { code: "query_refused", message: "no such entry" },
+    }),
+  });
+  const file = (path: string, text: string) => ({ path, text, languageId: "plaintext" });
+  const hindi = file("h.txt", "घर पानी");
+  const tamil = [file("t0.txt", "கல் பல்"), file("t1.txt", "சொல் சொல் நெல் நெல் வீடு வீடு")];
+
+  it.each([
+    ["first", [hindi, ...tamil]],
+    ["last", [...tamil, hindi]],
+  ])("gives its words no place and names it, read %s", async (_name, files) => {
+    const tam = good();
+    const oth = refusing();
+    const r = await searchMostFrequent(
+      (extra) =>
+        searchFilesRouted(
+          {
+            catalog: [
+              { project: "tam", vernacular: ["ta"] },
+              { project: "oth", vernacular: ["hi"] },
+            ],
+            sources: (f) => ({ default: f.path.startsWith("h") ? "hi" : "ta" }),
+            depsFor: async (p) => ({ ok: true, value: { engine: p === "tam" ? tam : oth } }),
+          },
+          QUERY,
+          files,
+          { ...extra, limits: { maxWordforms: 3 } },
+        ),
+      3,
+    );
+    expect(r.ok && r.value.hits.map((h) => h.wordform)).toEqual(["சொல்", "நெல்", "வீடு"]);
+    expect(r.ok && r.value.coverage.words).toEqual({ searched: 3, total: 7 });
+    expect(r.ok && r.value.refused).toEqual([{ project: "oth", message: "no such entry" }]);
+  });
+
+  it("asks a project none of whose words came up while choosing, so it is named", async () => {
+    const tam = good();
+    const oth = refusing();
+    const many = Array.from({ length: 600 }, (_, i) => `க${"அ".repeat(i)}`).join(" ");
+    const r = await searchMostFrequent(
+      (extra) =>
+        searchFilesRouted(
+          {
+            catalog: [
+              { project: "tam", vernacular: ["ta"] },
+              { project: "oth", vernacular: ["hi"] },
+            ],
+            sources: (f) => ({ default: f.path.startsWith("h") ? "hi" : "ta" }),
+            depsFor: async (p) => ({ ok: true, value: { engine: p === "tam" ? tam : oth } }),
+          },
+          QUERY,
+          [file("t.txt", `${many} ${many}`), hindi],
+          // The first pass counts four times the limit, more than the files hold here.
+          { ...extra, limits: { maxWordforms: 200 } },
+        ),
+      200,
+    );
+    expect(r.ok && r.value.refused?.map((x) => x.project)).toEqual(["oth"]);
+  });
+});
+
+describe("searchMostFrequent while choosing", () => {
+  const files = textFiles(["கல் பல்", "the and for", "சொல் சொல் நெல் நெல்"]);
+  const search = (engine: ReturnType<typeof queryEngine>["engine"], signal?: AbortSignal) =>
+    searchMostFrequent(
+      (extra) =>
+        searchFiles({ engine }, QUERY, files, {
+          ...extra,
+          ...(signal ? { signal } : {}),
+          limits: { maxWordforms: 2 },
+        }),
+      2,
+    );
+
+  it("asks a whole chunk, not only the places left", async () => {
+    const { engine, chunks } = queryEngine({ answer: latinIgnored });
+    await search(engine);
+    // The first pass, one request for every word it left out, then the second pass.
+    expect(chunks.map((c) => c.length)).toEqual([2, 5, 2]);
+  });
+
+  it("reports progress", async () => {
+    const { engine } = queryEngine({ answer: latinIgnored });
+    const seen: number[] = [];
+    await searchMostFrequent(
+      (extra) => searchFiles({ engine }, QUERY, files, { ...extra, limits: { maxWordforms: 2 } }),
+      2,
+      (p) => seen.push(p.searched),
+    );
+    expect(seen).toEqual([4]);
+  });
+
+  it.each([2, 3])("a cancel in request %i gives the first pass, marked stopped", async (call) => {
+    const ctl = new AbortController();
+    const { engine } = queryEngine({
+      answer: latinIgnored,
+      onChunk: (n) => n === call && ctl.abort(),
+    });
+    const r = await search(engine, ctl.signal);
+    expect(r.ok && r.value.hits.map((h) => h.wordform)).toEqual(["கல்", "பல்"]);
+    expect(r.ok && r.value.coverage).toMatchObject({
+      words: { searched: 2 },
+      files: { searched: 3, total: 3 },
+      stopped: { unreadFiles: false },
+    });
   });
 });
