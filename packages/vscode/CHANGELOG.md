@@ -4,6 +4,18 @@ Releases are also listed, with generated notes, on the [GitHub releases page](ht
 
 ## Unreleased
 
+## 0.8.0 (Preview)
+
+**Before you update:** FieldWorks Markdown (`0.10.0`) is now built directly into Vern, so Vern is a single extension with no extension pack (`#683`). If you previously had the separate **FieldWorks Markdown** (`johnml1135.fwmd`) extension installed, you can uninstall it after updating.
+
+### Breaking changes
+
+- **One extension, no extension pack:** Vern no longer depends on or installs `johnml1135.fwmd` (`#683`). The FieldWorks Markdown Rich Text Editor, live Markdown preview, syntax injection, and diagnostics are now part of Vern itself (built on `@fwmd/editor@0.10.0` and `markdown-it-fwmd@0.10.0`). **To do:** uninstall the separate `johnml1135.fwmd` extension if it is still installed.
+- **`*.fw.md` and `*.fwmd` files** now open in the built-in FieldWorks Markdown editor and are no longer listed under **Vern Interlinear**.
+- **Removed extension API:** The `getPanGloss` and `onDidChangePanGloss` methods on Vern's extension export have been removed ([ADR 0007](https://github.com/johnml1135/vern/blob/main/docs/adr/0007-one-extension-no-motif.md)).
+
+### What changed
+
 - **Search has no Maybe answer any more.** PanGloss now answers each word as it reads your files: **confirmed** (the word uses what you searched for), **No**, or **undecided** with a reason such as "the parse reached its work limit". Words appear while the files are still being read, in one pass, and **Cancel** at any time keeps every answer so far and says what was covered. A class or an inflection-type name can now be searched, as can `form:` items, a bare id, and the analysis of a stem. An item that matched nothing is named beside the results of the others. Words that are not words of the grammar (another script, or a non-word rule) are not listed or counted as searched. A search you stop, or one a project's grammar refuses, says **Partial** in the export and **Incomplete** in the Word Report. A search for a root now takes longer in total, though its first words appear much sooner ([PanGloss #1883](https://github.com/sillsdev/PanGloss/issues/1883)) ([#524](https://github.com/johnml1135/vern/issues/524)).
 
 - **The Analysis list says when words were skipped for having no language.** In a FieldWorks Markdown (`*.fw.md`) file, selecting tagged and untagged words (or analyzing the whole file) notes how many words with no language marked were skipped, and selecting only untagged words says so instead of "no vernacular words there" ([#680](https://github.com/johnml1135/vern/issues/680)).
