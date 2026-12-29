@@ -8,14 +8,14 @@ Open the Vern sidebar, click **Search**, and type what you are looking for: a gl
 
 Vern reads your files and, as it reads them, asks PanGloss which of the new words use what you typed. Words appear while files are still being read:
 
-![Search while it runs: "Searching: 33 files read, 2400 words found, 1974 searched", 73 confirmed words already listed](img/search-report-search-running.png)
+![Search while it runs: "Searching: 31 files read, 2200 words found, 1974 searched", then "So far: searched 1,974 words in 29 files", 73 confirmed words already listed](img/search-report-search-running.png)
 ![The same in the dark theme](img/search-report-search-running.dark.png)
 
 What you should see:
 
 - A line "Searching: N files read, M words found, K searched. Cancel keeps what is found."
-- "Partial result so far." and the words and files searched so far, with the counts of each answer in words and in tokens.
-- A line for what you typed: how many analyses in how many entries it names. An item that names nothing is called out as matching nothing in the grammar, and the others are still searched.
+- "So far: searched K words in F files", with the counts of each answer in words and in tokens.
+- For a gloss or a category you type, a line saying how many analyses in how many entries it names. An item that names nothing is called out as matching nothing in the grammar, and the others are still searched.
 - The first 500 words, with a note that every word is listed when the search ends. The counts above are exact all along.
 - **Cancel** stops the search and keeps every answer so far. The headline then says what was covered, and if files were left unread it says so.
 
@@ -33,7 +33,7 @@ The search while it runs, with the morph lines of the first rows already in plac
 
 A picked suffix is marked on whole syllables: in என்பான் the mark covers பான், and no dotted circle appears inside the word. In a narrow sidebar, each row keeps the found word readable up to most of the row and cuts the analysis first; hovering shows both in full ([#586](https://github.com/johnml1135/vern/issues/586)).
 
-A common suffix means thousands of words to answer (956 of the sample corpus's 27,048 are real uses of `3SG.M.RAT`), about a minute on a busy machine; a root such as `செல்` takes about half that.
+Every new word is sent to PanGloss, whether or not it uses what you typed. On the sample corpus's 27,048 words, on a busy machine, the first words appear within a few seconds; the whole search takes about half a minute for a root such as `செல்` and a minute or more for a common suffix (956 words use `3SG.M.RAT`).
 
 The suffix search's result rows (light theme):
 
@@ -59,7 +59,7 @@ When it finishes:
 
 ![The saved hits opened in an editor: a coverage line, a header row, then 956 rows](img/search-report-export-tsv.png)
 
-If the search was partial or stopped, the first line says so (`# Partial: searched ... ; stopped before every file was read`), so a saved file never reads as complete.
+If the search was partial or stopped, the first line says so (`# Partial: searched ... words found in the N files read; stopped before the rest were read`, naming any project that was not searched), so a saved file never reads as complete.
 
 ## 4. Make a Word Report
 
@@ -68,6 +68,7 @@ Run **Vern: Word Report** (the button in the Words title bar, or right-click a f
 ![The Word Report: coverage headline, Provenance with grammar id, config and PanGloss version, then the totals](img/search-report-word-report.png)
 
 - The headline says what it covered. For a folder or file scope the words total says "of up to N" when the workspace's wordform limit (`vern.words.maxWordforms`, 20,000) cut words that may belong to other folders.
+- If you cancel while the morpheme is being searched, or a project's grammar refuses the query, the report starts with **Incomplete:** and why, and the morpheme section says what it covered.
 - **Provenance** names the grammar (id and config hash), PanGloss's version, the limits in force and the ignored, accepted and Added stem counts, so the report can be reproduced.
 - The Markdown lists the first 200 unknown words. A notification offers **Save counts as TSV**: every word with its status, tokens and files, and, in three columns added at the end, PanGloss's reason, bucket id and rule id (`Vern: Save Word Report Counts as TSV` does it later). The file starts with a byte-order mark so Excel reads the Tamil correctly.
 
@@ -98,7 +99,7 @@ Which searches find words built on stems you added in Vern (**Add Root**, the Ro
 
 **Linguist (Ana, a corpus of 1,000 to 10,000 files).** She types a gloss and watches words arrive while it runs, which is what makes a long search bearable; she can cancel once she has seen enough. The headline tells her at once whether the whole corpus was read. Gaps: the 500-word cap on the live list means she cannot scroll everything until it ends; the Words view's own 20,000-word cap still hides the rarest words of a big corpus (it says so).
 
-**Academic (Dr Rao, 50,000 to 500,000 distinct words).** This is the person the change is for: every count comes with its denominator ("27,048 of 27,048 words in 280 of 280 files"), words and tokens are separate numbers, and the export carries a first line saying what it covered and a reason per row. The report's Provenance gives the grammar id, config hash and engine version. Gaps: the search keeps the first 500,000 distinct words in file order, not the most frequent, when it hits `vern.search.maxWordforms` (the headline says Partial, but she cannot choose the order); a search is not reproducible across PanGloss versions beyond the version recorded in the report.
+**Academic (Dr Rao, 50,000 to 500,000 distinct words).** This is the person the change is for: every count comes with its denominator ("27,048 of 27,048 words in 280 of 280 files"), words and tokens are separate numbers, and the export carries a first line saying what it covered and a reason per row. The report's Provenance gives the grammar id, config hash and engine version. Gaps: past `vern.search.maxWordforms` (500,000) the search keeps only the most frequent words and reads the files twice to find them; a search for a root takes longer in total than it did before, because each request to PanGloss has a fixed cost ([PanGloss#1883](https://github.com/sillsdev/PanGloss/issues/1883)); a search is not reproducible across PanGloss versions beyond the version recorded in the report.
 
 **Translator (a Paratext project, 5,000 to 15,000 distinct words).** The Word Report is the page she sends to a consultant: coverage first, provenance, a per-file table, and the counts of every word as a TSV that opens in Excel. Gaps: she has to read "Partial" and "of up to" correctly, which needs a plain-words explanation in the report; the morpheme section of the report searches every word with only its notification, which can sit for minutes.
 
