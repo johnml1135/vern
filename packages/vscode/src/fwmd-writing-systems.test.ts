@@ -1,4 +1,4 @@
-import type { FwmdApi, WritingSystemProvider } from "@vern/extract/fwmd-api";
+import type { FwmdApi, WritingSystemProvider } from "@fwmd/editor/vscode-api";
 import type { WsInfo } from "@vern/fieldworks/types";
 import { describe, expect, it } from "vitest";
 import {
@@ -17,62 +17,25 @@ const ws = (id: string, more: Partial<WsInfo> = {}): WsInfo => ({
   ...more,
 });
 
-function setup(
-  extension:
-    | "good"
-    | "absent"
-    | "old"
-    | "v1"
-    | "v0"
-    | "missing-version"
-    | "throws-on-activate"
-    | "throws-on-register",
-) {
+function setup() {
   const state = {
     chosen: false,
-    markdown: false,
     list: [ws("ta", { fontFamily: "Noto Sans Tamil" })],
     others: [] as WsInfo[][],
     names: [] as string[],
   };
-  const seen = { activated: 0, changes: 0, disposed: 0, log: [] as string[] };
+  const seen = { registered: 0, changes: 0, disposed: 0, log: [] as string[] };
   let provider: WritingSystemProvider | undefined;
-  let installed = extension !== "absent";
-  const api: Pick<FwmdApi, "apiVersion" | "registerWritingSystems"> = {
-    apiVersion: 2,
+  const api: Pick<FwmdApi, "registerWritingSystems"> = {
     registerWritingSystems: (p) => {
-      if (extension === "throws-on-register") throw new Error("boom");
+      seen.registered++;
       provider = p;
       p.onDidChange?.(() => seen.changes++);
       return { dispose: () => void seen.disposed++ };
     },
   };
-  const returned = () => {
-    switch (extension) {
-      case "old":
-        return {};
-      case "v1":
-        return { ...api, apiVersion: 1 };
-      case "v0":
-        return { ...api, apiVersion: 0 };
-      case "missing-version":
-        return { registerWritingSystems: api.registerWritingSystems };
-      default:
-        return api;
-    }
-  };
   const host: FwmdHost = {
-    extension: () =>
-      installed
-        ? {
-            activate: async () => {
-              seen.activated++;
-              if (extension === "throws-on-activate") throw new Error("boom");
-              return returned();
-            },
-          }
-        : undefined,
-    markdownOpen: () => state.markdown,
+    api,
     projectChosen: () => state.chosen,
     writingSystems: () => state.list,
     otherWritingSystems: () => state.others,
@@ -84,9 +47,6 @@ function setup(
     seen,
     link: new FwmdWritingSystems(host),
     get: () => provider?.getWritingSystems(),
-    install: (on: boolean) => {
-      installed = on;
-    },
   };
 }
 
@@ -121,117 +81,63 @@ describe("the other grammar projects' writing systems (#567)", () => {
     ).toEqual({ ta: { font: "Chosen" }, sw: { font: "Second" } });
   });
 
-  it("follows a project added and removed, and sends nothing without a chosen project", async () => {
-    const t = setup("good");
+  it("follows a project added and removed, and sends nothing without a chosen project", () => {
+    const t = setup();
     t.state.chosen = true;
-    t.state.markdown = true;
-    await t.link.update();
+    t.link.update();
     t.state.others = [[ws("sw", { fontFamily: "Other" })]];
-    await t.link.update();
+    t.link.update();
     expect(t.get()).toEqual({ ta: { font: "Noto Sans Tamil" }, sw: { font: "Other" } });
     t.state.others = [];
-    await t.link.update();
+    t.link.update();
     expect(t.get()).toEqual({ ta: { font: "Noto Sans Tamil" } });
-    expect(t.seen.changes).toBe(2);
+    expect(t.seen.changes).toBe(3);
     t.state.others = [[ws("sw", { fontFamily: "Other" })]];
     t.state.chosen = false;
-    await t.link.update();
+    t.link.update();
     expect(t.get()).toBeUndefined();
   });
 });
 
 describe("FwmdWritingSystems", () => {
-  it("wakes FWMD only with both a chosen project and a Markdown document", async () => {
-    const t = setup("good");
-    await t.link.update();
+  it("registers in-process immediately and says when the project changes, is reloaded or is closed", () => {
+    const t = setup();
+    expect(t.seen.registered).toBe(1);
+    expect(t.get()).toBeUndefined();
     t.state.chosen = true;
-    await t.link.update();
-    t.state.chosen = false;
-    t.state.markdown = true;
-    await t.link.update();
-    expect(t.seen.activated).toBe(0);
-    t.state.chosen = true;
-    await Promise.all([t.link.update(), t.link.update()]);
-    expect(t.seen.activated).toBe(1);
+    t.link.update();
+    t.link.update();
     expect(t.get()).toEqual({ ta: { font: "Noto Sans Tamil" } });
-  });
-
-  it("says when the project changes, is reloaded or is closed, and not otherwise", async () => {
-    const t = setup("good");
-    Object.assign(t.state, { chosen: true, markdown: true });
-    await t.link.update();
-    await t.link.update();
-    expect(t.seen.changes).toBe(0);
+    expect(t.seen.changes).toBe(1);
     t.state.list = [ws("ar", { direction: "rtl" })];
-    await t.link.update();
+    t.link.update();
     expect(t.get()).toEqual({ ar: { direction: "rtl" } });
     t.state.chosen = false;
-    await t.link.update();
+    t.link.update();
     expect(t.get()).toBeUndefined();
-    expect(t.seen.changes).toBe(2);
-    expect(t.seen.activated).toBe(1);
+    expect(t.seen.changes).toBe(3);
   });
 
-  it.each([
-    "absent",
-    "old",
-    "v0",
-    "missing-version",
-    "throws-on-activate",
-    "throws-on-register",
-  ] as const)("carries on and logs once when FWMD is %s", async (kind) => {
-    const t = setup(kind);
-    Object.assign(t.state, { chosen: true, markdown: true });
-    await t.link.update();
-    await t.link.update();
-    expect(t.seen.log).toHaveLength(1);
-    expect(t.get()).toBeUndefined();
-  });
-
-  it("connects to both FwmdApi 2 and FwmdApi 1", async () => {
-    for (const kind of ["good", "v1"] as const) {
-      const t = setup(kind);
-      Object.assign(t.state, { chosen: true, markdown: true });
-      await t.link.update();
-      expect(t.seen.log).toEqual([]);
-      expect(t.get()).toEqual({ ta: { font: "Noto Sans Tamil" } });
-    }
-  });
-
-  it("connects to FWMD installed later, and lets go of one that is removed", async () => {
-    const t = setup("good");
-    t.install(false);
-    Object.assign(t.state, { chosen: true, markdown: true });
-    await t.link.update();
-    t.install(true);
-    await t.link.update();
-    expect(t.get()).toBeDefined();
-    t.state.markdown = false;
-    t.install(false);
-    await t.link.update();
-    expect(t.seen.disposed).toBe(1);
-  });
-
-  it("releases its registration when disposed", async () => {
-    const t = setup("good");
-    Object.assign(t.state, { chosen: true, markdown: true });
-    await t.link.update();
+  it("releases its registration when disposed", () => {
+    const t = setup();
+    t.state.chosen = true;
+    t.link.update();
     t.link.dispose();
     expect(t.seen.disposed).toBe(1);
   });
 });
 
 describe("a tag two projects declare differently (#608)", () => {
-  it("is logged once, naming both, and only then", async () => {
-    const t = setup("good");
+  it("is logged once, naming both, and only then", () => {
+    const t = setup();
     t.state.chosen = true;
     t.state.names = ["tam", "tam (two)", "swh"];
     t.state.others = [
       [ws("TA", { fontFamily: "Other" }), ws("en", { direction: "ltr" })],
       [ws("ta", { fontFamily: "Noto Sans Tamil" }), ws("en", { direction: "rtl" })],
     ];
-    await t.link.update();
-    await t.link.update();
+    t.link.update();
+    t.link.update();
     expect(t.seen.log).toEqual([
       "FieldWorks Markdown draws TA as tam declares it; tam (two) declares another font or direction.",
       "FieldWorks Markdown draws en as tam (two) declares it; swh declares another font or direction.",

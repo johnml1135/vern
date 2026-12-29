@@ -1,6 +1,7 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, join } from "node:path";
+import type { FwmdApi } from "@fwmd/editor/vscode-api";
 import {
   type CatalogProject,
   CONFIG_FILE,
@@ -81,6 +82,7 @@ import { EDIT_ADDED_COMMAND, register as registerSpell } from "./features/spellc
 import { register as registerTextPolicy } from "./features/text-policy.ts";
 import { register as registerWordReport } from "./features/word-report.ts";
 import { register as registerWords } from "./features/words.ts";
+import { activate as activateFwmd, deactivate as deactivateFwmd } from "./fwmd/extension.ts";
 import { pickerGrammars } from "./fwmd-pickers.ts";
 import { type GrammarProject, vernacularOf } from "./grammar-catalog.ts";
 import { GrammarChangeSet, reloadChanged, reloadProblems } from "./grammar-change.ts";
@@ -220,6 +222,10 @@ export interface VernApi {
   buildWordState(): BuildWordState;
   buildWordSetRoot(root: BuildWordMorpheme | undefined): Promise<void>;
   buildWordSetAffixes(affixes: BuildWordMorpheme[]): Promise<void>;
+  /** VS Code Markdown preview extension hook from the merged FieldWorks Markdown layer. */
+  extendMarkdownIt: FwmdApi["extendMarkdownIt"];
+  /** In-process FieldWorks Markdown API (used by integration tests and preview wiring). */
+  readonly fwmd: FwmdApi;
 }
 
 export function activate(context: vscode.ExtensionContext): VernApi {
@@ -1375,7 +1381,9 @@ export function activate(context: vscode.ExtensionContext): VernApi {
     rpcCalls,
   });
 
+  const fwmd = activateFwmd(context);
   registerFwmd(context, {
+    fwmd,
     editors,
     openDocs,
     pickers: {
@@ -1826,6 +1834,8 @@ export function activate(context: vscode.ExtensionContext): VernApi {
   syncScoped();
 
   return {
+    extendMarkdownIt: fwmd.extendMarkdownIt,
+    fwmd,
     languages,
     projectChoices,
     globalStorage: context.globalStorageUri.fsPath,
@@ -1924,4 +1934,6 @@ function repositoryDir(): string | undefined {
     : undefined;
 }
 
-export function deactivate(): void {}
+export function deactivate(): void {
+  deactivateFwmd();
+}

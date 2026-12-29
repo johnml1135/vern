@@ -7,8 +7,8 @@ import type { VernApi } from "../../src/extension.ts";
 import { takeScreenshot } from "../suite/screenshot.ts";
 import { quietWindow, setSetting } from "../suite/settings.ts";
 
-// #548 with the real pair: vern and the pinned FieldWorks Markdown commit (fwmd.pin.json), on a copy of the public tam
-// sample. The preview is VS Code's own, rendered with FWMD's plugin. The sample declares Noto Sans Tamil and Charis,
+// #548: vern supplies the built-in FieldWorks Markdown preview and editor with the project's writing systems,
+// on a copy of the public tam sample. The preview is VS Code's own, rendered with Vern's extendMarkdownIt plugin.
 // while FWMD's own defaults are Noto Serif Tamil and Charis SIL, so the font names say whose answer is shown.
 const manifestPath = process.env.VERN_INTEGRATION_MANIFEST;
 const bin = process.env.PANGLOSS_BIN;
@@ -57,7 +57,7 @@ suite("FieldWorks Markdown gets the project's writing systems", () => {
     copy = join(dir, "tam", "tam.fwdata");
     note = vscode.Uri.file(join(dir, "note.md"));
     const vern = vscode.extensions.getExtension<VernApi>("johnml1135.vern");
-    assert.ok(vern && vscode.extensions.getExtension("johnml1135.fwmd"), "both extensions loaded");
+    assert.ok(vern, "Vern is loaded");
     writeFileSync(note.fsPath, walkthroughNote(vern.extensionPath));
     await vern.activate();
     await quietWindow();

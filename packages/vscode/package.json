@@ -40,11 +40,11 @@
   "engines": {
     "vscode": "^1.100.0"
   },
-  "extensionPack": [
-    "johnml1135.fwmd"
-  ],
   "activationEvents": [
-    "onStartupFinished"
+    "onStartupFinished",
+    "onLanguage:markdown",
+    "onCustomEditor:fwmd.liveEditor",
+    "onCustomEditor:fwmd.liveEditorMarkdown"
   ],
   "capabilities": {
     "untrustedWorkspaces": {
@@ -303,6 +303,32 @@
       {
         "command": "vern.interlinear.setMode",
         "title": "Vern: Interlinear Display Mode"
+      },
+      {
+        "command": "fwmd.openLive",
+        "title": "Edit file with Rich Text Editor",
+        "icon": "$(edit)"
+      },
+      {
+        "command": "fwmd.openText",
+        "title": "FieldWorks Markdown: Edit Markdown",
+        "icon": "$(file-code)"
+      },
+      {
+        "command": "fwmd.toggleVernacular",
+        "title": "FieldWorks Markdown: Toggle Vernacular Span"
+      },
+      {
+        "command": "fwmd.toggleAnalysis",
+        "title": "FieldWorks Markdown: Toggle Analysis Span"
+      },
+      {
+        "command": "fwmd.exitSpan",
+        "title": "FieldWorks Markdown: Exit Writing-System Span"
+      },
+      {
+        "command": "fwmd.insertGloss",
+        "title": "FieldWorks Markdown: Insert Interlinear Example"
       }
     ],
     "customEditors": [
@@ -328,12 +354,26 @@
           },
           {
             "filenamePattern": "*.markdown"
-          },
+          }
+        ]
+      },
+      {
+        "viewType": "fwmd.liveEditor",
+        "displayName": "FieldWorks Markdown Editor",
+        "priority": "default",
+        "selector": [
           {
             "filenamePattern": "*.fw.md"
-          },
+          }
+        ]
+      },
+      {
+        "viewType": "fwmd.liveEditorMarkdown",
+        "displayName": "FieldWorks Markdown Rich Text Editor",
+        "priority": "option",
+        "selector": [
           {
-            "filenamePattern": "*.fwmd"
+            "filenamePattern": "*.md"
           }
         ]
       }
@@ -663,6 +703,45 @@
             }
           },
           "description": "Documents whose words are vernacular, as VS Code document filters. The analysis panel, hover, cursor tracking and spell check work on these. The default is prose and scripture: plain text, Markdown and USFM files (Words and Search also read XML, JSON and code files, which spell check leaves alone unless you add them here). In .fw.md and .fwmd files only [text]{.v}, [text]{lang=..} spans and ::: {lang=..} blocks count; unmarked text has no language. A {.v} span or a `vernacular:` in the front matter names the language; a {.v} span with no `vernacular:` there is an error and counts as no language."
+        },
+        "fwmd.controls": {
+          "type": "string",
+          "enum": [
+            "fewer",
+            "more"
+          ],
+          "default": "fewer",
+          "enumDescriptions": [
+            "Slim Google Docs-style toolbar with selection bubble and Alt+/ search; slash menu off.",
+            "Full toolbar with the Aa formatting row, V/A/Plain buttons, and the / slash menu."
+          ],
+          "description": "Which formatting controls to show in the Rich Text Editor."
+        },
+        "fwmd.fontSizeScales": {
+          "type": "object",
+          "default": {},
+          "additionalProperties": {
+            "type": "number",
+            "minimum": 0.1,
+            "maximum": 5
+          },
+          "description": "Font size scale multipliers keyed by BCP 47 language tag for the live editor (e.g., { \"ar\": 1.25 })."
+        },
+        "fwmd.ignoreSpellcheckSourcesInVernacular": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [
+            "cSpell"
+          ],
+          "description": "Diagnostic sources (such as cSpell) to hide on vernacular, gloss, front-matter, and non-analysis-script spans in the Rich Text Editor."
+        },
+        "fwmd.maxRichEditorFileSizeKB": {
+          "type": "number",
+          "minimum": 0,
+          "default": 2048,
+          "description": "Maximum file size in KB to open directly in the Rich Text Editor. Above this limit, the editor offers Edit Markdown first (set to 0 to disable the limit)."
         }
       }
     },
@@ -835,6 +914,30 @@
         {
           "command": "vern.words.fixScript",
           "when": "false"
+        },
+        {
+          "command": "fwmd.openLive",
+          "when": "resourceLangId == markdown || resourceExtname == .md || resourceExtname == .fwmd"
+        },
+        {
+          "command": "fwmd.openText",
+          "when": "activeCustomEditorId == fwmd.liveEditor || activeCustomEditorId == fwmd.liveEditorMarkdown"
+        },
+        {
+          "command": "fwmd.toggleVernacular",
+          "when": "activeCustomEditorId == fwmd.liveEditor || activeCustomEditorId == fwmd.liveEditorMarkdown"
+        },
+        {
+          "command": "fwmd.toggleAnalysis",
+          "when": "activeCustomEditorId == fwmd.liveEditor || activeCustomEditorId == fwmd.liveEditorMarkdown"
+        },
+        {
+          "command": "fwmd.exitSpan",
+          "when": "activeCustomEditorId == fwmd.liveEditor || activeCustomEditorId == fwmd.liveEditorMarkdown"
+        },
+        {
+          "command": "fwmd.insertGloss",
+          "when": "activeCustomEditorId == fwmd.liveEditor || activeCustomEditorId == fwmd.liveEditorMarkdown"
         }
       ],
       "webview/context": [
@@ -847,7 +950,17 @@
         {
           "command": "vern.interlinear.toggle",
           "group": "navigation@2",
-          "when": "resourceExtname =~ /^\\.(usfm|sfm|usx|txt|md|markdown|fwmd)$/"
+          "when": "resourceExtname =~ /^\\.(usfm|sfm|usx|txt|md|markdown)$/"
+        },
+        {
+          "command": "fwmd.openLive",
+          "when": "resourceLangId == markdown && activeCustomEditorId != fwmd.liveEditor && activeCustomEditorId != fwmd.liveEditorMarkdown",
+          "group": "navigation"
+        },
+        {
+          "command": "fwmd.openText",
+          "when": "activeCustomEditorId == fwmd.liveEditor || activeCustomEditorId == fwmd.liveEditorMarkdown",
+          "group": "navigation"
         }
       ],
       "explorer/context": [
@@ -908,7 +1021,23 @@
           "icon": "media/vern.svg"
         }
       ]
-    }
+    },
+    "markdown.markdownItPlugins": true,
+    "markdown.previewStyles": [
+      "./media/fwmd-preview.css"
+    ],
+    "markdown.previewScripts": [
+      "./dist/fwmd-preview.js"
+    ],
+    "grammars": [
+      {
+        "scopeName": "fwmd.injection",
+        "injectTo": [
+          "text.html.markdown"
+        ],
+        "path": "./syntaxes/fwmd-injection.tmLanguage.json"
+      }
+    ]
   },
   "scripts": {
     "build": "node build.mjs && vite build --config vite.webview.config.ts && vite build --config vite.search.config.ts && vite build --config vite.roots.config.ts && vite build --config vite.build-word.config.ts && vite build --config vite.interlinear.config.ts",
@@ -916,10 +1045,12 @@
     "test:integration": "npm run build && node build.mjs --tests && node ../../scripts/with-test-tmp.mjs vscode-test --config .vscode-test.integration.mjs"
   },
   "dependencies": {
+    "@fwmd/editor": "0.10.0",
     "@vern/engine": "*",
     "@vern/extract": "*",
     "@vern/fieldworks": "*",
-    "@vern/ui": "*"
+    "@vern/ui": "*",
+    "markdown-it-fwmd": "0.10.0"
   },
   "devDependencies": {
     "@types/mocha": "^10",

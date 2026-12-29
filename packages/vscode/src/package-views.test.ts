@@ -16,10 +16,10 @@ const pkg = JSON.parse(readFileSync(join(here, "..", "package.json"), "utf8")) a
 };
 const c = pkg.contributes;
 
-// A pack member can be removed and vern still runs; a dependency could not (#573).
-describe("installing vern also installs FieldWorks Markdown (#573)", () => {
-  it("names it in the extension pack, not as a dependency", () => {
-    expect(pkg.extensionPack).toEqual(["johnml1135.fwmd"]);
+// FieldWorks Markdown is merged directly into Vern (#683): no extensionPack or extensionDependencies.
+describe("FieldWorks Markdown is bundled into vern (#683)", () => {
+  it("has no extension pack and no extension dependencies", () => {
+    expect(pkg.extensionPack).toBeUndefined();
     expect(pkg.extensionDependencies).toBeUndefined();
   });
 });

@@ -11,14 +11,11 @@ const load = async () => {
 };
 
 describe("the integration suite's VS Code config", () => {
-  // scripts/screenshots.mjs runs the suite without FieldWorks Markdown, and no PR check runs that script.
-  it("loads with no FieldWorks Markdown, leaving its window out", async () => {
+  // scripts/screenshots.mjs runs the suite without CDP, leaving out the upgrade and fwmd windows.
+  it("loads with no CDP port, leaving upgrade and fwmd windows out", async () => {
     vi.stubEnv("VERN_INTEGRATION_WORKSPACE", "/tmp/workspace");
-    vi.stubEnv("VERN_INTEGRATION_FWMD", "");
     vi.stubEnv("VERN_INTEGRATION_CDP_PORT", "");
     expect(await load()).toEqual(["main"]);
-    vi.stubEnv("VERN_INTEGRATION_FWMD", "/tmp/fwmd");
-    expect(await load()).toEqual(["main", "fwmd"]);
     vi.stubEnv("VERN_INTEGRATION_CDP_PORT", "9222");
     expect(await load()).toEqual(["main", "upgrade", "fwmd"]);
     vi.unstubAllEnvs();
@@ -26,7 +23,6 @@ describe("the integration suite's VS Code config", () => {
 
   it("runs every one of its windows in exactly one of CI's parts", async () => {
     vi.stubEnv("VERN_INTEGRATION_WORKSPACE", "/tmp/workspace");
-    vi.stubEnv("VERN_INTEGRATION_FWMD", "/tmp/fwmd");
     vi.stubEnv("VERN_INTEGRATION_CDP_PORT", "9222");
     expect(Object.values(PARTS).flat().sort()).toEqual((await load()).sort());
     vi.unstubAllEnvs();

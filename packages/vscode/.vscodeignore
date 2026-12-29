@@ -4,6 +4,10 @@
 !LICENSE
 !media/**
 !dist/extension.cjs
+!dist/check-worker.cjs
+!dist/webview.js
+!dist/webview.css
+!dist/fwmd-preview.js
 !dist/pangloss.pin.json
 !dist/vern-sample.pin.json
 !dist/webview/**
@@ -17,5 +21,6 @@
 !dist/build-word/**
 !dist/interlinear/**
 !dist/pangloss-notices/**
+!syntaxes/fwmd-injection.tmLanguage.json
 !CHANGELOG.md
 !README.md

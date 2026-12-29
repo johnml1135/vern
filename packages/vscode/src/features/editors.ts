@@ -1,4 +1,4 @@
-import type { FwmdApi, LiveDecorationRange, LiveEditor } from "@vern/extract/fwmd-api";
+import type { FwmdApi, LiveDecorationRange, LiveEditor } from "@fwmd/editor/vscode-api";
 import * as vscode from "vscode";
 
 /**

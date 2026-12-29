@@ -1,6 +1,6 @@
 /**
- * Markdown and fwmd text as spans, read by FieldWorks Markdown's own parser (`markdown-it-fwmd/runs`, vendored at the
- * commit in fwmd.pin.json). This file only turns its runs into vern's spans; what the text means is the parser's.
+ * Markdown and fwmd text as spans, read by FieldWorks Markdown's own parser (`markdown-it-fwmd/runs`).
+ * This file only turns its runs into vern's spans; what the text means is the parser's.
  */
 import {
   type BlockAt,
@@ -9,7 +9,7 @@ import {
   type Run,
   readBlockSteps,
   readContext,
-} from "../vendor/markdown-it-fwmd/runs.js";
+} from "markdown-it-fwmd/runs";
 import { bomLength, OffsetMapBuilder } from "./offset-map.ts";
 import type { Diagnostic, Extraction, Span } from "./types.ts";
 

@@ -1,4 +1,4 @@
-import type { LiveEditor } from "@vern/extract/fwmd-api";
+import type { LiveEditor } from "@fwmd/editor/vscode-api";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 // A stand-in for the vscode module: the text editors and their four events.

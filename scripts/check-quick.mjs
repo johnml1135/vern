@@ -29,12 +29,8 @@ export const READERS = [
     tests: ["scripts/readme-images.test.ts"],
   },
   {
-    when: /^fwmd\.pin\.json$|^scripts\/(fetch-fwmd|vendor-fwmd-runs)\.mjs$/,
-    tests: ["scripts/fetch-fwmd.test.ts", "packages/extract/test/fwmd-vendor.test.ts"],
-  },
-  {
-    // Loads the extract sources and the vendored parser in a child process.
-    when: /^packages\/extract\/(src|vendor)\/|^packages\/extract\/test\/block-helpers\.ts$/,
+    // Loads the extract sources in a child process.
+    when: /^packages\/extract\/src\/|^packages\/extract\/test\/block-helpers\.ts$/,
     tests: ["packages/extract/test/fwmd-loop.test.ts"],
   },
   {

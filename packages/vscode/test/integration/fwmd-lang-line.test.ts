@@ -2,6 +2,7 @@ import * as assert from "node:assert";
 import { rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import * as vscode from "vscode";
+import type { VernApi } from "../../src/extension.ts";
 import { quietWindow } from "../suite/settings.ts";
 import { RichWindow } from "./cdp.ts";
 
@@ -9,10 +10,6 @@ import { RichWindow } from "./cdp.ts";
 // users keep the language of a block on such a line, and vern reads the file FWMD writes.
 const manifestPath = process.env.VERN_INTEGRATION_MANIFEST;
 const cdpPort = Number(process.env.VERN_INTEGRATION_CDP_PORT ?? 0);
-
-interface FwmdApi {
-  revealRange(uri: vscode.Uri, range: vscode.Range): Promise<boolean>;
-}
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -35,9 +32,9 @@ suite("a {lang=fr} line", () => {
 
   test("typing above and below a {lang=fr} block changes only the typed letter (FWMD#85)", async () => {
     assert.ok(manifestPath && cdpPort, "run `npm run test:integration` at the repo root");
-    const extension = vscode.extensions.getExtension("johnml1135.fwmd");
-    assert.ok(extension, "FieldWorks Markdown is loaded");
-    const fwmd = (await extension.activate()) as FwmdApi;
+    const extension = vscode.extensions.getExtension<VernApi>("johnml1135.vern");
+    assert.ok(extension, "Vern is loaded");
+    const fwmd = (await extension.activate()).fwmd;
     const uri = vscode.Uri.file(join(dirname(manifestPath), "lang-note.fw.md"));
     const block = (name: string, body: string[]) => [
       `Above the ${name}.`,

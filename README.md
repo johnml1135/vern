@@ -141,7 +141,7 @@ Vern is on the Visual Studio Marketplace as `johnml1135.vern`, marked Preview un
 Releases skip the `open-vsx` job until the repository variable `OPEN_VSX_REGISTERED` is set to `true`. Do not rename `.github/workflows/publish.yml`; both the Marketplace and Open VSX trusted-publisher policies name it.
 
 1. Sign the Publisher Agreement on `open-vsx.org` if not signed yet (an Eclipse account whose GitHub Username matches your Open VSX GitHub account, then Profile > Log in with Eclipse > Show Publisher Agreement > Agree).
-2. Publish `johnml1135.fwmd` to Open VSX first, because Vern lists it in `extensionPack`.
+2. FieldWorks Markdown is merged into Vern (`@fwmd/editor` and `markdown-it-fwmd` come from npm), so only the Vern VSIX needs to be published.
 3. Upload the first release's per-platform `.vsix` files by hand at `https://open-vsx.org/publish` and wait until every platform is listed. Open VSX registers a trusted publisher only for an extension that already exists and is active there.
 4. At `https://open-vsx.org/user-settings/trusted-publishers`, register a trusted publisher: Namespace `johnml1135`, Publisher `GitHub`, Extension `vern`, Organization or User name `johnml1135`, Repository name `vern`, Workflow filename `publish.yml`, Environment name empty.
 5. Test it with a manual dispatch on `main`: `tag` = that release tag, `dry_run` off, `target` `open-vsx`. The token exchange must succeed and the already-published platforms are skipped.

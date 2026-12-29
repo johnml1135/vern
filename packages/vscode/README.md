@@ -33,7 +33,7 @@ The pictures are rendered by a script on the public Tamil sample grammar.
 
 ## FieldWorks Markdown comes with it
 
-Installing Vern also installs [FieldWorks Markdown](https://marketplace.visualstudio.com/items?itemName=johnml1135.fwmd), an editor and preview for `*.fw.md` files. It opens those files in its Rich Text Editor; **FieldWorks Markdown: Open as Plain Text** goes back. Vern works without it, so you can uninstall it. Uninstalling Vern uninstalls it too, also when you installed it yourself.
+Vern includes FieldWorks Markdown's editor, preview, and diagnostics for `*.fw.md` and Markdown files. It opens `*.fw.md` files in its Rich Text Editor; **FieldWorks Markdown: Edit Markdown** switches back to plain text.
 
 **Editing there changes lines in your file.** A block you edit in the Rich Text Editor is saved in one standard style: a paragraph wrapped over several lines becomes one line, even if you changed one word. Blocks you do not edit are unchanged.
 

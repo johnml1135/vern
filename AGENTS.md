@@ -8,7 +8,7 @@ vern is a VS Code extension (TypeScript, React webviews) that shows the PanGloss
 - One VS Code extension (`vern`) wraps PanGloss and `fw.md` npm packages, with no Motif dependencies ([ADR 0007](docs/adr/0007-one-extension-no-motif.md)). Add no Grammar Guide or Issues view code until PanGloss's `.fwdata -> .fw.md` converter ([sillsdev/PanGloss#1877](https://github.com/sillsdev/PanGloss/issues/1877)) lands. Vern does nothing until a project is chosen.
 - No migrations, no legacy shims, no compat aliases. Delete the old thing.
 - PanGloss is pinned in `pangloss.pin.json` (tag, per-platform sha256, and the sha256 of its `LICENSE` and `THIRD_PARTY_NOTICES.md`). Change the pin only in its own commit, re-record the transcripts in that commit, and say why. Never download an unpinned binary.
-- FieldWorks Markdown is pinned in `fwmd.pin.json` to a full commit. vern ships that commit's Markdown parser, vendored in `packages/extract/vendor/markdown-it-fwmd/`, and the integration suite builds its extension. A pin change also runs `node scripts/vendor-fwmd-runs.mjs` and commits the result; a test fails until it does. See [docs/testing.md](docs/testing.md).
+- FieldWorks Markdown is merged into `packages/vscode/src/fwmd/` over the npm packages `@fwmd/editor@0.10.0` and `markdown-it-fwmd@0.10.0` (ADR 0007). `@vern/extract` imports `markdown-it-fwmd/runs`, `markdown-it-fwmd`, and `markdown-it-fwmd/ws` directly from npm. See [docs/testing.md](docs/testing.md).
 - The sample grammar is pinned in `vern-sample.pin.json`. Vern ships and keeps no grammar material.
 
 ## Data and privacy

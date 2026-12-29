@@ -1,7 +1,6 @@
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
 import { defineConfig } from "@vscode/test-cli";
 import { ensureVSCode } from "../../scripts/vscode-cache.mjs";
 
@@ -13,11 +12,6 @@ if (!workspace) {
     "VERN_INTEGRATION_WORKSPACE is not set: run `npm run test:integration` at the repo root.",
   );
 }
-
-// FieldWorks Markdown, built from its pinned commit by scripts/fetch-fwmd.mjs. Only the FWMD suite runs beside it:
-// it takes over `.fw.md` files, which would change what the other suites open. Unset (scripts/screenshots.mjs), there
-// is no FWMD window; scripts/integration.mjs always sets it and fails when that suite did not run.
-const fwmd = process.env.VERN_INTEGRATION_FWMD;
 
 const suite = {
   // One copy per version for the whole machine (#657).
@@ -66,14 +60,13 @@ export default defineConfig([
         },
       ]
     : []),
-  ...(fwmd
+  // The FWMD suite runs in its own window with CDP enabled so typing/right-clicking in the Rich editor webview works (#569).
+  ...(process.env.VERN_INTEGRATION_CDP_PORT
     ? [
         {
           ...suite,
           label: "fwmd",
           files: "dist/test-integration/fwmd-*.test.cjs",
-          extensionDevelopmentPath: [fileURLToPath(new URL(".", import.meta.url)), fwmd],
-          // Typing and right-clicking in the Rich editor's webview (#569) need the window's debugging port.
           launchArgs: [
             ...suite.launchArgs,
             `--remote-debugging-port=${process.env.VERN_INTEGRATION_CDP_PORT}`,

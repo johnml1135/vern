@@ -2,7 +2,7 @@ export {
   matchWritingSystem,
   type WsMatch,
   type WsMatchReason,
-} from "../vendor/markdown-it-fwmd/runs.js";
+} from "markdown-it-fwmd/ws";
 export {
   type Block,
   type BlockFormat,
