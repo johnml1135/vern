@@ -150,6 +150,12 @@ function byFile(hits: WorkspaceHit[]): FileGroup[] {
   return none.length > 0 ? [...groups, { path: undefined, rows: none }] : groups;
 }
 
+/** The headline while the search runs: what is searched so far, with no total, which is not known yet. */
+function soFarSentence(c: NonNullable<WorkspaceOutcome["coverage"]>): string {
+  const n = (x: number) => x.toLocaleString("en-US");
+  return `So far: searched ${n(c.words.searched)} ${c.words.searched === 1 ? "word" : "words"} in ${n(c.files.searched)} ${c.files.searched === 1 ? "file" : "files"}`;
+}
+
 /** "12 confirmed (340 tokens)": words and the tokens they stand for. */
 function answerCount(words: number, tokens: number, answer: string): string {
   return `${words} ${answer} (${tokens} ${tokens === 1 ? "token" : "tokens"})`;
@@ -706,8 +712,9 @@ export function SearchView({
       {(state.status === "done" || running) && o ? (
         <div className="vern-search-results">
           <p role="status">
-            {running ? "Partial result so far. " : ""}
-            {cover ? <strong>{coverageText(cover)}. </strong> : null}
+            {cover ? (
+              <strong>{running ? soFarSentence(cover) : coverageText(cover)}. </strong>
+            ) : null}
             {[
               answerCount(o.counts.confirmed, o.tokens.confirmed, "confirmed"),
               ...(o.counts.undecided > 0
