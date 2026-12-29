@@ -270,6 +270,28 @@ describe("classify through the engine layers", () => {
     await handle.dispose();
   });
 
+  it("a pooled engine and a CachingEngine forward queryWords", async () => {
+    const inner = new FakeEngine({ analyses: {}, known: ["ga"] });
+    const asked: unknown[] = [];
+    const answer = { ok: true as const, value: { rows: [], members: [], cancelled: false } };
+    inner.queryWords = async (...a) => {
+      asked.push(a);
+      return answer;
+    };
+    const pool = new EnginePool({ create: () => inner });
+    const handle = pool.engine("/p");
+    await handle.loadProject("/p");
+    const query = { version: "motif.query.v2", from: "wordforms", where: { morph: "go" } } as const;
+    const opts = { lane: "background" } as const;
+    expect(await handle.queryWords(query, ["ga"], opts)).toBe(answer);
+    expect(await new CachingEngine(inner).queryWords(query, ["ga"], opts)).toBe(answer);
+    expect(asked).toEqual([
+      [query, ["ga"], opts],
+      [query, ["ga"], opts],
+    ]);
+    await handle.dispose();
+  });
+
   it("says unsupported_op over an engine without classify, and the background lane carries it", async () => {
     const bare = { ...new FakeEngine({ analyses: {}, known: [] }), classify: undefined } as never;
     expect(await new CachingEngine(bare).classify(["a"])).toMatchObject({
