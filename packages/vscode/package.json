@@ -364,6 +364,9 @@
         "selector": [
           {
             "filenamePattern": "*.fw.md"
+          },
+          {
+            "filenamePattern": "*.fwmd"
           }
         ]
       },
@@ -1050,6 +1053,8 @@
     "@vern/extract": "*",
     "@vern/fieldworks": "*",
     "@vern/ui": "*",
+    "entities": "^4.5.0",
+    "markdown-it": "^14.3.4",
     "markdown-it-fwmd": "0.10.0"
   },
   "devDependencies": {
