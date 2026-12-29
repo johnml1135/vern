@@ -94,11 +94,15 @@ describe("exportSearch (#227)", () => {
 
   it("says in a first line when the search was partial or stopped, so a saved file never reads as complete", () => {
     const note = exportNote({
-      coverage: { words: { searched: 20000, total: 30188 }, files: { searched: 450, total: 450 } },
-      stopped: { unreadFiles: true },
+      coverage: {
+        words: { searched: 20000, total: 30188 },
+        files: { searched: 450, total: 450 },
+        stopped: { unreadFiles: false },
+      },
+      refused: [{ project: "oth", message: "no such entry" }],
     });
     expect(note).toBe(
-      "# Partial: searched 20,000 of 30,188 words in 450 of 450 files; the search was stopped before every file was read.",
+      "# Partial: searched 20,000 of 30,188 words in 450 of 450 files; stopped before it finished; not searched (the grammar refused the query): oth.",
     );
   });
 

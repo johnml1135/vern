@@ -8,6 +8,10 @@
       "types": "./src/index.ts",
       "default": "./src/index.ts"
     },
+    "./coverage": {
+      "types": "./src/search/coverage.ts",
+      "default": "./src/search/coverage.ts"
+    },
     "./spans": {
       "types": "./src/utf8-spans.ts",
       "default": "./src/utf8-spans.ts"

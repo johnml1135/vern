@@ -4,9 +4,9 @@ import {
   buildWordReport,
   type EngineError,
   type EngineState,
-  type MorphemeWord,
   type ReportInput,
   type ReportLanguage,
+  type ReportMorpheme,
   type ReportProvenance,
   type Result,
   type StreamProgress,
@@ -90,6 +90,9 @@ export function scopeLabel(scope: ReportScope, nameOf: (p: string) => string = (
   return `${scope.kind} ${nameOf(scope.fsPath)}`;
 }
 
+/** What the morpheme section is built from. */
+export type MorphemeFound = Omit<Extract<ReportMorpheme, { confirmed: unknown }>, "query">;
+
 /** The morpheme section's source: one morpheme query over the same scope, run after the words. */
 export interface MorphemeSection {
   query: string;
@@ -97,7 +100,7 @@ export interface MorphemeSection {
     signal: AbortSignal,
     /** Told as the search goes (#282). */
     onProgress?: (p: StreamProgress) => void,
-  ): Promise<Result<{ confirmed: MorphemeWord[]; undecided: number }>>;
+  ): Promise<Result<MorphemeFound>>;
 }
 
 /** What the word report's notification says while the morpheme search runs. */
@@ -182,16 +185,15 @@ export function scopedScan(
   };
 }
 
-/** The morpheme section from a search outcome: confirmed words with tokens, and how many more were undecided. */
-export function morphemeSectionOf(outcome: WorkspaceOutcome): {
-  confirmed: MorphemeWord[];
-  undecided: number;
-} {
+/** The morpheme section from a search outcome: confirmed words with tokens, how many more were undecided, and what was covered. */
+export function morphemeSectionOf(outcome: WorkspaceOutcome): MorphemeFound {
   return {
     confirmed: outcome.hits
       .filter((h) => h.answer === "confirmed")
       .map((h) => ({ word: h.wordform, count: h.occurrenceCount })),
     undecided: outcome.hits.filter((h) => h.answer === "undecided").length,
+    coverage: outcome.coverage,
+    ...(outcome.refused ? { refused: outcome.refused } : {}),
   };
 }
 

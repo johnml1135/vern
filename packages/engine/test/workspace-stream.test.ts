@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { type FileCandidate, searchWorkspaceStream, vernacularFilter } from "../src/index.ts";
+import {
+  exportSearch,
+  type FileCandidate,
+  searchFiles,
+  searchWorkspaceStream,
+  vernacularFilter,
+} from "../src/index.ts";
 import { GO, member, QUERY, queryEngine } from "./query-engine.ts";
 
 const tamilVern = () => vernacularFilter(["ta"], () => ({ default: "ta" }));
@@ -134,7 +140,7 @@ describe("searchWorkspaceStream", () => {
     expect(r.ok).toBe(true);
     if (!r.ok) return;
     expect(c.read()).toBeLessThanOrEqual(11);
-    expect(r.value.stopped).toEqual({ unreadFiles: true });
+    expect(r.value.coverage.stopped).toEqual({ unreadFiles: true });
     expect(r.value.counts.confirmed).toBeGreaterThan(0);
     expect(r.value.coverage.words.searched).toBeLessThanOrEqual(r.value.coverage.words.total);
     expect(r.value.coverage.words.searched).toBe(r.value.counts.confirmed + r.value.counts.no);
@@ -158,7 +164,7 @@ describe("searchWorkspaceStream", () => {
     if (!r.ok) return;
     expect(chunks).toHaveLength(2);
     expect(r.value.wordforms).toBe(23);
-    expect(r.value.stopped).toEqual({ unreadFiles: true });
+    expect(r.value.coverage.stopped).toEqual({ unreadFiles: true });
     expect(c.read()).toBeLessThan(400);
   });
 
@@ -173,7 +179,7 @@ describe("searchWorkspaceStream", () => {
     );
     expect(r.ok).toBe(true);
     if (!r.ok) return;
-    expect(r.value.stopped).toEqual({ unreadFiles: false });
+    expect(r.value.coverage.stopped).toEqual({ unreadFiles: false });
     expect(r.value.coverage.words).toEqual({ searched: 0, total: 2 });
   });
 
@@ -280,5 +286,23 @@ describe("searchWorkspaceStream", () => {
     expect(hit?.wordform).toBe(GO);
     expect(hit?.occurrenceCount).toBe(150);
     expect(hit?.occurrences).toHaveLength(100);
+  });
+});
+
+const textFiles = (texts: string[]) =>
+  texts.map((text, i) => ({ path: `f${i}.txt`, text, languageId: "plaintext" }));
+
+describe("the export of a stopped search", () => {
+  it("starts with Partial: and says the files left were not read (vern#776)", async () => {
+    const ctl = new AbortController();
+    const { engine } = queryEngine();
+    const r = await searchFiles({ engine }, QUERY, textFiles([`${GO} வா`, "மரம்", "வீடு"]), {
+      signal: ctl.signal,
+      batch: 2,
+      onProgress: () => ctl.abort(),
+    });
+    expect(r.ok && exportSearch(r.value, "tsv").split("\n")[0]).toContain(
+      "# Partial: searched 2 of 2 words found in the 1 file read; stopped before the rest were read;",
+    );
   });
 });

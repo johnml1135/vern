@@ -361,7 +361,10 @@ describe("ServeEngine and search with an abort signal", () => {
     await sentCount(log, 1);
     ctl.abort();
     const r = await search;
-    expect(r).toMatchObject({ ok: true, value: { hits: [], stopped: { unreadFiles: true } } });
+    expect(r).toMatchObject({
+      ok: true,
+      value: { hits: [], coverage: { stopped: { unreadFiles: true } } },
+    });
     expect(sent(log).map((m) => m.op)).toEqual(["segment", "cancel"]);
     // Aborted before any request: nothing is sent and no file is reported as failed.
     const found = await findWordforms(files, { segmenter: e, signal: ctl.signal });

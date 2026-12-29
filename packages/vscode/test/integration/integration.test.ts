@@ -603,7 +603,7 @@ suite("vern integration on the tam sample", () => {
       const state = await running;
       assert.strictEqual(state?.status, "done", JSON.stringify(state?.error));
       const o = state.outcome;
-      assert.ok(o?.stopped, "the outcome says it was stopped");
+      assert.ok(o?.coverage.stopped, "the outcome says it was stopped");
       assert.ok(
         o.counts.confirmed >= shown,
         `${o.counts.confirmed} confirmed, ${shown} were shown`,

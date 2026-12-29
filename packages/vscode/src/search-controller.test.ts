@@ -130,7 +130,11 @@ describe("SearchController", () => {
     expect(calls[0]?.signal.aborted).toBe(true);
     // Not cancelled yet: the run is stopping and will answer with what it has.
     expect(c.state.status).toBe("running");
-    const stopped = { ...outcome(2), stopped: { unreadFiles: false } };
+    const whole = outcome(2);
+    const stopped = {
+      ...whole,
+      coverage: { ...whole.coverage, stopped: { unreadFiles: false } },
+    };
     calls[0]?.settle({ ok: true, value: stopped });
     await p;
     expect(c.state).toMatchObject({ status: "done", outcome: stopped });
