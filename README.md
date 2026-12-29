@@ -4,7 +4,7 @@
 
 Meet Vern the Fern.
 
-vern is an example app: it shows how to put [PanGloss](https://github.com/sillsdev/PanGloss) into an app of your own. The app is a VS Code extension (Preview) that checks spelling, shows word analyses and searches morphemes in your files, using a FieldWorks grammar, especially one built with [Motif](https://github.com/sillsdev/motif). Read "How vern uses PanGloss" to see what an integration looks like, and the code it points to to copy it. It is also the testbed for deploying PanGloss into editors and the web.
+vern is an example app: it shows how to put [PanGloss](https://github.com/sillsdev/PanGloss) into an app of your own. The app is a VS Code extension (Preview) that checks spelling, shows word analyses and searches morphemes in your files, using a FieldWorks grammar. Read "How vern uses PanGloss" to see what an integration looks like, and the code it points to to copy it. It is also the testbed for deploying PanGloss into editors and the web.
 
 To try it, see [Getting started](docs/getting-started.md): install `johnml1135.vern` from the Visual Studio Marketplace, or download the `.vsix` for your platform from a [GitHub release](https://github.com/johnml1135/vern/releases) and install it with `Extensions: Install from VSIX...`. Work is tracked in [issues](https://github.com/johnml1135/vern/issues).
 
@@ -18,7 +18,7 @@ PanGloss is a command-line program; vern runs it as a child process and talks to
 4. **Put one interface in front.** Every view calls `PanGlossEngine` ([engine.ts](packages/engine/src/engine.ts)), never the process. The one backend today is the native serve ([ServeEngine](packages/engine/src/serve-engine.ts)); a WASM backend can implement the same interface later. [pool.ts](packages/engine/src/pool.ts) keeps a few projects loaded and stops idle ones, and [CachingEngine](packages/engine/src/caching-engine.ts) remembers analyses by grammar id and config hash.
 5. **Use the answers.** The spell checker ([spell-controller.ts](packages/vscode/src/spell-controller.ts), with the `check` and `suggest` calls in [spell/](packages/engine/src/spell)) and the morpheme search ([search/](packages/engine/src/search)) show the pattern: collect the words, batch them to one op, show the verdict next to the word.
 
-Other VS Code extensions can ask vern which PanGloss it runs: see the [extension API](docs/extension-api.md). The design notes are in [docs/design](docs/design) and the decisions in [decisions.md](docs/design/decisions.md).
+The design notes are in [docs/design](docs/design) and the decisions in [decisions.md](docs/design/decisions.md).
 
 ## What works now
 
@@ -100,7 +100,7 @@ Decisions:
 - D2: v0 has one backend, native: a bundled, pinned `pangloss` release (sha256 checked) running `pangloss serve` (`parse`, `check`, `suggest`, `queryWords`, `segment`, `stems` and more). The engine interface (D1) keeps a WASM backend possible later (`pg-wasm` in a Web Worker, loading PanGloss packs made by `pangloss pack`, never a `.fwdata`). That is future work.
 - D3: the VS Code extension is Node-hosted, because a web extension cannot read `ProgramData`. Views are React webviews in host-agnostic React packages.
 - D4: npm workspaces monorepo: `packages/engine` (interface and backends), `packages/ui` (host-agnostic React components), `packages/vscode` (extension). Bundling uses esbuild and Vite. Host-specific code stays out of `ui`.
-- D6: the demo never writes to the FieldWorks project. Writing back to FieldWorks is out of scope for v0; Motif owns that path.
+- D6: the demo never writes to the FieldWorks project. Writing back to FieldWorks is out of scope for v0.
 
 ## Development setup
 
@@ -117,11 +117,11 @@ PanGloss is pinned in `pangloss.pin.json`. Set `PANGLOSS_BIN` to a pangloss bina
 
 PanGloss reads the `.fwdata` file as last saved. A running FLEx may hold unsaved edits that vern will not see.
 
-## Relation to PanGloss and Motif
+## Relation to PanGloss
 
 - PanGloss (`sillsdev/PanGloss`) is the parsing engine. vern consumes tagged releases (`pangloss serve`). Anything vern needs that PanGloss lacks is filed as an `upstream` issue.
-- Motif (`sillsdev/motif`) is where grammars are built. vern reuses its data shapes (`ParserReading`, `ParserReadingMorph`) and the Query v2 AST (`motif.query.v2`).
-- Research snapshots from 2026-12-07 are in [docs/notes](docs/notes): [PanGloss](docs/notes/pangloss-orientation.md) and [Motif](docs/notes/motif-orientation.md).
+- vern uses PanGloss's Query v2 AST (`motif.query.v2`) wire syntax.
+- Research snapshot from 2026-12-07 is in [docs/notes](docs/notes): [PanGloss](docs/notes/pangloss-orientation.md).
 
 ## License
 

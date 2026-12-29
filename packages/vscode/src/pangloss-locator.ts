@@ -4,12 +4,12 @@ import { promisify } from "node:util";
 import type { Resolution } from "./pangloss-resolve.ts";
 
 // The one answer to "which PanGloss does Vern use, and which version is it": the resolution of
-// `pangloss-resolve.ts` plus the version the binary itself reports. The Motif extension reads it
-// through `VernApi.getPanGloss()`. No vscode import, so it is unit tested.
+// `pangloss-resolve.ts` plus the version the binary itself reports. No vscode import, so it is
+// unit tested.
 
 export type PanGlossSource = "override" | "bundled" | "cached" | "downloaded";
 
-/** Why `getPanGloss()` rejected; stable, so a caller can switch on it. */
+/** Why `PanGlossLocator.get()` rejected; stable, so a caller can switch on it. */
 export type PanGlossReason =
   | "unsupported"
   | "download"

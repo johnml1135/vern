@@ -2,7 +2,7 @@
 
 **Preview.** Vern is an early release for people who work on FieldWorks grammars. Expect rough edges, and tell us about them in the [issue tracker](https://github.com/johnml1135/vern/issues).
 
-Vern checks the words in your VS Code workspace against a FieldWorks project's grammar. It uses [PanGloss](https://github.com/sillsdev/PanGloss), a morphological parser for FieldWorks and [Motif](https://github.com/sillsdev/motif) grammars. Vern only reads your project. It never writes to FieldWorks.
+Vern checks the words in your VS Code workspace against a FieldWorks project's grammar. It uses [PanGloss](https://github.com/sillsdev/PanGloss), a morphological parser for FieldWorks grammars. Vern only reads your project. It never writes to FieldWorks.
 
 Vern is also an example of putting PanGloss into an app of your own: the extension runs PanGloss as a local process and builds spell check, hover, search and reports on its answers. If you want to do the same, read [How vern uses PanGloss](https://github.com/johnml1135/vern#how-vern-uses-pangloss) in the repository README.
 

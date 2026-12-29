@@ -1,7 +1,7 @@
 # 1. vern collects; only Motif proposes changes to a project
 
 Date: 2026-12-15
-Status: Accepted (owner decision)
+Status: Updated by [ADR 0007](0007-one-extension-no-motif.md)
 
 ## Context
 
