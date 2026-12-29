@@ -181,6 +181,22 @@ function resolvedOf(lanes: readonly (readonly QueryMember[])[]): ResolvedToken[]
   });
 }
 
+/**
+ * Each item with whether it ends the listing, so one is taken ahead. A listing may end early on an abort, which is
+ * then not its end.
+ */
+async function* withLast<T>(
+  items: Iterable<T> | AsyncIterable<T>,
+  aborted: () => boolean,
+): AsyncGenerator<{ item: T; last: boolean }> {
+  let held: { item: T } | undefined;
+  for await (const item of items) {
+    if (held) yield { item: held.item, last: false };
+    held = { item };
+  }
+  if (held) yield { item: held.item, last: !aborted() };
+}
+
 /** Reads one file at a time, so memory follows the distinct words and the hits, not the corpus. */
 async function runStream(
   source: Source,
@@ -495,7 +511,9 @@ async function runStream(
     return { ok: true, value: undefined };
   }
 
-  for await (const c of candidates) {
+  /** The listing's last file was read and every lane took its words. */
+  let allRead = false;
+  for await (const { item: c, last } of withLast(candidates, aborted)) {
     if (aborted()) break;
     if (read >= limits.maxFiles) {
       omitted.files++;
@@ -543,6 +561,7 @@ async function runStream(
       // Diagnostics are advisory; the search goes on.
     }
     files++;
+    let took = 0;
     for (const lane of chosen.value) {
       open(lane);
       const found = await findWordformsIn([e], {
@@ -555,14 +574,16 @@ async function runStream(
       for (const err of found.errors) addError(err);
       const taken = await take(lane, found.wordforms);
       if (!taken.ok) return taken;
+      took++;
       const sent = await flush(lane);
       if (!sent.ok) return sent;
     }
+    if (took === chosen.value.length) allRead = last;
     if (aborted()) break;
     progress(file.path);
   }
   // The listing itself ends early on an abort, so any abort before this point left files unread.
-  unreadFiles = aborted();
+  unreadFiles = aborted() && !allRead;
   for (const lane of lanes.values()) {
     const sent = await flush(lane, true);
     if (!sent.ok) return sent;
