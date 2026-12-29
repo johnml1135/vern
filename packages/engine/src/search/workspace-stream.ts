@@ -479,16 +479,16 @@ async function runStream(
       }
       // Answered before and not used: nothing to keep.
       if (lane.seen.has(w)) continue;
-      // Never searched, so it takes no place under the limit.
-      if (lane.refused !== undefined && !lane.omitted.has(w)) {
-        lane.seen.add(w);
-        lane.unsearched++;
-        continue;
-      }
       // At the limit, answer what waits first: PanGloss may ignore some of it, which frees their places.
       if (distinct >= limits.maxWordforms && lane.pending.size > 0 && !lane.omitted.has(w)) {
         const sent = await flush(lane, true);
         if (!sent.ok) return sent;
+      }
+      // Never searched, so it takes no place under the limit. After the flush, which may be what got the lane refused.
+      if (lane.refused !== undefined && !lane.omitted.has(w)) {
+        lane.seen.add(w);
+        lane.unsearched++;
+        continue;
       }
       if (
         distinct >= limits.maxWordforms ||
@@ -780,7 +780,8 @@ async function mostFrequent(
   // A project nothing was ever sent for may refuse the query; ask it, so that it is named.
   for (const t of tally.values()) {
     if (t.seen.size > 0 || sent.has(t)) continue;
-    const r = await ask(t, ranked.filter((x) => x.t === t).slice(0, QUERY_CHUNK_WORDS));
+    // A refusal is of the query, so one word learns it.
+    const r = await ask(t, ranked.filter((x) => x.t === t).slice(0, 1));
     if (!r.ok) return r;
     if (!r.value) return { ok: true, value: undefined };
   }

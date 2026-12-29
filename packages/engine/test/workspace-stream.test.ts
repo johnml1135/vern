@@ -335,12 +335,13 @@ const latinIgnored: QueryEngineHooks["answer"] = (w) => ({
 
 describe("searchMostFrequent with a project whose grammar refuses the query (vern#776)", () => {
   const good = () => queryEngine({ answer: latinIgnored }).engine;
-  const refusing = () => ({
+  /** `asked` gets the size of each request. */
+  const refusing = (asked: number[] = []) => ({
     ...good(),
-    queryWords: async () => ({
-      ok: false as const,
-      error: { code: "query_refused", message: "no such entry" },
-    }),
+    queryWords: async (_query: unknown, words: readonly string[]) => {
+      asked.push(words.length);
+      return { ok: false as const, error: { code: "query_refused", message: "no such entry" } };
+    },
   });
   const file = (path: string, text: string) => ({ path, text, languageId: "plaintext" });
   const hindi = file("h.txt", "घर पानी");
@@ -374,9 +375,32 @@ describe("searchMostFrequent with a project whose grammar refuses the query (ver
     expect(r.ok && r.value.refused).toEqual([{ project: "oth", message: "no such entry" }]);
   });
 
-  it("asks a project none of whose words came up while choosing, so it is named", async () => {
+  it("holds no place for the word that made the request at the limit refused (vern#778)", async () => {
     const tam = good();
-    const oth = refusing();
+    const asked: number[] = [];
+    const oth = refusing(asked);
+    const r = await searchFilesRouted(
+      {
+        catalog: [
+          { project: "tam", vernacular: ["ta"] },
+          { project: "oth", vernacular: ["hi"] },
+        ],
+        sources: (f) => ({ default: f.path.startsWith("h") ? "hi" : "ta" }),
+        depsFor: async (p) => ({ ok: true, value: { engine: p === "tam" ? tam : oth } }),
+      },
+      QUERY,
+      [file("h.txt", "घर पानी आम नमक दूध"), file("t.txt", "கல் பல் சொல்")],
+      { limits: { maxWordforms: 3 } },
+    );
+    expect(r.ok && r.value.hits.map((h) => h.wordform)).toEqual(["கல்", "பல்", "சொல்"]);
+    expect(r.ok && r.value.coverage.words).toEqual({ searched: 3, total: 8 });
+    expect(asked).toEqual([3]);
+  });
+
+  it("asks a project none of whose words came up while choosing one word, so it is named", async () => {
+    const tam = good();
+    const asked: number[] = [];
+    const oth = refusing(asked);
     const many = Array.from({ length: 600 }, (_, i) => `க${"அ".repeat(i)}`).join(" ");
     const r = await searchMostFrequent(
       (extra) =>
@@ -397,6 +421,7 @@ describe("searchMostFrequent with a project whose grammar refuses the query (ver
       200,
     );
     expect(r.ok && r.value.refused?.map((x) => x.project)).toEqual(["oth"]);
+    expect(asked).toEqual([1]);
   });
 });
 
