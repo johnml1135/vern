@@ -6,7 +6,6 @@ import { fakePatchTextPolicy, fakePatchWordLists, formatWordListsToml } from "./
 import { fakeSegment } from "./fake-segment.ts";
 import { fail } from "./internal/util.ts";
 import type { ClassSignature, LexiconDocument } from "./roots/types.ts";
-import { morphMatches } from "./search/query.ts";
 import { parseTextPolicyDelta, policyKey, TextPolicyError } from "./spell/text-policy.ts";
 import { parseWordListsToml, type WordLists, WordListsError } from "./spell/wordlists.ts";
 import type {
@@ -39,17 +38,17 @@ import type {
   LexiconSearchOptions,
   LexiconSearchOutcome,
   LexiconSearchRow,
-  LexiconSuppliedRootsOptions,
-  LexiconSuppliedRootsOutcome,
+  Morph,
   NonWordRules,
   NonWordRulesProvenance,
-  ReadingsOptions,
+  Query,
+  QueryExpr,
+  QueryMember,
+  QueryWordRow,
+  QueryWordsOutcome,
   ReadyDiagnostic,
   RequestOptions,
   Result,
-  ScreenObject,
-  ScreenOptions,
-  ScreenResult,
   ScriptFix,
   SegmentRequest,
   SegmentResult,
@@ -70,7 +69,6 @@ import type {
   WordListsPatchRequest,
   WordListsReport,
   WordListsRequest,
-  WordReadings,
 } from "./types.ts";
 import { NON_WORD_RULE_KEYS, STEMS_BATCH_CAPABILITY, STEMS_MAX_WORDS } from "./types.ts";
 
@@ -113,8 +111,6 @@ export interface FakeEngineData {
   suggestions?: Record<string, string[]>;
   /** Words PanGloss would call `wrong-script`, with their fix (#1051); absent means the fake never says so. */
   wrongScript?: Record<string, ScriptFix>;
-  /** Make `ready` say the screen is unavailable (`no-screen`) or refused for this grammar (`refused`). */
-  screen?: "no-screen" | "refused";
   /**
    * Root proposals per unknown word (`stems`). Present means the fake lists `stems` and `lexicon`; a word with
    * choices is rejected by `check` until a `lexicon` document holds one of its (stem, class) choices.
@@ -227,7 +223,7 @@ export class FakeEngine implements PanGlossEngine {
       capabilities: [
         "parse",
         "check",
-        ...(this.#data.screen === "no-screen" ? [] : ["screen"]),
+        "queryWords",
         ...(this.#data.suggestions ? ["suggest"] : []),
         ...(this.#data.keyboards ? ["keyboardCostTable"] : []),
         ...(this.#data.stemClasses !== undefined || this.#data.featureAbbreviations !== undefined
@@ -245,7 +241,6 @@ export class FakeEngine implements PanGlossEngine {
         ...(this.#data.noTextPolicy ? [] : ["textPolicy"]),
         ...(this.#data.noClassify ? [] : ["classify"]),
         ...(this.#data.noDocumentStats ? [] : ["documentStats"]),
-        ...(this.#data.noLexicon ? [] : ["lexiconSuppliedRoots"]),
         ...(this.#data.stems
           ? [
               "stems",
@@ -290,84 +285,70 @@ export class FakeEngine implements PanGlossEngine {
     };
   }
 
-  /** The recorded analyses' morph ids; a word with none recorded is a no-parse. */
-  async readings(word: string, opts: ReadingsOptions = {}): Promise<Result<WordReadings>> {
-    if (!this.#loaded) return fail("not_loaded", "no project loaded");
-    if (opts.signal?.aborted) return fail("cancelled", "request cancelled");
-    const exact = this.#data.analyses[word];
-    const lower = word.toLowerCase();
-    const useLower =
-      exact === undefined && opts.casePolicy === "written-then-lower" && lower !== word;
-    const known = exact ?? (useLower ? this.#data.analyses[lower] : undefined);
-    const form =
-      opts.casePolicy !== undefined
-        ? useLower && known !== undefined
-          ? ("lowercase" as const)
-          : ("written" as const)
-        : undefined;
-    const readings = (known?.analyses ?? []).map((a) =>
-      a.morphs.map((m) => ({
-        form: m.formId,
-        msa: m.msaId,
-        ...(m.inflTypeId ? { inflType: m.inflTypeId } : {}),
-      })),
-    );
-    return {
-      ok: true,
-      value: {
-        word,
-        status: known?.status ?? "no-parse",
-        capped: known?.capped ?? false,
-        readings,
-        unavailable: 0,
-        ...(form !== undefined ? { form } : {}),
-      },
-    };
-  }
-
-  /** `maybe` when a recorded analysis of the word uses a queried object, `no` when it has analyses that do not, else `undecided`. */
-  async screen(
-    objects: ScreenObject[],
+  /**
+   * Answers from the recorded analyses: `used` when one uses a queried item (`entry:ID`, `entry:ID:MSA`, `msa:ID`,
+   * `root.class:CATEGORY`, or a gloss), `undecided` for a known word with none recorded, `ignored` for a word
+   * with no letter, else `not-used`.
+   */
+  async queryWords(
+    query: Query,
     words: string[],
-    opts: ScreenOptions = {},
-  ): Promise<Result<ScreenResult>> {
+    opts: RequestOptions = {},
+  ): Promise<Result<QueryWordsOutcome>> {
     if (!this.#loaded) return fail("not_loaded", "no project loaded");
-    if (opts.signal?.aborted) return fail("cancelled", "request cancelled");
-    const rowFor = (w: string): { answer: "maybe" | "no" | "undecided"; reason?: string } => {
-      const known = this.#data.analyses[w];
+    if (opts.signal?.aborted)
+      return { ok: true, value: { rows: [], members: [], cancelled: true } };
+    const items = queryItems(query.where);
+    const all = Object.values(this.#data.analyses).flatMap((w) => w.analyses);
+    const members = items.map((token): QueryMember => {
+      const hits = all.flatMap((a) => a.morphs.filter((m) => morphIsItem(m, token)));
+      return {
+        token,
+        kind: token.startsWith("root.class:")
+          ? "category"
+          : /^(entry|msa):/.test(token)
+            ? "entry"
+            : "class",
+        status: hits.length > 0 ? "followed" : "absent",
+        entries: new Set(hits.map((m) => m.entryId)).size,
+        msas: new Set(hits.map((m) => m.msaId)).size,
+        suppliedEntries: 0,
+      };
+    });
+    const rows = words.map((wordform): QueryWordRow => {
+      if (!/\p{L}/u.test(wordform))
+        return { wordform, answer: "ignored", reason: "policy.no-letter" };
+      const exact = this.#data.analyses[wordform];
+      const lower = wordform.toLowerCase();
+      const known = exact ?? this.#data.analyses[lower];
+      const form = exact === undefined && known !== undefined ? "lowercase" : "written";
       if (!known) {
-        return this.#data.known.includes(w)
-          ? { answer: "undecided", reason: "fake.no-analysis" }
-          : { answer: "no" };
+        return this.#data.known.includes(wordform)
+          ? { wordform, answer: "undecided", reason: "confirm.incomplete" }
+          : { wordform, answer: "not-used" };
       }
-      const uses = known.analyses.some((a) =>
-        a.morphs.some((m) => objects.some((o) => morphMatches(m, o))),
+      const matched = known.analyses.filter((a) =>
+        a.morphs.some((m) => items.some((t) => morphIsItem(m, t))),
       );
-      return { answer: uses ? "maybe" : "no" };
-    };
-    return {
-      ok: true,
-      value: {
-        status:
-          this.#data.screen === "refused"
-            ? { state: "refused", code: "construct.phonology-rules", members: [] }
-            : { state: "followed", members: [] },
-        rows: words.map((wordform, index) => {
-          const own = rowFor(wordform);
-          if (opts.casePolicy === undefined) return { index, wordform, ...own };
-          if (own.answer !== "no") return { index, wordform, ...own, form: "written" as const };
-          if (opts.casePolicy === "written-then-lower") {
-            const lower = wordform.toLowerCase();
-            if (lower !== wordform) {
-              const low = rowFor(lower);
-              if (low.answer !== "no")
-                return { index, wordform, ...low, form: "lowercase" as const };
-            }
-          }
-          return { index, wordform, ...own };
-        }),
-      },
-    };
+      if (matched.length === 0)
+        return known.capped
+          ? { wordform, answer: "undecided", reason: "parse.work_limit", form }
+          : { wordform, answer: "not-used", form };
+      return {
+        wordform,
+        answer: "used",
+        form,
+        readings: matched.map((a) =>
+          a.morphs.map((m) => ({
+            form: m.formId,
+            msa: m.msaId,
+            ...(m.inflTypeId ? { inflType: m.inflTypeId } : {}),
+            ...(m.suppliedEntry ? { suppliedEntry: m.suppliedEntry } : {}),
+          })),
+        ),
+      };
+    });
+    return { ok: true, value: { rows, members, cancelled: false } };
   }
 
   async check(words: string[], opts: CheckOptions = {}): Promise<Result<CheckVerdict[]>> {
@@ -942,50 +923,6 @@ export class FakeEngine implements PanGlossEngine {
     };
   }
 
-  /** Every `lexiconSuppliedRoots` call made on this fake. */
-  readonly lexiconSuppliedRootsCalls: LexiconSuppliedRootsOptions[] = [];
-
-  async lexiconSuppliedRoots(
-    opts: LexiconSuppliedRootsOptions = {},
-  ): Promise<Result<LexiconSuppliedRootsOutcome>> {
-    this.lexiconSuppliedRootsCalls.push(opts);
-    if (!this.#loaded) return fail("not_loaded", "no project loaded");
-    if (opts.signal?.aborted) return fail("cancelled", "request cancelled");
-    if (this.#data.noLexicon) {
-      return fail("unsupported_op", "this fake has no lexiconSuppliedRoots");
-    }
-    const inactive = new Set(this.#data.inactiveStems ?? []);
-    const doc = this.#lexicon;
-    if (!doc) return { ok: true, value: { complete: true, ids: [] } };
-    const sigById = new Map(doc.signatures.map((s) => [s.id, s]));
-    const wantClass = opts.class?.normalize("NFC").toLowerCase();
-    const wantGloss = opts.gloss?.normalize("NFC").toLowerCase();
-    const ids = doc.entries
-      .filter((e) => e.state === "active")
-      .filter((e) => !inactive.has(e.stem) && !inactive.has(e.id))
-      .filter((e) => {
-        if (wantGloss !== undefined && e.gloss.normalize("NFC").toLowerCase() !== wantGloss)
-          return false;
-        if (wantClass !== undefined) {
-          const matchesClass = e.signatures.some((sid) => {
-            const pos = sigById.get(sid)?.pos;
-            if (!pos) return false;
-            return (
-              pos.id.normalize("NFC").toLowerCase() === wantClass ||
-              pos.label.normalize("NFC").toLowerCase() === wantClass
-            );
-          });
-          if (!matchesClass) return false;
-        }
-        return true;
-      })
-      .map((e) => e.id);
-    return {
-      ok: true,
-      value: { complete: true, ids: [...new Set(ids)].sort() },
-    };
-  }
-
   /** Every `lexiconEntry` call made on this fake. */
   readonly lexiconEntryCalls: LexiconEntryOptions[] = [];
 
@@ -1502,4 +1439,25 @@ export class FakeEngine implements PanGlossEngine {
     this.#openDocs.clear();
     this.#set({ kind: "idle" });
   }
+}
+
+/** The `morph` items of a query's `morph` or `or` expression. */
+const queryItems = (where: QueryExpr | undefined): string[] =>
+  where === undefined ? [] : "or" in where ? where.or.flatMap(queryItems) : [where.morph];
+
+const sameId = (a: string | undefined, b: string | undefined): boolean =>
+  a !== undefined && b !== undefined && a.toLowerCase() === b.toLowerCase();
+
+function morphIsItem(m: Morph, item: string): boolean {
+  const id = /^(entry|msa):([^:]+)(?::(.+))?$/.exec(item);
+  if (id?.[1] === "msa") return sameId(m.msaId, id[2]) || sameId(m.inflTypeId, id[2]);
+  if (id)
+    return (
+      (sameId(m.entryId, id[2]) || sameId(m.suppliedEntry, id[2])) &&
+      (id[3] === undefined || sameId(m.msaId, id[3]))
+    );
+  const cat = /^root\.class:(.+)$/.exec(item)?.[1];
+  if (cat !== undefined)
+    return m.kind === "stem" && (sameId(m.category?.abbr, cat) || sameId(m.category?.name, cat));
+  return sameId(m.gloss, item);
 }

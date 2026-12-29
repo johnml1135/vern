@@ -48,7 +48,7 @@
 
 ## Words with morpheme `PL`
 
-2 confirmed words, 3 tokens; 3 more words may use it and are not listed.
+2 confirmed words, 3 tokens; 3 more words could not be decided and are not listed.
 
 - `vitabu` (2)
 - `vyumba` (1)

@@ -65,22 +65,18 @@ export interface SearchViewProps {
 /** What each failure means to the person who typed the query. */
 const HEADLINES: Record<string, string> = {
   query_refused: "The grammar did not accept this query",
-  query_absent: "Nothing in this query is in the grammar",
   no_match: "Nothing in the project matches",
   unsupported_query: "This query is not supported yet",
   bad_request: "This is not a query",
-  grammar_mismatch: "The search and the parser read different grammars",
-  engine_mismatch: "The search and the parser are different builds",
 };
 
 const GROUPS: { answer: Exclude<SearchAnswer, "no">; title: string; hint: string }[] = [
   { answer: "confirmed", title: "Confirmed", hint: "a parse of the word uses it" },
   {
-    answer: "maybe",
-    title: "Maybe",
-    hint: "the screen cannot rule it out and a parse did not settle it; the reason says why",
+    answer: "undecided",
+    title: "Undecided",
+    hint: "the parse did not finish; the reason says why",
   },
-  { answer: "undecided", title: "Undecided", hint: "the screen could not decide" },
 ];
 
 function morphLine(a: Analysis): string {
@@ -154,8 +150,15 @@ function byFile(hits: WorkspaceHit[]): FileGroup[] {
 }
 
 /** "Searched 20,000 of 30,188 words in 450 of 450 files", with `Partial: ` in front when anything was left out. */
-function coverageSentence(c: NonNullable<WorkspaceOutcome["coverage"]>, partial: boolean): string {
+function coverageSentence(
+  c: NonNullable<WorkspaceOutcome["coverage"]>,
+  partial: boolean,
+  stopped: WorkspaceOutcome["stopped"],
+): string {
   const n = (x: number) => x.toLocaleString("en-US");
+  // Stopped while reading: the number of words in the files never read is unknown, and the sentence says so.
+  if (stopped?.unreadFiles)
+    return `Partial: searched ${n(c.words.searched)} of ${n(c.words.total)} words found in the ${n(c.files.searched)} ${c.files.searched === 1 ? "file" : "files"} read; stopped before the rest were read`;
   const body = `searched ${n(c.words.searched)} of ${n(c.words.total)} words in ${n(c.files.searched)} of ${n(c.files.total)} files`;
   return partial ? `Partial: ${body}` : `${body[0]?.toUpperCase()}${body.slice(1)}`;
 }
@@ -185,7 +188,6 @@ function Marked({ word, needles }: { word: string; needles: string[] }) {
 
 const ANSWER_WORD: Record<SearchAnswer, string> = {
   confirmed: "confirmed",
-  maybe: "maybe",
   undecided: "undecided",
   no: "no",
 };
@@ -325,7 +327,6 @@ function FileTree({
   const trace = useRef(onTrace);
   trace.current = onTrace;
   // A run that ends builds its rows afresh (a capped run's second pass): what the page asked while it ran is void.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: only the end of a run matters
   useEffect(() => {
     if (running) return;
     asked.current.clear();
@@ -442,8 +443,10 @@ function resolvedName(r: { kind: string; token: string }, picked: readonly Entry
     return cid === t || cid === `entry:${t}` || cid.startsWith(`entry:${t}:`) || cid === `msa:${t}`;
   });
   if (hit) return `entry ${hit.form}`;
-  if (r.kind === "entry" || r.kind === "msa" || GUID.test(r.token)) return "an entry";
-  return `${r.kind} ${r.token}`;
+  if (["entry", "entry-msa", "msa", "form", "guid"].includes(r.kind) || GUID.test(r.token))
+    return "an entry";
+  // PanGloss calls a gloss a class too, so the word would mislead.
+  return r.kind === "class" ? `“${r.token}”` : `${r.kind} ${r.token}`;
 }
 
 /** Builds the query token for one sense pick per vern#293 owner rulings. */
@@ -515,7 +518,7 @@ export function SearchView({
   const [picked, setPicked] = useState<EntryChoice[]>([]);
   const [noLexicon, setNoLexicon] = useState(false);
   const [pickerDismiss, setPickerDismiss] = useState(0);
-  const [shown, setShown] = useState<Filter>({ confirmed: true, maybe: true, undecided: true });
+  const [shown, setShown] = useState<Filter>({ confirmed: true, undecided: true });
   const running = state.status === "running";
   // Another project was picked or the project closed: the chosen morphemes were its entries. The typed text stays.
   const [epoch, setEpoch] = useState(state.projectEpoch);
@@ -607,9 +610,6 @@ export function SearchView({
     [allGroups, shown],
   );
   const filesWithHits = allGroups.filter((g) => g.path !== undefined).length;
-  const unparsed = (o?.hits ?? []).filter(
-    (h) => h.reason === "confirm.stopped" || h.reason === "confirm.limit",
-  ).length;
   const cover = o?.coverage;
   const partial =
     o !== undefined &&
@@ -617,7 +617,7 @@ export function SearchView({
       o.omitted.files > 0 ||
       o.omitted.oversize > 0 ||
       o.omitted.overTotal > 0 ||
-      unparsed > 0 ||
+      o.stopped !== undefined ||
       (cover !== undefined &&
         (cover.words.searched < cover.words.total || cover.files.searched < cover.files.total)));
   const placesComplete = (o?.hits ?? []).every((h) => h.occurrenceCount <= h.occurrences.length);
@@ -711,13 +711,9 @@ export function SearchView({
       </div>
       {running ? (
         <Alert>
-          {state.progress?.confirming
-            ? `Parsing the words the screen could not rule out: ${state.progress.confirming.done} of ${state.progress.confirming.total}. Cancel now keeps what is parsed.`
-            : `Searching${
-                state.progress
-                  ? `: ${state.progress.files} files read, ${state.progress.wordforms} words found, ${state.progress.screened} screened`
-                  : "..."
-              }`}
+          {state.progress
+            ? `Searching: ${state.progress.files} files read, ${state.progress.wordforms} words found, ${state.progress.searched} searched. Cancel keeps what is found.`
+            : "Searching..."}
         </Alert>
       ) : null}
       {state.status === "cancelled" ? <Alert>Search cancelled.</Alert> : null}
@@ -733,10 +729,9 @@ export function SearchView({
         <div className="vern-search-results">
           <p role="status">
             {running ? "Partial result so far. " : ""}
-            {cover ? <strong>{coverageSentence(cover, partial)}. </strong> : null}
+            {cover ? <strong>{coverageSentence(cover, partial, o.stopped)}. </strong> : null}
             {[
               answerCount(o.counts.confirmed, o.tokens.confirmed, "confirmed"),
-              answerCount(o.counts.maybe, o.tokens.maybe, "maybe"),
               ...(o.counts.undecided > 0
                 ? [answerCount(o.counts.undecided, o.tokens.undecided, "undecided")]
                 : []),
@@ -744,11 +739,9 @@ export function SearchView({
             {filesWithHits > 0
               ? ` in ${placesComplete ? "" : "at least "}${filesWithHits} ${filesWithHits === 1 ? "file" : "files"} with hits`
               : ""}
-            {o.confirm.stopped
-              ? `. Stopped: ${o.confirm.parsed} of ${o.confirm.survivors} words were parsed`
-              : ""}
+            {o.stopped && !o.stopped.unreadFiles ? ". Stopped before it finished" : ""}
           </p>
-          {running && o.hits.length < o.counts.confirmed + o.counts.maybe + o.counts.undecided ? (
+          {running && o.hits.length < o.counts.confirmed + o.counts.undecided ? (
             <p className="vern-muted" role="note">
               Listing the first {o.hits.length} words while the search runs; the counts above are
               exact, and every word is listed when it ends.
@@ -782,16 +775,16 @@ export function SearchView({
           </div>
           {o.resolved.map((r) => (
             <p className="vern-muted" key={`${r.kind}:${r.token}`}>
-              {resolvedName(r, picked)}: {r.msas} {r.msas === 1 ? "analysis" : "analyses"} in{" "}
-              {r.entries} {r.entries === 1 ? "entry" : "entries"}
+              {r.absent
+                ? `“${r.token}” matched nothing in the grammar`
+                : `${resolvedName(r, picked)}: ${r.msas} ${r.msas === 1 ? "analysis" : "analyses"} in ${r.entries} ${r.entries === 1 ? "entry" : "entries"}`}
             </p>
           ))}
-          {o.deadlineSettled > 0 ? (
-            <p role="note">
-              {o.deadlineSettled} {o.deadlineSettled === 1 ? "word was" : "words were"} not screened
-              in time and {o.deadlineSettled === 1 ? "was" : "were"} checked by parsing.
+          {(o.refused ?? []).map((r) => (
+            <p key={r.project} role="note">
+              {r.project} was not searched: {r.message}
             </p>
-          ) : null}
+          ))}
           {o.truncated > 0 ? (
             <p role="note">
               {o.coverage.words.total - o.coverage.words.searched} words ({o.truncated} occurrences)
@@ -813,20 +806,15 @@ export function SearchView({
               <code>vern.search.maxFileSizeMB</code> to read them.
             </p>
           ) : null}
-          {unparsed > 0 ? (
-            <p role="note">
-              {unparsed} words were not parsed, so they stay Maybe. Search again to parse them.
-            </p>
-          ) : null}
           {o.prescreened ? (
             <p className="vern-muted">
-              {o.prescreened} words with no letter in the project's script were not searched.
+              {o.prescreened} word occurrences were not searched: they have no letter in the
+              grammar's script, or a non-word rule of the grammar covers them.
             </p>
           ) : null}
           <p role="note" aria-label="Differences from Motif" className="vern-muted">
             Matches like Motif's morph query, except: a capitalised word is also tried in lowercase,
-            and only text in the project's vernacular languages is searched. Class and
-            inflection-type names are refused, not searched.
+            and only text in the project's vernacular languages is searched.
           </p>
           {o.skipped.length > 0 ? (
             <p className="vern-muted">{o.skipped.length} files have no reader and were skipped.</p>
@@ -859,8 +847,8 @@ export function SearchView({
             <h3>No ({o.counts.no})</h3>
             <p className="vern-muted">
               {o.counts.no === 0
-                ? "Every wordform may use it."
-                : "PanGloss's grammar rules these words out, so they are not listed"}
+                ? "Every wordform uses it or is undecided."
+                : "No parse of these words uses it, so they are not listed"}
             </p>
           </section>
         </div>

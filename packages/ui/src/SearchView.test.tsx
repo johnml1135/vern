@@ -28,7 +28,8 @@ const outcome: WorkspaceOutcome = {
     },
     {
       wordform: "bacaan",
-      answer: "maybe",
+      answer: "undecided",
+      reason: "parse.work_limit",
       analyses: [],
       occurrences: [occ(2)],
       occurrenceCount: 1,
@@ -37,26 +38,25 @@ const outcome: WorkspaceOutcome = {
     {
       wordform: "baca",
       answer: "undecided",
-      reason: "confirm.stopped",
+      reason: "confirm.incomplete",
       analyses: [],
       occurrences: [],
       occurrenceCount: 0,
       perFile: {},
     },
   ],
-  counts: { confirmed: 1, maybe: 1, undecided: 1, no: 4 },
-  deadlineSettled: 0,
+  counts: { confirmed: 1, undecided: 2, no: 4 },
+  omittedWords: 0,
   files: 3,
   skipped: ["x.bin"],
   readErrors: [],
   problemFiles: [],
   wordforms: 7,
   truncated: 0,
-  resolved: [{ token: "read", kind: "gloss", entries: 1, msas: 2 }],
+  resolved: [{ token: "read", kind: "class", entries: 1, msas: 2 }],
   omitted: { files: 0, oversize: 0, overTotal: 0 },
   coverage: { words: { searched: 7, total: 7 }, files: { searched: 3, total: 4 } },
-  tokens: { confirmed: 9, maybe: 1, undecided: 0, no: 0 },
-  confirm: { survivors: 3, parsed: 3, stopped: false },
+  tokens: { confirmed: 9, undecided: 1, no: 0 },
 };
 const view = (state: Partial<SearchState>, extra = {}) => {
   const props = {
@@ -108,10 +108,10 @@ describe("SearchView", () => {
   });
 
   it("leads the headline with what was searched of what there was, then the words and tokens of each answer", () => {
-    // The fixture read 3 of 4 files (one has no reader) and stopped one word before its parse.
+    // The fixture read 3 of 4 files (one has no reader) and left two words undecided.
     view({ status: "done", outcome });
     expect(screen.getByRole("status").textContent).toBe(
-      "Partial: searched 7 of 7 words in 3 of 4 files. 1 confirmed (9 tokens) · 1 maybe (1 token) · 1 undecided (0 tokens) in at least 1 file with hits",
+      "Partial: searched 7 of 7 words in 3 of 4 files. 1 confirmed (9 tokens) · 2 undecided (1 token) in at least 1 file with hits",
     );
     cleanup();
     view({
@@ -125,7 +125,7 @@ describe("SearchView", () => {
       },
     });
     expect(screen.getByRole("status").textContent).toBe(
-      "Searched 7 of 7 words in 4 of 4 files. 1 confirmed (9 tokens) · 1 maybe (1 token) in at least 1 file with hits",
+      "Searched 7 of 7 words in 4 of 4 files. 1 confirmed (9 tokens) in at least 1 file with hits",
     );
   });
 
@@ -147,40 +147,34 @@ describe("SearchView", () => {
     expect(screen.getByText(/10188 words \(10000 occurrences\) were not searched/)).toBeTruthy();
   });
 
-  it("shows how many survivors are parsed while it runs, and that Cancel keeps them", () => {
-    view({
-      status: "running",
-      query: "AV",
-      progress: {
-        files: 40,
-        wordforms: 900,
-        screened: 900,
-        confirmed: 3,
-        maybe: 400,
-        confirming: { done: 312, total: 700 },
-      },
-    });
-    expect(
-      screen.getByText(/Parsing the words the screen could not rule out: 312 of 700/),
-    ).toBeTruthy();
-    expect(screen.getByText(/Cancel now keeps what is parsed/)).toBeTruthy();
-  });
-
-  it("says plainly which words were left unparsed by a stop", () => {
+  it("a search stopped while reading says it searched the words found in the files read", () => {
     view({
       status: "done",
       outcome: {
         ...outcome,
-        confirm: { survivors: 700, parsed: 312, stopped: true },
-        hits: [
-          { ...(outcome.hits[1] as (typeof outcome.hits)[number]), reason: "confirm.stopped" },
-        ],
+        stopped: { unreadFiles: true },
+        coverage: { words: { searched: 500, total: 700 }, files: { searched: 12, total: 12 } },
       },
     });
-    expect(screen.getByRole("status").textContent).toContain(
-      "Stopped: 312 of 700 words were parsed",
+    expect(screen.getByRole("status").textContent).toMatch(
+      /^Partial: searched 500 of 700 words found in the 12 files read; stopped before the rest were read\. 1 confirmed/,
     );
-    expect(screen.getByText(/1 words were not parsed, so they stay Maybe/)).toBeTruthy();
+  });
+
+  it("names an item that matched nothing beside the results of the others", () => {
+    view({
+      status: "done",
+      outcome: {
+        ...outcome,
+        resolved: [{ token: "zzz", kind: "class", entries: 0, msas: 0, absent: true }],
+      },
+    });
+    expect(screen.getByText("“zzz” matched nothing in the grammar")).toBeTruthy();
+  });
+
+  it("has no Maybe anywhere", () => {
+    view({ status: "done", outcome });
+    expect(document.body.textContent).not.toMatch(/maybe/i);
   });
 
   it("while it runs, shows the hits so far and says the list is cut to the first ones (M1, S2)", () => {
@@ -189,7 +183,7 @@ describe("SearchView", () => {
       query: "AV",
       outcome: {
         ...outcome,
-        counts: { confirmed: 600, maybe: 100, undecided: 0, no: 5 },
+        counts: { confirmed: 600, undecided: 100, no: 5 },
       },
       partial: true,
     });
@@ -210,15 +204,14 @@ describe("SearchView", () => {
     expect(screen.queryByRole("button", { name: "Copy as TSV" })).toBeNull();
   });
 
-  it("filters hits with Confirmed, Maybe and Undecided chips that carry counts", () => {
+  it("filters hits with Confirmed and Undecided chips that carry counts", () => {
     view({ status: "done", outcome });
     const confirmed = screen.getByRole("button", { name: "Confirmed 1" });
-    const maybe = screen.getByRole("button", { name: "Maybe 1" });
-    expect(screen.getByRole("button", { name: "Undecided 1" })).toBeTruthy();
+    const undecided = screen.getByRole("button", { name: "Undecided 2" });
     expect(confirmed.getAttribute("aria-pressed")).toBe("true");
     expect(screen.getByText("bacaan")).toBeTruthy();
-    fireEvent.click(maybe);
-    expect(maybe.getAttribute("aria-pressed")).toBe("false");
+    fireEvent.click(undecided);
+    expect(undecided.getAttribute("aria-pressed")).toBe("false");
     expect(screen.queryByText("bacaan")).toBeNull();
     expect(screen.getAllByText("membaca").length).toBeGreaterThan(0);
     fireEvent.click(confirmed);
@@ -269,12 +262,12 @@ describe("SearchView", () => {
 
   it("lists a hit with no place under its own heading and shows its reason", () => {
     view({ status: "done", outcome });
-    expect(screen.getByText("not parsed: the search was stopped first")).toBeTruthy();
+    expect(screen.getByText("the parse did not finish")).toBeTruthy();
     expect(screen.getByRole("treeitem", { name: /No location/ }).getAttribute("title")).toBe(
       "No location",
     );
     expect(screen.getByRole("region", { name: "No" }).textContent).toContain("No (4)");
-    expect(screen.getByText("gloss read: 2 analyses in 1 entry")).toBeTruthy();
+    expect(screen.getByText("“read”: 2 analyses in 1 entry")).toBeTruthy();
   });
 
   it("has no horizontal overflow rules missing: long paths and words wrap", () => {
@@ -334,7 +327,7 @@ describe("SearchView", () => {
       outcome: {
         ...outcome,
         hits: [bareHit],
-        counts: { confirmed: 1, maybe: 0, undecided: 0, no: 0 },
+        counts: { confirmed: 1, undecided: 0, no: 0 },
       },
     });
     const tree = within(screen.getByRole("tree", { name: "Results" }));
@@ -404,7 +397,7 @@ describe("SearchView", () => {
       outcome: {
         ...outcome,
         hits: [tamilHit],
-        counts: { confirmed: 1, maybe: 0, undecided: 0, no: 0 },
+        counts: { confirmed: 1, undecided: 0, no: 0 },
       },
     });
     const row = within(screen.getByRole("tree", { name: "Results" }))
@@ -419,16 +412,6 @@ describe("SearchView", () => {
     const title = row?.getAttribute("title") ?? "";
     expect(title).toContain("சென்றான் :1");
     expect(title).toContain("செல் (go) + த (PST) + ஆன் (3SG.M)");
-  });
-
-  it("says how many words were not screened in time", () => {
-    view({ status: "done", outcome: { ...outcome, deadlineSettled: 1 } });
-    expect(
-      screen.getByText(/1 word was not screened in time and was checked by parsing/),
-    ).toBeTruthy();
-    cleanup();
-    view({ status: "done", outcome: { ...outcome, deadlineSettled: 3 } });
-    expect(screen.getByText(/3 words were not screened in time and were checked/)).toBeTruthy();
   });
 
   it("notes skipped files and wordforms left out", () => {
@@ -495,16 +478,16 @@ describe("SearchView", () => {
     view({
       status: "running",
       partial: true,
-      progress: { files: 120, wordforms: 900, screened: 800, confirmed: 1, maybe: 2 },
+      progress: { files: 120, wordforms: 900, searched: 800, confirmed: 1 },
       outcome,
     });
-    expect(screen.getByText(/120 files read, 900 words found, 800 screened/)).toBeTruthy();
+    expect(screen.getByText(/120 files read, 900 words found, 800 searched/)).toBeTruthy();
     expect(screen.getByText(/^Partial result so far/)).toBeTruthy();
   });
 
-  it("says how many words the script prescreen dropped", () => {
+  it("says how many word occurrences were not words of the grammar", () => {
     view({ status: "done", outcome: { ...outcome, prescreened: 35440 } });
-    expect(screen.getByText(/35440 words with no letter in the project's script/)).toBeTruthy();
+    expect(screen.getByText(/35440 word occurrences were not searched/)).toBeTruthy();
   });
 
   it("says nothing about limits when none were hit", () => {
@@ -534,7 +517,7 @@ describe("SearchView", () => {
         ...outcome,
         hits: [],
         wordforms: 0,
-        counts: { confirmed: 0, maybe: 0, undecided: 0, no: 0 },
+        counts: { confirmed: 0, undecided: 0, no: 0 },
       },
     });
     expect(screen.getByText("No words were found in the workspace files.")).toBeTruthy();
@@ -542,7 +525,6 @@ describe("SearchView", () => {
 
   it.each([
     ["query_refused", "The grammar did not accept this query"],
-    ["query_absent", "Nothing in this query is in the grammar"],
     ["no_match", "Nothing in the project matches"],
     ["something_else", "The search failed"],
   ])("shows %s as an alert with a plain headline and the engine's message", (code, headline) => {
@@ -608,7 +590,7 @@ describe("SearchView results", () => {
       occurrenceCount: 1,
       perFile: { "notes/a.txt": 1 },
     })),
-    counts: { confirmed: n, maybe: 0, undecided: 0, no: 0 },
+    counts: { confirmed: n, undecided: 0, no: 0 },
     resolved: [],
   });
 
@@ -627,7 +609,7 @@ describe("SearchView results", () => {
     const o = many(450);
     const untraced = {
       ...o,
-      hits: o.hits.map((h) => ({ ...h, untraced: { form: h.wordform } })),
+      hits: o.hits.map((h) => ({ ...h, untraced: { form: h.wordform, readings: [] } })),
     };
     const onTrace = vi.fn();
     view({ status: "done", outcome: untraced }, { onTrace });
@@ -644,7 +626,9 @@ describe("SearchView results", () => {
     const o = many(100);
     const untraced = (n: number) => ({
       ...o,
-      hits: o.hits.map((h, i) => (i < n ? { ...h, untraced: { form: h.wordform } } : h)),
+      hits: o.hits.map((h, i) =>
+        i < n ? { ...h, untraced: { form: h.wordform, readings: [] } } : h,
+      ),
     });
     const onTrace = vi.fn();
     view({ status: "running", outcome: untraced(100) }, { onTrace });
@@ -665,7 +649,7 @@ describe("SearchView results", () => {
     const o = many(100);
     const untraced = {
       ...o,
-      hits: o.hits.map((h) => ({ ...h, untraced: { form: h.wordform } })),
+      hits: o.hits.map((h) => ({ ...h, untraced: { form: h.wordform, readings: [] } })),
     };
     const onTrace = vi.fn();
     const props = {
@@ -727,11 +711,11 @@ describe("SearchView results", () => {
         ...many(3),
         files: 40,
         coverage: { words: { searched: 7, total: 7 }, files: { searched: 40, total: 40 } },
-        tokens: { confirmed: 3, maybe: 0, undecided: 0, no: 0 },
+        tokens: { confirmed: 3, undecided: 0, no: 0 },
       },
     });
     expect(screen.getByRole("status").textContent).toBe(
-      "Searched 7 of 7 words in 40 of 40 files. 3 confirmed (3 tokens) · 0 maybe (0 tokens) in 1 file with hits",
+      "Searched 7 of 7 words in 40 of 40 files. 3 confirmed (3 tokens) in 1 file with hits",
     );
     cleanup();
     const two = many(2);
@@ -753,7 +737,7 @@ describe("SearchView results", () => {
 
   it("does not re-render rows when a chip or a collapse changes something else", () => {
     let reads = 0;
-    const counted = (name: string, answer: "confirmed" | "maybe", path: string) => {
+    const counted = (name: string, answer: "confirmed" | "undecided", path: string) => {
       const hit = {
         wordform: name,
         answer,
@@ -770,14 +754,14 @@ describe("SearchView results", () => {
     };
     const hits = [
       counted("aaa", "confirmed", "a.txt"),
-      counted("bbb", "maybe", "b.txt"),
+      counted("bbb", "undecided", "b.txt"),
       counted("ccc", "confirmed", "a.txt"),
     ];
     view({ status: "done", outcome: { ...outcome, hits } });
     const first = reads;
     expect(first).toBeGreaterThan(0);
-    // Hide "Maybe": the other rows are the same objects, so none re-renders.
-    fireEvent.click(screen.getByRole("button", { name: "Maybe 1" }));
+    // Hide "Undecided": the other rows are the same objects, so none re-renders.
+    fireEvent.click(screen.getByRole("button", { name: "Undecided 2" }));
     expect(reads).toBe(first);
     // Collapse a file: the rows that stay do not re-render.
     fireEvent.keyDown(screen.getByRole("treeitem", { name: /a\.txt/ }), { key: "Enter" });
@@ -979,7 +963,7 @@ describe("SearchView hits from several projects", () => {
   it("shows each hit's project and keeps the same wordform from two projects as two rows", () => {
     const hit = (project: string): WorkspaceOutcome["hits"][number] => ({
       wordform: "baca",
-      answer: "maybe",
+      answer: "undecided",
       analyses: [],
       occurrences: [],
       occurrenceCount: 0,
@@ -1012,7 +996,7 @@ describe("SearchView hits from two projects of one name (#677)", () => {
   it("names each as the host does, on the row and in its tooltip", async () => {
     const hit = (project: string): WorkspaceOutcome["hits"][number] => ({
       wordform: "baca",
-      answer: "maybe",
+      answer: "undecided",
       analyses: [],
       occurrences: [],
       occurrenceCount: 0,
@@ -1123,10 +1107,10 @@ describe("SearchView's No group", () => {
   const done = (over: Partial<WorkspaceOutcome>) =>
     view({ status: "done", query: "AV", outcome: { ...outcome, ...over } });
 
-  it("says PanGloss's grammar rules the No words out", () => {
+  it("says no parse of the No words uses the query", () => {
     done({});
     expect(screen.getByRole("region", { name: "No" }).textContent).toContain(
-      "PanGloss's grammar rules these words out, so they are not listed",
+      "No parse of these words uses it, so they are not listed",
     );
   });
 });

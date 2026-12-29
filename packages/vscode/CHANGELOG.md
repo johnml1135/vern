@@ -4,6 +4,8 @@ Releases are also listed, with generated notes, on the [GitHub releases page](ht
 
 ## Unreleased
 
+- **Search has no Maybe answer any more.** PanGloss now answers each word as it reads your files: **confirmed** (the word uses what you searched for), **No**, or **undecided** with a reason such as "the parse reached its work limit". Words appear while the files are still being read, in one pass, and **Cancel** at any time keeps every answer so far and says what was covered. A class or an inflection-type name can now be searched, as can `form:` items, a bare id, and the analysis of a stem. An item that matched nothing is named beside the results of the others. Words that are not words of the grammar (another script, or a non-word rule) are not listed or counted as searched ([#524](https://github.com/johnml1135/vern/issues/524)).
+
 - **The Analysis list says when words were skipped for having no language.** In a FieldWorks Markdown (`*.fw.md`) file, selecting tagged and untagged words (or analyzing the whole file) notes how many words with no language marked were skipped, and selecting only untagged words says so instead of "no vernacular words there" ([#680](https://github.com/johnml1135/vern/issues/680)).
 
 - **Ignore Word** and **This word is fine** in the Words view now work on all selected unknown rows, with the same untickable checklist and left-out row count as **Add Root**. Words are written once per language list and reclassified together ([#570](https://github.com/johnml1135/vern/issues/570)).

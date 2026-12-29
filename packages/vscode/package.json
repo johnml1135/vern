@@ -468,7 +468,7 @@
           "type": "number",
           "default": 500000,
           "minimum": 1,
-          "markdownDescription": "Most distinct vernacular words a morpheme search screens. Only words with a letter in the project's script count; English, code and numbers use none of it. Words past the limit are counted in the results."
+          "markdownDescription": "Most distinct vernacular words a morpheme search looks at. Only words with a letter in the project's script count; English, code and numbers use none of it. Words past the limit are counted in the results."
         },
         "vern.morphemes.showFullFeatureNames": {
           "type": "boolean",

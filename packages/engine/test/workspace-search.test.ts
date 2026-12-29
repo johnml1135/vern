@@ -3,52 +3,24 @@ import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createCodeExtractors, RUNTIME_FILE } from "@vern/extract";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   collectFiles,
-  extractFiles,
   findWordforms,
   isSearchable,
-  type Lexicon,
   type PanGlossEngine,
   parseQueryText,
-  type QueryAnswer,
-  resolveQuery,
   SEARCHABLE_EXTENSIONS,
-  ServeEngine,
   searchFiles,
   vernacularFilter,
 } from "../src/index.ts";
-import { entryOfForm, readingsFrom } from "./readings.ts";
+import { QUERY, queryEngine } from "./query-engine.ts";
 import { segmenter } from "./segmenter.ts";
 
 /** A vernacular filter where every span with no declared language is the one given. */
 const vern = (tag: string) => vernacularFilter([tag], () => ({ default: tag }));
-const here = (p: string) => fileURLToPath(new URL(p, import.meta.url));
-const fakeServe = here("../src/fake-pangloss.ts");
-const transcript = here("./fixtures/indonesian.transcript.jsonl");
-
-const ROOT_BACA = "22821834-bee9-4902-a6bc-8507ab88dfc4";
-
-const MSA_BACA = "bc49ba56-50ab-4a23-b1dd-169ffc770735";
-const lexicon: Lexicon = {
-  msasByGloss: (g) =>
-    g.toLowerCase() === "read" ? [{ entryId: ROOT_BACA, msaIds: [MSA_BACA] }] : [],
-  stemMsasByCategory: (c) =>
-    c.toLowerCase() === "verb"
-      ? [
-          { entryId: ROOT_BACA, msaIds: [MSA_BACA] },
-          { entryId: "e2", msaIds: ["m2", "m3"] },
-        ]
-      : [],
-  classToken: (t) =>
-    ["stem", "affix"].includes(t.toLowerCase())
-      ? "kind"
-      : t.toLowerCase() === "cl1"
-        ? "inflection-class"
-        : undefined,
-  entryOfForm,
-};
+const _here = (p: string) => fileURLToPath(new URL(p, import.meta.url));
+const _ROOT_BACA = "22821834-bee9-4902-a6bc-8507ab88dfc4";
 
 describe("parseQueryText", () => {
   it("takes one item, an or of items, or JSON", () => {
@@ -77,87 +49,6 @@ describe("parseQueryText", () => {
 
   it.each([[""], ["a || b"], ["{nope"], ["[1]".replace("[", "{[")]])("refuses %j", (t) => {
     expect(parseQueryText(t)).toMatchObject({ ok: false, error: { code: "bad_request" } });
-  });
-});
-
-describe("resolveQuery", () => {
-  const q = (...morphs: string[]) => ({
-    version: "motif.query.v2",
-    from: "wordforms",
-    where: morphs.length === 1 ? { morph: morphs[0] } : { or: morphs.map((morph) => ({ morph })) },
-  });
-
-  it("turns a gloss into entry ids and keeps the MSAs it matched", () => {
-    expect(resolveQuery(q("Read"), lexicon)).toEqual({
-      ok: true,
-      value: {
-        query: { ...q("x"), where: { morph: `entry:${ROOT_BACA}` } },
-        resolved: [{ token: "Read", kind: "gloss", entries: 1, msas: 1 }],
-        restrict: new Map([[ROOT_BACA, new Set([MSA_BACA])]]),
-      },
-    });
-  });
-
-  it("turns root.class:CATEGORY into the entries of the category's MSAs, restricted to them", () => {
-    const r = resolveQuery(q("root.class:verb", "read", "msa:m1"), lexicon);
-    expect(r).toMatchObject({
-      ok: true,
-      value: {
-        query: {
-          where: {
-            or: [{ morph: `entry:${ROOT_BACA}` }, { morph: "entry:e2" }, { morph: "msa:m1" }],
-          },
-        },
-        resolved: [
-          { token: "verb", kind: "category", entries: 2, msas: 3 },
-          { token: "read", kind: "gloss", entries: 1, msas: 1 },
-        ],
-      },
-    });
-    expect(r.ok && r.value.restrict).toEqual(
-      new Map([
-        [ROOT_BACA, new Set([MSA_BACA])],
-        ["e2", new Set(["m2", "m3"])],
-      ]),
-    );
-  });
-
-  it("an explicit entry: item for the same entry lifts the restriction", () => {
-    const r = resolveQuery(q("read", `entry:${ROOT_BACA.toUpperCase()}`), lexicon);
-    expect(r.ok && r.value.restrict.size).toBe(0);
-  });
-
-  it("leaves entry:, msa:, other spellings and bare guids for the compiler", () => {
-    const query = q("entry:a", "form:b", ROOT_BACA);
-    expect(resolveQuery(query, lexicon)).toEqual({
-      ok: true,
-      value: { query, resolved: [], restrict: new Map() },
-    });
-  });
-
-  it.each([["Stem"], ["affix"], ["CL1"]])(
-    "refuses %s, which Motif also reads as a class, instead of half-resolving it",
-    (token) => {
-      expect(resolveQuery(q(token), lexicon)).toMatchObject({
-        ok: false,
-        error: { code: "unsupported_query", message: expect.stringContaining(token) },
-      });
-    },
-  );
-
-  it("says which token matched nothing instead of searching for nothing", () => {
-    expect(resolveQuery(q("zzz"), lexicon)).toMatchObject({
-      ok: false,
-      error: { code: "no_match", message: expect.stringContaining('"zzz"') },
-    });
-    expect(resolveQuery(q("root.class:adverb"), lexicon)).toMatchObject({
-      ok: false,
-      error: { code: "no_match", message: expect.stringContaining("category") },
-    });
-    expect(resolveQuery(q("root.class:"), lexicon)).toMatchObject({
-      ok: false,
-      error: { code: "bad_request" },
-    });
   });
 });
 
@@ -388,101 +279,26 @@ describe("findWordforms", () => {
 });
 
 describe("searchFiles", () => {
-  const engines: ServeEngine[] = [];
-  afterEach(() => Promise.all(engines.splice(0).map((e) => e.dispose())));
-  async function engine(): Promise<ServeEngine> {
-    const e = new ServeEngine({
-      command: process.execPath,
-      prefixArgs: [fakeServe],
-      readyTimeoutMs: 10_000,
-      requestTimeoutMs: 5_000,
+  const engineOf = () =>
+    queryEngine({
+      answer: (w) =>
+        w === "membaca"
+          ? { answer: "used" }
+          : w === "Membaca"
+            ? { answer: "used", form: "lowercase" }
+            : w === "bacaan"
+              ? { answer: "undecided", reason: "confirm.incomplete" }
+              : { answer: "not-used" },
     });
-    engines.push(e);
-    expect(await e.loadProject(transcript)).toEqual({ ok: true, value: undefined });
-    return e;
-  }
-  /** Answers by wordform, and records what it was asked. */
-  const screenOf = (answers: Record<string, QueryAnswer>) => {
-    const asked: { objects: unknown; words: string[]; casePolicy?: string } = {
-      objects: undefined,
-      words: [],
-    };
-    const screen: PanGlossEngine["screen"] = async (objects, words, opts) => {
-      asked.objects = objects;
-      asked.words = words;
-      if (opts?.casePolicy !== undefined) asked.casePolicy = opts.casePolicy;
-      return {
-        ok: true,
-        value: {
-          rows: words.map((wordform, index) => {
-            const own = answers[wordform];
-            if (own !== undefined) {
-              return {
-                index,
-                wordform,
-                answer: own,
-                ...(opts?.casePolicy !== undefined && own !== "no"
-                  ? { form: "written" as const }
-                  : {}),
-              };
-            }
-            if (opts?.casePolicy === "written-then-lower") {
-              const lower = wordform.toLowerCase();
-              const low = lower !== wordform ? answers[lower] : undefined;
-              if (low !== undefined && low !== "no") {
-                return { index, wordform, answer: low, form: "lowercase" as const };
-              }
-            }
-            return { index, wordform, answer: "no" as const };
-          }),
-          status: { state: "followed", members: [] },
-        },
-      };
-    };
-    return { screen, asked };
-  };
-  /** The transcript engine's `analyze` and `segment`, with the screen under test and `written-then-lower` fallback. */
-  const withScreen = (e: ServeEngine, screen: PanGlossEngine["screen"]) => {
-    const analyze: PanGlossEngine["analyze"] = async (word, opts) => {
-      // The recorded Indonesian transcript has no `casePolicy` field, so strip it for exact replay
-      // and fall back to lowercase when `written-then-lower` asks for an unrecorded capitalised form.
-      const { casePolicy, ...rest } = opts ?? {};
-      const exact = await e.analyze(word, rest);
-      if ((exact.ok && exact.value.status !== "no-parse") || casePolicy !== "written-then-lower") {
-        return exact.ok && casePolicy !== undefined
-          ? { ok: true, value: { ...exact.value, form: "written" } }
-          : exact;
-      }
-      const lower = word.toLowerCase();
-      if (lower === word) return exact;
-      const low = await e.analyze(lower, rest);
-      if (!low.ok) return exact;
-      return { ok: true, value: { ...low.value, word, form: "lowercase" } };
-    };
-    return {
-      get state() {
-        return e.state;
-      },
-      analyze,
-      ...readingsFrom({ analyze }),
-      segment: e.segment.bind(e),
-      screen,
-    };
-  };
 
-  it("resolves a gloss, screens the distinct wordforms and attaches occurrences", async () => {
-    const { screen, asked } = screenOf({ membaca: "maybe", bacaan: "undecided" });
-    const r = await searchFiles(
-      { engine: withScreen(await engine(), screen), lexicon },
-      { version: "motif.query.v2", from: "wordforms", where: { morph: "read" } },
-      [
-        { path: "one.txt", text: "membaca xqzvk\nmembaca" },
-        { path: "two.txt", text: "bacaan" },
-        { path: "x.bin", text: "membaca" },
-      ],
-    );
-    expect(asked.objects).toEqual([{ kind: "root", id: ROOT_BACA }]);
-    expect(asked.words).toEqual(["membaca", "xqzvk", "bacaan"]);
+  it("asks about the distinct wordforms once and attaches occurrences to the listed ones", async () => {
+    const { engine, chunks } = engineOf();
+    const r = await searchFiles({ engine }, QUERY, [
+      { path: "one.txt", text: "membaca xqzvk\nmembaca" },
+      { path: "two.txt", text: "bacaan" },
+      { path: "x.bin", text: "membaca" },
+    ]);
+    expect(chunks).toEqual([["membaca", "xqzvk", "bacaan"]]);
     expect(r.ok).toBe(true);
     if (!r.ok) return;
     expect(r.value).toMatchObject({
@@ -492,272 +308,53 @@ describe("searchFiles", () => {
       problemFiles: [],
       wordforms: 3,
       truncated: 0,
-      resolved: [{ token: "read", kind: "gloss", entries: 1, msas: 1 }],
-      counts: { confirmed: 1, maybe: 0, no: 1, undecided: 1 },
+      resolved: [],
+      counts: { confirmed: 1, no: 1, undecided: 1 },
     });
-    // confirmed before undecided
     expect(r.value.hits.map((h) => [h.wordform, h.answer])).toEqual([
       ["membaca", "confirmed"],
       ["bacaan", "undecided"],
     ]);
-    expect(r.value.hits[0]).toMatchObject({ occurrenceCount: 2 });
     expect(r.value.hits[0]?.occurrences.map((o) => [o.path, o.line])).toEqual([
       ["one.txt", 0],
       ["one.txt", 1],
     ]);
   });
 
-  // Words on an Added stem are missed by a search by word class or by meaning: the lexicon that resolves those is the
-  // FieldWorks project's alone (vern#707).
-  it("includes matching Added stems from lexiconSuppliedRoots for root.class: and gloss queries (vern#707)", async () => {
-    const supplied = "pgl_AAAAAAAAAAAAAAAAAAAAAA";
-    const { screen, asked } = screenOf({ membaca: "maybe", addedword: "maybe" });
-    const base = await engine();
-    const withSupplied = {
-      ...withScreen(base, screen),
-      state: {
-        ...base.state,
-        ...(base.state.kind === "ready"
-          ? { capabilities: [...(base.state.capabilities ?? []), "lexiconSuppliedRoots"] }
-          : {}),
-      },
-      lexiconSuppliedRoots: async (opts: { class?: string; gloss?: string }) => ({
-        ok: true as const,
-        value: {
-          complete: true,
-          ids: opts.class === "noun" || opts.gloss === "zzprobe" ? [supplied] : [],
-        },
-      }),
-    };
-    const deps = { engine: withSupplied, lexicon, addedStems: new Set([supplied]) };
-
-    const onlyClass = parseQueryText("root.class:noun");
-    if (!onlyClass.ok) throw new Error(onlyClass.error.message);
-    const byClass = await searchFiles(deps, onlyClass.value, [
-      { path: "a.txt", text: "addedword" },
-    ]);
-    expect(byClass.ok).toBe(true);
-    expect(asked.objects).toEqual([{ kind: "root", id: supplied, mayBeAbsent: true }]);
-
-    const onlyGloss = parseQueryText("zzprobe");
-    if (!onlyGloss.ok) throw new Error(onlyGloss.error.message);
-    const byGloss = await searchFiles(deps, onlyGloss.value, [
-      { path: "a.txt", text: "addedword" },
-    ]);
-    expect(byGloss.ok).toBe(true);
-    expect(asked.objects).toEqual([{ kind: "root", id: supplied, mayBeAbsent: true }]);
-
-    const mixed = parseQueryText("root.class:verb");
-    if (!mixed.ok) throw new Error(mixed.error.message);
-    const none = await searchFiles(deps, mixed.value, [{ path: "a.txt", text: "membaca" }]);
-    expect(none.ok).toBe(true);
-    expect(asked.objects).toEqual([
-      { kind: "root", id: ROOT_BACA },
-      { kind: "root", id: "e2" },
-    ]);
+  it("marks a hit that stands on the lowercase answer, under the spelling written (#524)", async () => {
+    const { engine } = engineOf();
+    const r = await searchFiles({ engine }, QUERY, [{ path: "a.txt", text: "Membaca membaca" }]);
+    const by = Object.fromEntries((r.ok ? r.value.hits : []).map((h) => [h.wordform, h]));
+    expect(by.Membaca?.via).toBe("lowercase");
+    expect(by.membaca?.via).toBeUndefined();
   });
 
-  it("propagates lexiconSuppliedRoots errors and incomplete replies", async () => {
-    const { screen } = screenOf({});
-    const base = await engine();
-    const withIncomplete = {
-      ...withScreen(base, screen),
-      state: {
-        ...base.state,
-        ...(base.state.kind === "ready"
-          ? { capabilities: [...(base.state.capabilities ?? []), "lexiconSuppliedRoots"] }
-          : {}),
-      },
-      lexiconSuppliedRoots: async () => ({
-        ok: true as const,
-        value: { complete: false, ids: [], stopReason: "work_limit" },
-      }),
-    };
-    const parsed = parseQueryText("root.class:noun");
-    if (!parsed.ok) throw new Error(parsed.error.message);
-    const r = await searchFiles(
-      { engine: withIncomplete, lexicon, addedStems: new Set(["pgl_one"]) },
-      parsed.value,
-      [{ path: "a.txt", text: "membaca" }],
-    );
-    expect(r).toMatchObject({ ok: false, error: { code: "work_limit" } });
-  });
-
-  it("resolves Added stem ids synchronously via resolveQuery when supplied matches", () => {
-    const supplied = "pgl_AAAAAAAAAAAAAAAAAAAAAA";
-    expect(
-      resolveQuery(
-        { version: "motif.query.v2", from: "wordforms", where: { morph: "zzprobe" } },
-        lexicon,
-        (kind, token) => (kind === "gloss" && token === "zzprobe" ? [supplied] : []),
-      ),
-    ).toEqual({
-      ok: true,
-      value: {
-        query: {
-          version: "motif.query.v2",
-          from: "wordforms",
-          where: { morph: `entry:${supplied}` },
-        },
-        resolved: [{ token: "zzprobe", kind: "gloss", entries: 1, msas: 1 }],
-        restrict: new Map(),
-      },
+  it("limits the wordforms asked about and says how many were left out", async () => {
+    const { engine, chunks } = engineOf();
+    const r = await searchFiles({ engine }, QUERY, [{ path: "a.txt", text: "aa bb cc" }], {
+      limits: { maxWordforms: 2 },
     });
-  });
-
-  it("returns an unmatched gloss as an error and screens nothing", async () => {
-    const { screen, asked } = screenOf({});
-    const r = await searchFiles(
-      { engine: withScreen(await engine(), screen), lexicon },
-      { version: "motif.query.v2", from: "wordforms", where: { morph: "nothing" } },
-      [{ path: "a.txt", text: "membaca" }],
-    );
-    expect(r).toMatchObject({ ok: false, error: { code: "no_match" } });
-    expect(asked.words).toEqual([]);
-  });
-
-  it("limits the wordforms screened and says how many were left out", async () => {
-    const { screen, asked } = screenOf({});
-    const r = await searchFiles(
-      { engine: withScreen(await engine(), screen), lexicon },
-      { version: "motif.query.v2", from: "wordforms", where: { morph: `entry:${ROOT_BACA}` } },
-      [{ path: "a.txt", text: "aa bb cc" }],
-      { limits: { maxWordforms: 2 } },
-    );
-    expect(asked.words).toEqual(["aa", "bb"]);
+    expect(chunks).toEqual([["aa", "bb"]]);
     expect(r.ok && r.value).toMatchObject({ wordforms: 2, truncated: 1 });
   });
 
-  it("delegates case folding of capitalised words to PanGloss casePolicy written-then-lower (#524)", async () => {
-    const { screen, asked } = screenOf({ membaca: "maybe" });
-    const r = await searchFiles(
-      { engine: withScreen(await engine(), screen), lexicon },
-      { version: "motif.query.v2", from: "wordforms", where: { morph: `entry:${ROOT_BACA}` } },
-      [{ path: "a.txt", text: "Membaca buku\nXqzvk" }],
-    );
-    expect(asked.words).toEqual(["Membaca", "buku", "Xqzvk"]);
-    expect(asked.casePolicy).toBe("written-then-lower");
-    expect(r.ok).toBe(true);
-    if (!r.ok) return;
-    // Reported under the surface form as written, with its place.
-    expect(r.value.hits).toHaveLength(1);
-    expect(r.value.hits[0]).toMatchObject({
-      wordform: "Membaca",
-      answer: "confirmed",
-      via: "lowercase",
-      occurrenceCount: 1,
-      occurrences: [{ path: "a.txt", line: 0, column: 0 }],
-    });
-    expect(r.value.counts).toEqual({ confirmed: 1, maybe: 0, no: 2, undecided: 0 });
-    expect(r.value.wordforms).toBe(3);
-  });
-
-  it("keeps a capitalised word's own answer when the grammar accepts it", async () => {
-    const { screen } = screenOf({ Bacaan: "undecided", bacaan: "maybe" });
-    const r = await searchFiles(
-      { engine: withScreen(await engine(), screen), lexicon },
-      { version: "motif.query.v2", from: "wordforms", where: { morph: `entry:${ROOT_BACA}` } },
-      [{ path: "a.txt", text: "Bacaan" }],
-    );
-    expect(r.ok && r.value.hits.map((h) => [h.wordform, h.answer])).toEqual([
-      ["Bacaan", "undecided"],
-    ]);
-  });
-
-  it("finds no words in files with nothing readable and still answers", async () => {
-    const { screen } = screenOf({});
-    const r = await searchFiles(
-      { engine: withScreen(await engine(), screen), lexicon },
-      { version: "motif.query.v2", from: "wordforms", where: { morph: `entry:${ROOT_BACA}` } },
-      [],
-    );
-    expect(r).toMatchObject({ ok: true, value: { hits: [], wordforms: 0 } });
-  });
-
-  it("passes a screen's refusal and a cancel through", async () => {
-    const ac = new AbortController();
-    ac.abort();
-    const { screen } = screenOf({ membaca: "maybe" });
-    const r = await searchFiles(
-      { engine: withScreen(await engine(), screen), lexicon },
-      { version: "motif.query.v2", from: "wordforms", where: { morph: `entry:${ROOT_BACA}` } },
-      [{ path: "a.txt", text: "membaca" }],
-      { signal: ac.signal },
-    );
-    expect(r).toMatchObject({ ok: false, error: { code: "cancelled" } });
-  });
-
-  it("sends Turkish words once with casePolicy written-then-lower so PanGloss owns casing rules (#524)", async () => {
-    const { screen, asked } = screenOf({});
-    await searchFiles(
-      { engine: withScreen(await engine(), screen), lexicon },
-      { version: "motif.query.v2", from: "wordforms", where: { morph: `entry:${ROOT_BACA}` } },
-      [{ path: "a.txt", text: "\u0130stanbul I\u015f\u0131k" }],
-      { vernacular: vern("tr") },
-    );
-    expect(asked.words).toEqual(["\u0130stanbul", "I\u015f\u0131k"]);
-    expect(asked.casePolicy).toBe("written-then-lower");
-  });
-
-  it("sends NFD words once with casePolicy written-then-lower so PanGloss owns normalization (#524)", async () => {
-    const { screen, asked } = screenOf({});
-    await searchFiles(
-      { engine: withScreen(await engine(), screen), lexicon },
-      { version: "motif.query.v2", from: "wordforms", where: { morph: `entry:${ROOT_BACA}` } },
-      [{ path: "a.txt", text: "E\u0301cole" }],
-      { vernacular: vern("not a tag") },
-    );
-    expect(asked.words).toEqual(["E\u0301cole"]);
-    expect(asked.casePolicy).toBe("written-then-lower");
-  });
-
-  it("marks a hit that stands on the lowercase answer", async () => {
-    const { screen } = screenOf({ membaca: "maybe", bacaan: "maybe" });
-    const r = await searchFiles(
-      { engine: withScreen(await engine(), screen), lexicon },
-      { version: "motif.query.v2", from: "wordforms", where: { morph: `entry:${ROOT_BACA}` } },
-      [{ path: "a.txt", text: "Membaca bacaan" }],
-    );
-    const by = Object.fromEntries((r.ok ? r.value.hits : []).map((h) => [h.wordform, h]));
-    expect(by.Membaca?.via).toBe("lowercase");
-    expect(by.bacaan?.via).toBeUndefined();
-  });
-
-  it("orders hits confirmed, maybe, undecided whatever the file order", async () => {
-    const { screen } = screenOf({ bacaan: "undecided", baca: "maybe", membaca: "maybe" });
-    const r = await searchFiles(
-      { engine: withScreen(await engine(), screen), lexicon },
-      { version: "motif.query.v2", from: "wordforms", where: { morph: `entry:${ROOT_BACA}` } },
-      [{ path: "a.txt", text: "bacaan baca membaca" }],
-    );
-    expect(r.ok && r.value.hits.map((h) => h.answer)).toEqual(["confirmed", "maybe", "undecided"]);
-  });
-
-  it("keeps only analyses that use the matched MSA, so another sense is not confirmed", async () => {
-    const other: Lexicon = {
-      ...lexicon,
-      msasByGloss: () => [{ entryId: ROOT_BACA, msaIds: ["00000000-0000-0000-0000-0000000000ff"] }],
-    };
-    const { screen } = screenOf({ membaca: "maybe" });
-    const r = await searchFiles(
-      { engine: withScreen(await engine(), screen), lexicon: other },
-      { version: "motif.query.v2", from: "wordforms", where: { morph: "read" } },
-      [{ path: "a.txt", text: "membaca" }],
-    );
-    expect(r.ok && r.value.hits).toEqual([]);
-    expect(r.ok && r.value.counts.no).toBe(1);
-  });
-
-  it("passes the omitted files through and does not search a cancelled run's files", async () => {
-    const { screen } = screenOf({});
+  it("answers a run with nothing to read, and passes the omitted files through", async () => {
+    const { engine, chunks } = engineOf();
     const omitted = { files: 3, oversize: 1, overTotal: 2 };
+    const r = await searchFiles({ engine }, QUERY, [], { omitted });
+    expect(r).toMatchObject({ ok: true, value: { hits: [], wordforms: 0, omitted } });
+    expect(chunks).toEqual([]);
+  });
+
+  it("passes a refusal through", async () => {
+    const { engine } = engineOf();
+    const error = { code: "query_refused", message: "unknown entry" };
     const r = await searchFiles(
-      { engine: withScreen(await engine(), screen), lexicon },
-      { version: "motif.query.v2", from: "wordforms", where: { morph: `entry:${ROOT_BACA}` } },
-      [{ path: "a.txt", text: "aa" }],
-      { omitted },
+      { engine: { ...engine, queryWords: async () => ({ ok: false, error }) } },
+      QUERY,
+      [{ path: "a.txt", text: "membaca" }],
     );
-    expect(r.ok && r.value.omitted).toEqual(omitted);
+    expect(r).toEqual({ ok: false, error });
   });
 });
 

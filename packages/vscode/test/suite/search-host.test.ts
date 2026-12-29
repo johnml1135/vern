@@ -7,9 +7,9 @@ import type { VernApi } from "../../src/extension.ts";
 import { fwdata, ID } from "./indonesian-fixture.ts";
 import { setSetting } from "./settings.ts";
 
-// What the search host does around the engine, on the recorded Indonesian transcript replay (no `screen`, no
-// binary): extractor problems in Problems, language sources, and a gloss nothing has. The real screen's
-// answers are tested in search.test.ts (the `live` job).
+// What the search host does around the engine, on the recorded Indonesian transcript replay (no recorded
+// `queryWords`, no binary): extractor problems in Problems and language sources. PanGloss's answers, and a gloss
+// nothing has, are tested in search.test.ts (the `live` job).
 const root = resolve(__dirname, "../../../..");
 const fakePangloss = join(root, "packages/engine/src/fake-pangloss.ts");
 const transcript = join(root, "packages/engine/test/fixtures/indonesian.transcript.jsonl");
@@ -20,8 +20,8 @@ async function until(cond: () => boolean, what: string): Promise<void> {
   assert.ok(cond(), `timed out waiting for ${what}`);
 }
 
-suite("vern search host without a screen", () => {
-  test("extractor problems follow open editors, language sources resolve, and a missing gloss is an error", async () => {
+suite("vern search host on a replay", () => {
+  test("extractor problems follow open editors, language sources resolve", async () => {
     const ext = vscode.extensions.getExtension<VernApi>("johnml1135.vern");
     assert.ok(ext, "extension is installed in the test host");
     const api = await ext.activate();
@@ -45,7 +45,7 @@ suite("vern search host without a screen", () => {
       assert.ok(u);
       await vscode.window.showTextDocument(u, { preview: false });
     }
-    // The replay has no `screen`, so the search itself ends in an error; the extractors ran before it.
+    // The replay has no `queryWords`, so the search itself ends in an error; the extractors ran before it.
     await vscode.commands.executeCommand("vern.searchMorphemes", {
       query: `entry:${ID.bacaEntry}`,
     });
@@ -84,20 +84,6 @@ suite("vern search host without a screen", () => {
     await vscode.window.showTextDocument(close1);
     await vscode.commands.executeCommand("workbench.action.closeActiveEditor");
     await until(() => vscode.languages.getDiagnostics(close1).length === 0, "close to clear");
-
-    // A gloss nothing has is an error the page can show, not an empty result.
-    const nonesuch = await vscode.commands.executeCommand<ReturnType<VernApi["searchState"]>>(
-      "vern.searchMorphemes",
-      { query: "nonesuch" },
-    );
-    assert.strictEqual(nonesuch?.status, "error");
-    assert.strictEqual(nonesuch.error?.code, "no_match");
-    // Every search starts with an empty Problems collection, so what the first one showed is gone.
-    assert.strictEqual(
-      vscode.languages.getDiagnostics(clear1).length,
-      0,
-      "cleared by the next search",
-    );
 
     // The one host function resolves the same sources for later features.
     const wsRoot = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath ?? "";

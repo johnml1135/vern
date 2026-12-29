@@ -17,7 +17,6 @@ import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import {
   classPickerFromIndex,
-  exportSearch,
   extractFiles,
   parseWordListsToml,
   ServeEngine,
@@ -570,6 +569,61 @@ suite("vern integration on the tam sample", () => {
         .every((h) => h.analyses.length > 0),
       "a traced hit has its morph line",
     );
+  });
+
+  test("a cancelled morpheme search keeps what it found, names an item that matched nothing, and shows no Maybe", async () => {
+    const cdpPort = Number(process.env.VERN_INTEGRATION_CDP_PORT);
+    if (!cdpPort) return;
+    // The other views step aside so the picture shows the answers in the side bar's whole height.
+    const others = ["vern.words", "vern.rootFinder", "vern.buildWord"];
+    // A view can only be removed once its container has been drawn.
+    await vscode.commands.executeCommand("workbench.view.extension.vern");
+    await sleep(500);
+    for (const id of others) await vscode.commands.executeCommand(`${id}.removeView`);
+    await vscode.commands.executeCommand("vern.searchView.focus");
+    // Each chunk of words waits a second, so there is a search to cancel.
+    api.slowSearchParses(1000);
+    const running = vscode.commands.executeCommand<ReturnType<VernApi["searchState"]>>(
+      "vern.searchMorphemes",
+      { query: `entry:${m.entries.suffix} | nonesuch` },
+    );
+    let page: RichWindow | undefined;
+    let shown = 0;
+    try {
+      await until(
+        () =>
+          api.searchState().status === "running" &&
+          (api.searchState().outcome?.counts.confirmed ?? 0) > 0,
+        `confirmed words while the search runs (${JSON.stringify(api.searchState().progress)})`,
+        120_000,
+      );
+      shown = api.searchState().outcome?.counts.confirmed ?? 0;
+      page = await RichWindow.connect(cdpPort, ".vern-search");
+      await page.click(await page.find("editor", ".vern-search button", "Cancel"));
+      const state = await running;
+      assert.strictEqual(state?.status, "done", JSON.stringify(state?.error));
+      const o = state.outcome;
+      assert.ok(o?.stopped, "the outcome says it was stopped");
+      assert.ok(
+        o.counts.confirmed >= shown,
+        `${o.counts.confirmed} confirmed, ${shown} were shown`,
+      );
+      assert.ok(o.coverage.words.searched > 0, "it says how many words it searched");
+      assert.deepStrictEqual(
+        o.resolved.filter((r) => r.absent).map((r) => r.token),
+        ["nonesuch"],
+      );
+      await sleep(1000);
+      const text = (await page.labels("editor", ".vern-search")).join(" ").replace(/\s+/g, " ");
+      assert.match(text, /stopped/i, text.slice(0, 500));
+      assert.match(text, /nonesuch” matched nothing in the grammar/i, text.slice(0, 500));
+      assert.doesNotMatch(text, /maybe/i);
+      await takeScreenshot("search-cancelled", { theme: "both", settleMs: 1500 });
+    } finally {
+      api.slowSearchParses(0);
+      page?.close();
+      for (const id of others) await vscode.commands.executeCommand(`${id}.focus`);
+    }
   });
 
   test("the Root finder counts and proposes from the corpus without freezing, and says what it did", async () => {
@@ -3850,7 +3904,7 @@ suite("vern integration on the tam sample", () => {
       await vscode.commands.executeCommand("vern.searchView.focus");
       await takeScreenshot("search-added-stems", { theme: "both", settleMs: 2000 });
 
-      // By word class the stem's words are now covered via lexiconSuppliedRoots (vern#707, PanGloss#1688).
+      // By word class the stem's words are covered too: PanGloss reads the added stems (vern#707).
       const byClass = await found("root.class:n");
       assert.ok(byClass.includes(accusative));
       await takeScreenshot("search-added-stems-class", { theme: "both", settleMs: 2000 });
@@ -3859,7 +3913,7 @@ suite("vern integration on the tam sample", () => {
       try {
         const [said] = await view.labels("editor", no);
         assert.ok(
-          said?.includes("PanGloss's grammar rules these words out, so they are not listed"),
+          said?.includes("No parse of these words uses it, so they are not listed"),
           `the No section says ${said}`,
         );
         await view.reveal(no);

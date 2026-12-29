@@ -24,15 +24,19 @@ describe("FakeEngine", () => {
     expect(r).toMatchObject({ ok: false, error: { code: "not_loaded" } });
   });
 
-  it("analyzes and screens", async () => {
+  it("analyzes and answers a query", async () => {
     const e = engine();
     await e.loadProject("/tmp/x.fwdata");
     const a = await e.analyze("bakhanhun");
     expect(a.ok && a.value.analyses.length).toBe(1);
     const z = await e.analyze("zzz");
     expect(z.ok && z.value.status).toBe("no-parse");
-    const s = await e.screen([{ kind: "root", id: "x" }], ["bakhanhun", "zzz"]);
-    expect(s.ok && s.value.rows.map((r) => r.answer)).toEqual(["no", "no"]); // its one analysis uses no morph "x"
+    const s = await e.queryWords(
+      { version: "motif.query.v2", from: "wordforms", where: { morph: "entry:x" } },
+      ["bakhanhun", "zzz", "123"],
+    );
+    // Its one analysis uses no entry "x", and a word with no letter is ignored.
+    expect(s.ok && s.value.rows.map((r) => r.answer)).toEqual(["not-used", "not-used", "ignored"]);
   });
 
   it("emits stable 64-hex inputsStamp across identical calls and changes it when lexicon or known changes", async () => {

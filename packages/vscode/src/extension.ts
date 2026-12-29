@@ -813,7 +813,7 @@ export function activate(context: vscode.ExtensionContext): VernApi {
     return {
       catalog,
       ...(open ? { defaultProject: open } : {}),
-      depsFor: (project) => engineSession.searchDepsFor(project, indexes.get(project)),
+      depsFor: (project) => engineSession.searchDepsFor(project, indexes.has(project)),
     };
   }
 
@@ -1359,10 +1359,10 @@ export function activate(context: vscode.ExtensionContext): VernApi {
     ? registry.restorePrimary(lastPick)
     : Promise.resolve();
 
-  /** The engine on the cached copy (it screens and confirms) and the project's lexicon. */
+  /** The engine on the cached copy of the open project. */
   async function ensureSearch(): Promise<Result<WorkspaceDeps>> {
     await restoring;
-    return engineSession.searchDepsFor(cachedPath(), session.index);
+    return engineSession.searchDepsFor(cachedPath(), session.index !== undefined);
   }
   const search: SearchFeature = registerSearch(context, {
     editors,

@@ -276,18 +276,9 @@ const KNOWN_FIELDS: Record<string, readonly string[]> = {
     "maxMemMib",
   ],
   segment: ["mode", "lang", "chars", "text", "spans", "offsetMap", "hyphens"],
-  screen: ["words", "queries", "casePolicy"],
+  queryWords: ["query", "words", "casePolicy", "scriptFilter", "includeAnalyses"],
   stems: ["words", "limit", "timeoutMs", "word", "stem", "class", "groupByStem", "wordCounts"],
   lexicon: ["document"],
-  lexiconSuppliedRoots: [
-    "class",
-    "gloss",
-    "grammarId",
-    "language",
-    "maxWork",
-    "wordTimeoutMs",
-    "maxMemMib",
-  ],
   lexiconEntry: [
     "entryIds",
     "senseIds",
@@ -336,15 +327,13 @@ export const MAX_REQUEST_LINE_BYTES = 1_048_576;
 
 /**
  * Fields of the objects nested in a request, by op and path (`[]` is an array item): no narrower than
- * PanGloss v0.54.0's pangloss-service.schema.json (CheckItem, CheckRun, ScreenQuery, ScreenQueryObject, Generate,
+ * PanGloss v0.54.0's pangloss-service.schema.json (CheckItem, CheckRun, Generate,
  * WordListEdit, TextPolicyEdit, EquivalenceRule).
  * Only these paths are walked, so a `suggest` costTable is never visited. Add a path when vern sends a new one.
  */
 const NESTED_FIELDS: Record<string, readonly string[]> = {
   "check.checks[]": ["word", "runs", "languages", "detectedLanguage"],
   "check.checks[].runs[]": ["text", "language"],
-  "screen.queries[]": ["name", "objects"],
-  "screen.queries[].objects[]": ["kind", "id", "mayBeAbsent"],
   "generate.request": ["schemaVersion", "root", "morphemes"],
   "generate.request.root": ["entryGuid", "msaGuid", "msaClass", "formGuid"],
   "generate.request.morphemes[]": ["entryGuid", "msaGuid", "msaClass", "formGuid"],
@@ -355,10 +344,7 @@ const NESTED_FIELDS: Record<string, readonly string[]> = {
 };
 
 /** The nested fields serve refuses when empty (`bad_request`), by path. */
-const NON_EMPTY: Record<string, readonly string[]> = {
-  "screen.queries[]": ["name"],
-  "screen.queries[].objects[]": ["id"],
-};
+const NON_EMPTY: Record<string, readonly string[]> = {};
 
 /** The first unknown field or empty id/name under `path`, walking only the paths in NESTED_FIELDS. */
 function nestedViolation(path: string, value: unknown): string | undefined {

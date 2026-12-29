@@ -315,8 +315,7 @@ describe("CachingEngine non-invalidation & FakeEngine patch parity", () => {
         analyzes++;
         return fakeEngine.analyze(word, opts);
       },
-      readings: (w, opts) => fakeEngine.readings(w, opts),
-      screen: (o, w, opts) => fakeEngine.screen(o, w, opts),
+      queryWords: (q, w, opts) => fakeEngine.queryWords(q, w, opts),
       segment: (req, opts) => fakeEngine.segment(req, opts),
       check: (w, opts) => fakeEngine.check(w, opts),
       suggest: (w, opts) => fakeEngine.suggest(w, opts),

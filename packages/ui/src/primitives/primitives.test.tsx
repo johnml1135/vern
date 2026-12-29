@@ -64,10 +64,10 @@ describe("primitives", () => {
     const on = vi.fn();
     render(
       <ToggleChip pressed={false} onToggle={on}>
-        Maybe
+        Pinned
       </ToggleChip>,
     );
-    const b = screen.getByRole("button", { name: "Maybe" });
+    const b = screen.getByRole("button", { name: "Pinned" });
     expect(b.getAttribute("aria-pressed")).toBe("false");
     fireEvent.click(b);
     expect(on).toHaveBeenCalledWith(true);

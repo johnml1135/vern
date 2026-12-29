@@ -1,18 +1,10 @@
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import {
-  FakeEngine,
-  type Lexicon,
-  type LexiconDocument,
-  type PanGlossEngine,
-  type ServeEngineOptions,
-} from "@vern/engine";
+import { FakeEngine, type PanGlossEngine, type ServeEngineOptions } from "@vern/engine";
 import { describe, expect, it, vi } from "vitest";
 import { EngineSession, type EngineSessionDeps } from "./engine-session.ts";
 import { nodeFs } from "./language-host.ts";
-
-const lexicon = {} as Lexicon;
 
 function writeConfig(root: string, limits: object): void {
   mkdirSync(join(root, ".pangloss"), { recursive: true });
@@ -195,36 +187,35 @@ describe("EngineSession", () => {
     expect(no.engines[0]?.stemsBatch ?? false).toBe(false);
   });
 
-  it("hands search the project's own engine, which screens and confirms", async () => {
+  it("hands search the project's own engine", async () => {
     const { session } = setup();
-    const first = await session.searchDepsFor("/p", lexicon);
-    expect(first.ok && typeof first.value.engine.screen).toBe("function");
-    expect(first.ok && first.value.lexicon).toBe(lexicon);
+    const first = await session.searchDepsFor("/p", true);
+    expect(first.ok && typeof first.value.engine.queryWords).toBe("function");
   });
 
   it("takes guess from the pool's settings snapshot until the pool is rebuilt", async () => {
     const { session, engines, state } = setup();
-    await session.searchDepsFor("/p", lexicon);
+    await session.searchDepsFor("/p", true);
     state.guess = true; // the live setting moved, but this pool was built with false
-    await session.searchDepsFor("/q", lexicon);
+    await session.searchDepsFor("/q", true);
     expect(engines.map((e) => e.guess)).toEqual([false, false]);
     await session.reset();
-    await session.searchDepsFor("/p", lexicon);
+    await session.searchDepsFor("/p", true);
     expect(engines.at(-1)?.guess).toBe(true);
   });
 
   it("keeps the serves when a setting event changes nothing the pool was built from, and resets when it does", async () => {
     const { session, engines, state } = setup();
-    const first = await session.searchDepsFor("/p", lexicon);
+    const first = await session.searchDepsFor("/p", true);
     const pool = session.pool();
     await session.settingsChanged(); // VS Code fires for a key written with its current value
     expect(session.pool()).toBe(pool);
-    expect(first.ok && (await session.searchDepsFor("/p", lexicon)).ok).toBe(true);
+    expect(first.ok && (await session.searchDepsFor("/p", true)).ok).toBe(true);
     expect(engines).toHaveLength(1);
     state.guess = true;
     await session.settingsChanged();
     expect(session.pool()).toBeUndefined();
-    await session.searchDepsFor("/p", lexicon);
+    await session.searchDepsFor("/p", true);
     expect(engines).toHaveLength(2);
     expect(engines.at(-1)?.guess).toBe(true);
   });
@@ -258,7 +249,7 @@ describe("EngineSession", () => {
         return "/bin/pangloss";
       },
     });
-    const pending = session.searchDepsFor("/p", lexicon);
+    const pending = session.searchDepsFor("/p", true);
     await Promise.resolve();
     const event = session.settingsChanged(); // lands mid-build, no snapshot yet
     release();
@@ -267,7 +258,7 @@ describe("EngineSession", () => {
     expect(session.pool()).toBeDefined();
     expect(log.filter((l) => l === "pool: build begins")).toHaveLength(1);
     expect(log).not.toContain("pool: reset");
-    await session.searchDepsFor("/q", lexicon);
+    await session.searchDepsFor("/q", true);
     expect(engines).toHaveLength(2); // two projects on one pool, no rebuild
     expect(engines.every((e) => e.guess === false)).toBe(true);
   });
@@ -281,7 +272,7 @@ describe("EngineSession", () => {
         return "/bin/pangloss";
       },
     });
-    const pending = session.searchDepsFor("/p", lexicon);
+    const pending = session.searchDepsFor("/p", true);
     await Promise.resolve();
     const event = session.settingsChanged();
     state.guess = true; // the build reads settings after the gate opens, so it sees true
@@ -300,7 +291,7 @@ describe("EngineSession", () => {
         return "/bin/pangloss";
       },
     });
-    await session.searchDepsFor("/p", lexicon);
+    await session.searchDepsFor("/p", true);
     fail = true;
     await expect(session.settingsChanged()).rejects.toThrow("download failed");
   });
@@ -308,16 +299,16 @@ describe("EngineSession", () => {
   it("resets when the binary a setting points at changes", async () => {
     let binary = "/bin/a";
     const { session, engines } = setup({ resolveBinary: async () => binary });
-    await session.searchDepsFor("/p", lexicon);
+    await session.searchDepsFor("/p", true);
     binary = "/bin/b";
     await session.settingsChanged();
-    await session.searchDepsFor("/p", lexicon);
+    await session.searchDepsFor("/p", true);
     expect(engines.map((e) => e.command)).toEqual(["/bin/a", "/bin/b"]);
   });
 
-  it("refuses a project that has no lexicon", async () => {
+  it("refuses a project that is not open", async () => {
     const { session } = setup();
-    expect(await session.searchDepsFor("/p", undefined)).toMatchObject({
+    expect(await session.searchDepsFor("/p", false)).toMatchObject({
       ok: false,
       error: { code: "no_project", message: "project /p is not open" },
     });
@@ -333,8 +324,8 @@ describe("EngineSession", () => {
       folders: () => [one, two],
       sourceOf: (p) => (p === "/in-two" ? join(two, "x.fwdata") : join(one, "y.fwdata")),
     });
-    await session.searchDepsFor("/in-one", lexicon);
-    await session.searchDepsFor("/in-two", lexicon);
+    await session.searchDepsFor("/in-one", true);
+    await session.searchDepsFor("/in-two", true);
     expect(engines.map((e) => e.limits)).toEqual([{ workSteps: 111 }, { workSteps: 222 }]);
   });
 
@@ -414,7 +405,6 @@ describe("EngineSession", () => {
         },
         onStateChange: (l) => inner.onStateChange(l),
         loadProject: (path) => inner.loadProject(path),
-        screen: (o, w, opts) => inner.screen(o, w, opts),
         segment: (r, o) => inner.segment(r, o),
         check: (w, o) => inner.check(w, o),
         suggest: (w, o) => inner.suggest(w, o),
@@ -422,7 +412,7 @@ describe("EngineSession", () => {
         stemPreview: (w, s, c, o) => inner.stemPreview(w, s, c, o),
         inventory: (o) => inner.inventory(o),
         lexicon: (d, o) => inner.lexicon(d, o),
-        readings: () => new Promise(() => {}),
+        queryWords: () => new Promise(() => {}),
         analyze: () =>
           new Promise((resolve) => {
             finish = () => resolve({ ok: false, error: { code: "cancelled", message: "stopped" } });
@@ -455,7 +445,7 @@ describe("EngineSession", () => {
     await new Promise((r) => setTimeout(r, 5));
     await t.session.stop(); // the project is closed meanwhile
     const lateEngine = await t.session.engineOf("/p");
-    const lateSearch = await t.session.searchDepsFor("/p", lexicon);
+    const lateSearch = await t.session.searchDepsFor("/p", true);
     open();
     const early = await starting;
     for (const r of [early, lateEngine, lateSearch])

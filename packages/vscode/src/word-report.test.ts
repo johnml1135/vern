@@ -255,7 +255,7 @@ describe("generateWordReport", () => {
         query: "PL",
         async run() {
           ran++;
-          return { ok: true, value: { confirmed: [{ word: "vitabu", count: 2 }], maybe: 0 } };
+          return { ok: true, value: { confirmed: [{ word: "vitabu", count: 2 }], undecided: 0 } };
         },
       },
     });
@@ -263,7 +263,7 @@ describe("generateWordReport", () => {
     expect(withM.ok && withM.value.markdown).toContain("- `vitabu` (2)");
   });
 
-  it("passes the morpheme search's progress to the report's caller, and says the parsed count in words (#282)", async () => {
+  it("passes the morpheme search's progress to the report's caller, and says the searched count in words (#282)", async () => {
     const seen: string[] = [];
     const r = await generateWordReport({
       ...base,
@@ -272,25 +272,14 @@ describe("generateWordReport", () => {
       morpheme: {
         query: "PL",
         async run(_signal, onProgress) {
-          const p = {
-            files: 3,
-            wordforms: 12_000,
-            screened: 12_000,
-            confirmed: 0,
-            maybe: 0,
-            prescreened: 0,
-          };
-          onProgress?.({ ...p, screened: 4_000 });
-          onProgress?.({ ...p, confirming: { done: 250, total: 1_200 } });
-          return { ok: true, value: { confirmed: [], maybe: 0 } };
+          const p = { files: 3, wordforms: 12_000, searched: 0, confirmed: 0, prescreened: 0 };
+          onProgress?.({ ...p, searched: 4_000 });
+          return { ok: true, value: { confirmed: [], undecided: 0 } };
         },
       },
     });
     expect(r.ok).toBe(true);
-    expect(seen).toEqual([
-      "Searching for the morpheme, 4,000 of 12,000 words screened",
-      "Parsing the words that may use the morpheme, 250 of 1,200",
-    ]);
+    expect(seen).toEqual(["Searching for the morpheme, 4,000 of 12,000 words searched"]);
   });
 
   it("turns a morpheme search that cannot run into a skipped section and keeps the rest", async () => {
@@ -302,13 +291,13 @@ describe("generateWordReport", () => {
         async run() {
           return {
             ok: false,
-            error: { code: "unsupported_op", message: "this PanGloss has no screen" },
+            error: { code: "unsupported_op", message: "this PanGloss has no queryWords" },
           };
         },
       },
     });
     const text = r.ok ? r.value.markdown : "";
-    expect(text).toContain("Skipped: this PanGloss has no screen");
+    expect(text).toContain("Skipped: this PanGloss has no queryWords");
     expect(text).toContain("## Unknown words");
   });
 });
@@ -489,10 +478,10 @@ describe("scope filtering over the shared scan", () => {
 });
 
 describe("morpheme section and cancel", () => {
-  it("reads a search outcome as confirmed words with tokens and a count of maybes", () => {
+  it("reads a search outcome as confirmed words with tokens and a count of undecided words", () => {
     const hit = (
       wordform: string,
-      answer: "confirmed" | "maybe" | "no",
+      answer: "confirmed" | "undecided" | "no",
       occurrenceCount: number,
     ) => ({
       wordform,
@@ -502,11 +491,11 @@ describe("morpheme section and cancel", () => {
       occurrenceCount,
     });
     const outcome = {
-      hits: [hit("vitabu", "confirmed", 2), hit("kitu", "maybe", 1), hit("nyumba", "no", 4)],
+      hits: [hit("vitabu", "confirmed", 2), hit("kitu", "undecided", 1), hit("nyumba", "no", 4)],
     } as unknown as WorkspaceOutcome;
     expect(morphemeSectionOf(outcome)).toEqual({
       confirmed: [{ word: "vitabu", count: 2 }],
-      maybe: 1,
+      undecided: 1,
     });
   });
 

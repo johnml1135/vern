@@ -8,9 +8,7 @@ import {
   createRouter,
   EnginePool,
   FakeEngine,
-  type Lexicon,
   type LexiconSearchRow,
-  resolveQuery,
   ServeEngine,
 } from "../src/index.ts";
 import { mapLexiconSearch } from "../src/lexicon-search.ts";
@@ -495,45 +493,5 @@ describe("CachingEngine, PooledEngine, and FakeEngine lexiconSearch", () => {
     const res = await engine.lexiconSearch?.("go");
     expect(res?.ok && res.value.rows[0]?.form).toBe("செல்");
     await pool.dispose();
-  });
-});
-
-describe("resolveQuery with entry:<entryGuid>:<msaGuid> sense restriction", () => {
-  const lexicon: Lexicon = {
-    msasByGloss: () => [],
-    stemMsasByCategory: () => [],
-    classToken: () => undefined,
-    entryOfForm: () => undefined,
-  };
-
-  it("narrows an entry:entryGuid:msaGuid token into restrict while sending entry:entryGuid to screen", () => {
-    const r = resolveQuery(
-      {
-        version: "motif.query.v2",
-        from: "wordforms",
-        where: { morph: "entry:ENTRY-1:MSA-2" },
-      },
-      lexicon,
-    );
-    expect(r.ok).toBe(true);
-    if (!r.ok) return;
-    expect(r.value.query).toEqual({
-      version: "motif.query.v2",
-      from: "wordforms",
-      where: { morph: "entry:ENTRY-1" },
-    });
-    expect(r.value.restrict).toEqual(new Map([["entry-1", new Set(["msa-2"])]]));
-  });
-
-  it("lifts restriction when an unrestricted entry:entryGuid is also present", () => {
-    const r = resolveQuery(
-      {
-        version: "motif.query.v2",
-        from: "wordforms",
-        where: { or: [{ morph: "entry:ENTRY-1:MSA-2" }, { morph: "entry:ENTRY-1" }] },
-      },
-      lexicon,
-    );
-    expect(r.ok && r.value.restrict.size).toBe(0);
   });
 });

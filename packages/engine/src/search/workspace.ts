@@ -1,19 +1,24 @@
 import type { PanGlossEngine } from "../engine.ts";
 import type { CatalogProject, LanguageSources } from "../language/index.ts";
-import type { Result, SearchHit } from "../types.ts";
+import type { ReadingMorph, Result, SearchAnswer, SearchHit } from "../types.ts";
 import type { ReadError, SourceFile } from "../words/index.ts";
 import type { FileOmissions } from "./files.ts";
 import type { Occurrence } from "./occurrences.ts";
-import type { Lexicon, ResolvedToken } from "./resolve.ts";
-import type { SearchCounts, SearchDeps } from "./search.ts";
 
-export interface WorkspaceDeps extends SearchDeps {
-  lexicon: Lexicon;
-  /** Also finds the words of the files (`segment`), with the grammar's own writing systems. */
-  engine: Pick<
-    PanGlossEngine,
-    "analyze" | "readings" | "screen" | "state" | "segment" | "lexiconSuppliedRoots"
-  >;
+export interface WorkspaceDeps {
+  /** Answers the query (`queryWords`), traces the rows shown (`analyze`) and finds the words of the files (`segment`). */
+  engine: Pick<PanGlossEngine, "analyze" | "queryWords" | "state" | "segment">;
+}
+
+export type SearchCounts = Record<SearchAnswer, number>;
+
+/** One gloss, class or category item as PanGloss resolved it, and any item it matched nothing for. */
+export interface ResolvedToken {
+  token: string;
+  kind: string;
+  entries: number;
+  msas: number;
+  absent?: true;
 }
 
 export interface WorkspaceHit extends SearchHit {
@@ -24,21 +29,19 @@ export interface WorkspaceHit extends SearchHit {
   occurrenceCount: number;
   /** Tokens per file, exact whatever the cap on `occurrences` (one entry per file the word is in). */
   perFile: Record<string, number>;
-  /** `lowercase`: the word as written got `no`, and its lowercase form's answer stands for it. */
+  /** `lowercase`: the word as written was not accepted, and its lowercase form's answer stands for it. */
   via?: "lowercase";
   /**
-   * A confirmed hit whose morph line has not been traced yet (#284): a search settles every survivor untraced and a
-   * row is traced when it is shown (`traceHits`). `form` is the original surface spelling (`written-then-lower` handles casing).
+   * A confirmed hit whose morph line has not been traced yet (#284): a row is traced when it is shown (`traceHits`).
+   * `form` is the original surface spelling; `readings` the morph ids of the readings that satisfy the query.
    */
-  untraced?: { form: string };
+  untraced?: { form: string; readings: ReadingMorph[][] };
 }
 
 export interface WorkspaceOutcome {
-  /** Confirmed first, then maybe, then undecided; input order within each. */
+  /** Confirmed first, then undecided; inside each the most tokens first, ties by first appearance. */
   hits: WorkspaceHit[];
   counts: SearchCounts;
-  /** Words left `undecided` (reason `deadline`) because even a one-word screen hit the serve deadline. */
-  deadlineSettled: number;
   /** Files searched, files with no extractor, distinct wordforms found, and wordforms not searched. */
   files: number;
   skipped: string[];
@@ -46,15 +49,17 @@ export interface WorkspaceOutcome {
   readErrors: ReadError[];
   /** Files whose extractor reported problems; the host narrows this to those it did not show itself. */
   problemFiles: string[];
-  /** Distinct wordforms searched. */
+  /** Distinct wordforms PanGloss answered; words it ignores (no letter, another script) are not among them. */
   wordforms: number;
-  /** Tokens of the wordforms the wordform limit left unsearched (`coverage.words` counts those words). */
+  /** Tokens of the wordforms the wordform limit left unsearched. */
   truncated: number;
+  /** Distinct wordforms the wordform limit left unsearched. */
+  omittedWords: number;
   /** Files the limits left out; zero everywhere when none were. */
   omitted: FileOmissions;
-  /** What a gloss or category in the query resolved to. */
+  /** What the gloss, class and category items resolved to. */
   resolved: ResolvedToken[];
-  /** Streaming search only: word tokens the script prescreen dropped (no letter in the project's scripts). */
+  /** Word tokens PanGloss ignored as not words of the grammar. */
   prescreened?: number;
   /** Streaming search only: the limits in force, so a message can name the setting and its value. */
   limits?: SearchLimits;
@@ -62,8 +67,10 @@ export interface WorkspaceOutcome {
   coverage: SearchCoverage;
   /** Tokens (occurrences) of the listed wordforms per answer, the number a count is cited by (#227). */
   tokens: SearchCounts;
-  /** How far the confirming parses got (#221). */
-  confirm: ConfirmOutcome;
+  /** The person cancelled before the end. `unreadFiles`: not every file was read, so their number is unknown. */
+  stopped?: { unreadFiles: boolean };
+  /** Routed search only: projects whose grammar refused the query, so none of their words were searched. */
+  refused?: { project: string; message: string }[];
   /** Routed search only: totals per project so removing one can drop only its hits and recompute (#651). */
   byProject?: Record<string, ProjectSearchTotals>;
 }
@@ -73,12 +80,12 @@ export interface ProjectSearchTotals {
   counts: SearchCounts;
   tokens: SearchCounts;
   wordforms: number;
+  /** Words found and not answered: a cancel or a refusal. */
+  unsearched: number;
   omittedWords: number;
   truncated: number;
   prescreened: number;
-  deadlineSettled: number;
-  confirm: { survivors: number; parsed: number };
-  /** What the query resolved to under this project's lexicon (#651). */
+  /** What the query resolved to in this project's grammar (#651). */
   resolved?: ResolvedToken[];
 }
 
@@ -94,15 +101,13 @@ export function withoutProjects(
   if (!outcome.byProject) return undefined;
   const remaining = Object.entries(outcome.byProject).filter(([p]) => !removedProjects.has(p));
   if (remaining.length === 0) return undefined;
-  const counts: SearchCounts = { confirmed: 0, maybe: 0, no: 0, undecided: 0 };
-  const tokens: SearchCounts = { confirmed: 0, maybe: 0, no: 0, undecided: 0 };
+  const counts: SearchCounts = { confirmed: 0, no: 0, undecided: 0 };
+  const tokens: SearchCounts = { confirmed: 0, no: 0, undecided: 0 };
   let wordforms = 0;
+  let unsearched = 0;
   let omittedWords = 0;
   let truncated = 0;
   let prescreened = 0;
-  let deadlineSettled = 0;
-  let survivors = 0;
-  let parsed = 0;
   let resolved: ResolvedToken[] | undefined;
   const byProject: Record<string, ProjectSearchTotals> = {};
   for (const [p, t] of remaining) {
@@ -112,12 +117,10 @@ export function withoutProjects(
       tokens[k] += t.tokens[k];
     }
     wordforms += t.wordforms;
+    unsearched += t.unsearched;
     omittedWords += t.omittedWords;
     truncated += t.truncated;
     prescreened += t.prescreened;
-    deadlineSettled += t.deadlineSettled;
-    survivors += t.confirm.survivors;
-    parsed += t.confirm.parsed;
     if (resolved === undefined && t.resolved !== undefined) resolved = t.resolved;
   }
   return {
@@ -127,17 +130,15 @@ export function withoutProjects(
     tokens,
     wordforms,
     truncated,
+    omittedWords,
     ...(outcome.prescreened !== undefined ? { prescreened } : {}),
-    deadlineSettled,
+    ...(outcome.refused
+      ? { refused: outcome.refused.filter((r) => !removedProjects.has(r.project)) }
+      : {}),
     resolved: resolved ?? outcome.resolved,
     coverage: {
-      words: { searched: wordforms, total: wordforms + omittedWords },
+      words: { searched: wordforms, total: wordforms + unsearched + omittedWords },
       files: outcome.coverage.files,
-    },
-    confirm: {
-      survivors,
-      parsed,
-      stopped: outcome.confirm.stopped,
     },
     byProject,
   };
@@ -154,28 +155,16 @@ export interface SearchCoverage {
   files: CoverageShare;
 }
 
-/** The survivors of the screen and how many a parse settled. */
-export interface ConfirmOutcome {
-  /** Words the screen did not rule out. */
-  survivors: number;
-  /** Parses spent on them. */
-  parsed: number;
-  /** The person cancelled while parsing: the words not yet parsed stay Maybe with the reason `confirm.stopped`. */
-  stopped: boolean;
-}
-
 /** The limits of a streaming search; each is a `vern.search.*` setting in the extension. */
 export interface SearchLimits {
   maxFiles: number;
   maxFileBytes: number;
   maxWordforms: number;
-  /** Parses at most; the rest stay Maybe with reason `confirm.limit`. Absent: every survivor is parsed (#221). Only a caller that must stay short sets it; nothing in vern does now. */
-  maxConfirm?: number;
 }
 
 export const DEFAULT_MAX_WORDFORMS = 20_000;
 
-export const ORDER = { confirmed: 0, maybe: 1, undecided: 2, no: 3 } as const;
+export const ORDER = { confirmed: 0, undecided: 1, no: 2 } as const;
 
 export interface RoutedSearchDeps {
   /** The projects a span may go to, with their vernacular writing systems. */
@@ -183,6 +172,6 @@ export interface RoutedSearchDeps {
   defaultProject?: string;
   /** The declared language sources of a file (the host's `LanguageHost`). */
   sources(file: SourceFile): LanguageSources;
-  /** Engine, screen and lexicon for one project; loads it on first use, so only projects with spans are asked. */
+  /** The engine for one project; loads it on first use, so only projects with spans are asked. */
   depsFor(project: string): Promise<Result<WorkspaceDeps>>;
 }

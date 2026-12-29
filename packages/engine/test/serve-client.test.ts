@@ -235,9 +235,12 @@ describe("ServeClient request guards", () => {
     const costTable = { schema: "x", id: "", name: "", sub: { id: "" } };
     expect(await sent("suggest", { word: "a", costTable })).not.toBe("bad_request");
     expect(
-      await sent("screen", {
+      await sent("queryWords", {
+        query: { version: "motif.query.v2", from: "wordforms", where: { morph: "go" } },
         words: ["a"],
-        queries: [{ name: "q", objects: [{ kind: "root", id: "x", mayBeAbsent: true }] }],
+        casePolicy: "written-then-lower",
+        scriptFilter: true,
+        includeAnalyses: true,
       }),
     ).not.toBe("bad_request");
     expect(
@@ -259,12 +262,8 @@ describe("ServeClient request guards", () => {
     });
     await expect(c.request("")).rejects.toMatchObject({ code: "bad_request" });
     // PanGloss #931/#944: no empty id and no unknown field, nested ones included.
-    const queries = (objects: unknown[]) => [{ name: "q", objects }];
     for (const [op, params] of [
-      ["screen", { words: ["a"], queries: queries([{ kind: "root", id: "" }]) }],
-      ["screen", { words: ["a"], queries: queries([{ kind: "root", id: "x", extra: 1 }]) }],
-      ["screen", { words: ["a"], queries: [{ name: "", objects: [] }] }],
-      ["screen", { words: ["a"], queries: [{ name: "q", objects: [], extra: 1 }] }],
+      ["queryWords", { words: ["a"], extra: 1 }],
       ["check", { checks: [{ word: "a", extra: 1 }] }],
     ] as const) {
       await expect(c.request(op, params)).rejects.toMatchObject({ code: "bad_request" });

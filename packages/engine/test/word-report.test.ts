@@ -58,7 +58,7 @@ const input: ReportInput = {
       { word: "vitabu", count: 2 },
       { word: "vyumba", count: 1 },
     ],
-    maybe: 3,
+    undecided: 3,
   },
 };
 
@@ -127,9 +127,9 @@ describe("buildWordReport (#25)", () => {
     expect(buildWordReport(bare)).not.toContain("morpheme");
     const skipped = buildWordReport({
       ...bare,
-      morpheme: { query: "PL", skipped: "this PanGloss has no screen" },
+      morpheme: { query: "PL", skipped: "this PanGloss has no queryWords" },
     });
-    expect(skipped).toContain("Skipped: this PanGloss has no screen");
+    expect(skipped).toContain("Skipped: this PanGloss has no queryWords");
     expect(skipped).toContain("Unknown words"); // the rest stands
   });
 

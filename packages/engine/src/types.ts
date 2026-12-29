@@ -1,7 +1,7 @@
 import type { CasePolicy } from "./config/types.ts";
 import type { AuthoredRef, CanonicalFeature, ClassSignature } from "./roots/types.ts";
 // Engine types. Analysis shapes follow docs/design/analysis.md (a superset of Motif's
-// ParserReadingMorph); screen rows follow PanGloss `screen-row` (index, wordform, the query's answer, reason).
+// ParserReadingMorph); query rows follow PanGloss `QueryWordRow`.
 
 /** Writing-system id, for example `id` or `en`. */
 export type WsId = string;
@@ -11,9 +11,6 @@ export type WsId = string;
  * with characters outside the phoneme inventory) is `invalid-shape`.
  */
 export type ParseStatus = "ok" | "no-parse" | "invalid-shape" | "cap" | "timeout" | "memcap";
-
-/** Statuses where the parse finished, so no analysis means the word does not parse. */
-export const SETTLED_STATUSES: readonly ParseStatus[] = ["ok", "no-parse", "invalid-shape"];
 
 export type MorphKind = "stem" | "inflectional" | "derivational" | "other";
 
@@ -81,39 +78,6 @@ export interface AnalyzeOptions extends RequestOptions {
   casePolicy?: CasePolicy;
 }
 
-export interface ReadingsOptions extends RequestOptions {
-  /** Parse as `check` reads a word under this policy (`PanGloss #1584`, v0.53.0). */
-  casePolicy?: CasePolicy;
-}
-
-/** One morph of an untraced reading: the source form, MSA and (optional) inflection type ids, nothing the trace adds. */
-export interface ReadingMorph {
-  /** Empty, as `msa` is, for the root of an Added stem. */
-  form: string;
-  msa: string;
-  inflType?: string;
-  /** The root's id in the roots document, when it is an Added stem. */
-  suppliedEntry?: string;
-  /** The FieldWorks entry that Added stem overrides. */
-  overridesEntry?: string;
-}
-
-/**
- * What an untraced parse (`parse` with `analyses: true`) says of a word: each reading's ordered morph ids. No
- * headwords or glosses (that is the trace); a parse this cheap can settle a search. `unavailable` readings could
- * not be projected to ids, so a word whose only readings are unavailable is not a `no-parse`.
- */
-export interface WordReadings {
-  word: string;
-  status: ParseStatus;
-  capped: boolean;
-  readings: ReadingMorph[][];
-  /** Readings that could not be projected to ids. */
-  unavailable: number;
-  /** Which form was read (`written` or `lowercase`) when `casePolicy` was sent (`PanGloss #1584`). */
-  form?: CaseForm;
-}
-
 export interface WordAnalysis {
   word: string;
   /** What was asked for. A `light` result has a signature and no analyses. */
@@ -134,74 +98,49 @@ export interface WordAnalysis {
   form?: CaseForm;
 }
 
-/** One object of a screen query (PanGloss screen.md, "Kinds and ids"): a root by its entry, an affix by its MSA or inflection type. */
-export interface ScreenObject {
-  kind: string;
-  id?: string;
-  /** Without it, an id the grammar does not hold refuses the query. */
-  mayBeAbsent?: boolean;
+/** The ids of one morph of a reading that satisfies a query, as `queryWords` reports it; empty where PanGloss has none. */
+export interface ReadingMorph {
+  form: string;
+  msa: string;
+  inflType?: string;
+  /** The Added stem (its id in the roots document) a root came from. */
+  suppliedEntry?: string;
 }
 
-/** The screen's answer for one wordform and the query: `no` is proof, `maybe` is not excluded, `undecided` is unproven. */
-export type QueryAnswer = "maybe" | "no" | "undecided";
+/** What `queryWords` says of one wordform: `ignored` is not a word of this grammar (no letter, or another script). */
+export type QueryWordAnswer = "used" | "not-used" | "undecided" | "ignored";
 
-/** Options for `screen` (`PanGloss #1584` adds `casePolicy` in v0.53.0). */
-export interface ScreenOptions extends RequestOptions {
-  /** `written-then-lower` or `exact`; absent screens words exactly as written with no text policy. */
-  casePolicy?: CasePolicy;
-}
-
-/**
- * The answer for one wordform. `index` is its position in the list sent. The wire's `rows[].queries.<name>`
- * is `answer`; its row-level `outcome` (yes/no/undecided) is the plain screen's and is not read.
- */
-export interface ScreenRow {
-  index: number;
+export interface QueryWordRow {
   wordform: string;
-  answer: QueryAnswer;
-  /** Present for `undecided`: the screen's stable reason code. */
+  answer: QueryWordAnswer;
+  /** A stable PanGloss code when `answer` is `undecided` or `ignored`. */
   reason?: string;
-  /** With a request's `casePolicy`, on a row not ruled out: which form of the word answered (`PanGloss #1584`). */
+  /** Which form of the word was read. */
   form?: CaseForm;
+  /** For a `used` word, the morph ids of each reading that satisfies the query. */
+  readings?: ReadingMorph[][];
 }
 
-/** One queried object as the screen resolved it (the summary's `queries.<name>.members`). */
-export interface QueryMemberStatus {
+/** How PanGloss resolved one item of the query. */
+export interface QueryMember {
+  token: string;
   kind: string;
-  id?: string;
-  status: string;
-  code?: string;
-  /** How many grammar objects the id marked. */
-  matched?: number;
+  status: "followed" | "absent";
+  entries: number;
+  msas: number;
+  suppliedEntries: number;
+}
+
+export interface QueryWordsOutcome {
+  /** The settled words, in the order sent: all of them unless `cancelled`. A word with no row is not a `not-used`. */
+  rows: QueryWordRow[];
+  members: QueryMember[];
+  cancelled: boolean;
 }
 
 /**
- * How the screen took the query. `refused`: the screen could not follow it, so every row is `undecided`;
- * `code` says why (`mark.*` for an object it could not follow, a build or budget code otherwise) and
- * `detail` carries the build's own words when the cascade could not be built. `absent`: every object is
- * missing from the grammar, every row `no`.
- */
-export interface QueryStatus {
-  state: "followed" | "absent" | "refused";
-  code?: string;
-  detail?: string;
-  members: QueryMemberStatus[];
-}
-
-/** What `PanGlossEngine.screen` returns: one row per wordform sent, in order, and how the query was taken. */
-export interface ScreenResult {
-  rows: ScreenRow[];
-  status: QueryStatus;
-}
-
-/**
- * The `or` and `morph` nodes of motif.query.v2's `expr` (query.schema.json). `morph` is a string:
- * `entry:ID` (a stem or affix entry) or `msa:ID` (an affix MSA or inflection type). The other
- * spellings (`form:`, `root:`, class tokens, bare guids) and every other node are refused with
- * `unsupported_query`.
- *
- * `msa:` names an affix MSA or an inflection type. Motif also lets it name a stem MSA; the screen
- * answers that `mark.kind-mismatch`, so the search returns `query_refused` naming the code.
+ * The `or` and `morph` nodes of motif.query.v2's `expr` (query.schema.json). `morph` is one item PanGloss's
+ * `queryWords` takes (serve-protocol.md, "Op `queryWords`"): an id, `root.class:CATEGORY`, or a gloss or class name.
  */
 export type QueryExpr = { or: QueryExpr[] } | { morph: string };
 
@@ -212,17 +151,13 @@ export interface Query {
   where?: QueryExpr;
 }
 
-/**
- * How one wordform answers a query. `confirmed`: an analysis uses a queried object. `maybe` and
- * `undecided` are the screen's answers where the parse could not settle it (`reason` says why); `no`
- * is the screen's `no`, or a parse with no analysis using the object.
- */
-export type SearchAnswer = "confirmed" | "maybe" | "no" | "undecided";
+/** How one wordform answers a search: `undecided` is a parse that did not finish (`reason` says why), never a `no`. */
+export type SearchAnswer = "confirmed" | "no" | "undecided";
 
 export interface SearchHit {
   wordform: string;
   answer: SearchAnswer;
-  /** A stable code when `answer` is `maybe` or `undecided`. */
+  /** A stable code when `answer` is `undecided`. */
   reason?: string;
   /** The analyses that use a queried object; empty unless `confirmed`. */
   analyses: Analysis[];
@@ -1295,26 +1230,6 @@ export interface LexiconEntryItem {
 export interface LexiconEntryOutcome {
   entries: LexiconEntryItem[];
   missingIds?: string[];
-}
-
-export interface LexiconSuppliedRootsOptions extends RequestOptions {
-  /** Optional POS class matched by name, abbreviation, label, or POS GUID/id (NFC, Unicode case-insensitive). */
-  class?: string;
-  /** Optional whole-gloss filter matched against each active supplied root's untagged gloss (NFC, Unicode case-insensitive). */
-  gloss?: string;
-  maxWork?: number;
-  wordTimeoutMs?: number;
-  maxMemMib?: number;
-}
-
-/** The answer to serve op `lexiconSuppliedRoots` (PanGloss v0.53.0, #1688). */
-export interface LexiconSuppliedRootsOutcome {
-  /** True when every active supplied root was inspected; false when stopped early. */
-  complete: boolean;
-  /** Sorted, deduplicated entry IDs of matching active supplied roots. */
-  ids: string[];
-  /** Why inspection stopped early (`work_limit`, `deadline`, or `cancelled`). */
-  stopReason?: string;
 }
 
 export interface StemsOptions extends RequestOptions {

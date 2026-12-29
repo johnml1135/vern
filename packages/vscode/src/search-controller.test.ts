@@ -1,4 +1,4 @@
-import type { LexiconDocument, Result, WorkspaceOutcome } from "@vern/engine";
+import type { Result, WorkspaceOutcome } from "@vern/engine";
 import type { Entry, WsInfo } from "@vern/fieldworks/types";
 import { describe, expect, it, vi } from "vitest";
 import {
@@ -10,8 +10,7 @@ import {
 
 const outcome = (n: number): WorkspaceOutcome => ({
   hits: [],
-  counts: { confirmed: n, maybe: 0, no: 0, undecided: 0 },
-  deadlineSettled: 0,
+  counts: { confirmed: n, no: 0, undecided: 0 },
   files: 1,
   skipped: [],
   readErrors: [],
@@ -21,8 +20,9 @@ const outcome = (n: number): WorkspaceOutcome => ({
   resolved: [],
   omitted: { files: 0, oversize: 0, overTotal: 0 },
   coverage: { words: { searched: 0, total: 0 }, files: { searched: 1, total: 1 } },
-  tokens: { confirmed: 0, maybe: 0, no: 0, undecided: 0 },
-  confirm: { survivors: 0, parsed: 0, stopped: false },
+  tokens: { confirmed: 0, no: 0, undecided: 0 },
+  prescreened: 0,
+  omittedWords: 0,
 });
 
 /** A run the test settles by hand; it records its signal and rejects like the real one on abort. */
@@ -125,27 +125,18 @@ describe("SearchController", () => {
       () => {},
     );
     const p = c.start("AV");
-    report({
-      progress: {
-        files: 9,
-        wordforms: 90,
-        screened: 90,
-        confirmed: 2,
-        maybe: 40,
-        confirming: { done: 3, total: 42 },
-      },
-    });
+    report({ progress: { files: 9, wordforms: 90, searched: 45, confirmed: 2 } });
     c.cancel();
     expect(calls[0]?.signal.aborted).toBe(true);
-    // Not cancelled yet: the engine is stopping its parse and will answer with what it has.
+    // Not cancelled yet: the run is stopping and will answer with what it has.
     expect(c.state.status).toBe("running");
-    const stopped = { ...outcome(2), confirm: { survivors: 42, parsed: 3, stopped: true } };
+    const stopped = { ...outcome(2), stopped: { unreadFiles: false } };
     calls[0]?.settle({ ok: true, value: stopped });
     await p;
     expect(c.state).toMatchObject({ status: "done", outcome: stopped });
   });
 
-  it("hits reach the page while survivors are parsed: progress every parse, a partial every 750 ms, a notify every 400 ms (M1)", async () => {
+  it("hits reach the page while words are searched: progress every file, a partial every 750 ms, a notify every 400 ms (M1)", async () => {
     vi.useFakeTimers();
     try {
       let report: Parameters<SearchRun>[2] = () => {};
@@ -165,18 +156,11 @@ describe("SearchController", () => {
       );
       const p = c.start("AV");
       seen.length = 0;
-      // 30 ms a parse; a progress report after each, a partial every 750 ms (what workspace-stream does).
+      // 30 ms a file; a progress report after each, a partial every 750 ms (what workspace-stream does).
       let lastPartial = 0;
       for (let parsed = 1; parsed <= 100; parsed++) {
         vi.setSystemTime(parsed * 30);
-        const progress = {
-          files: 9,
-          wordforms: 90,
-          screened: 90,
-          confirmed: parsed,
-          maybe: 0,
-          confirming: { done: parsed, total: 100 },
-        };
+        const progress = { files: parsed, wordforms: 90, searched: 90, confirmed: parsed };
         if (parsed * 30 - lastPartial >= 750) {
           lastPartial = parsed * 30;
           report({ progress, partial: outcome(parsed) });
@@ -230,7 +214,7 @@ describe("SearchController", () => {
     c.setScope("corpus/tam");
     const seen: number[] = [];
     const p = c.start("AV", (pr) => seen.push(pr.files));
-    const progress = { files: 5, wordforms: 9, screened: 4, confirmed: 1, maybe: 0 };
+    const progress = { files: 5, wordforms: 9, searched: 4, confirmed: 1 };
     report({ progress, partial: outcome(1) });
     expect(c.state).toMatchObject({
       status: "running",

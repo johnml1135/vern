@@ -103,60 +103,6 @@ export function scriptsOfTags(tags: readonly string[]): string[] {
   return [...out];
 }
 
-const LETTER = /\p{L}/u;
-const SCRIPT_CACHE = new Map<string, RegExp>();
-
-/** One test per word: is any letter of it in `scripts`? (`v` flag: letters intersected with the scripts' class.) */
-function letterIn(scripts: readonly string[]): RegExp {
-  const key = scripts.join(",");
-  let re = SCRIPT_CACHE.get(key);
-  if (!re) {
-    re = new RegExp(`[\\p{L}&&[${scriptClass(scripts)}]]`, "v");
-    SCRIPT_CACHE.set(key, re);
-  }
-  return re;
-}
-
-/**
- * True when the word has letters and none of them is in one of `scripts`. A word that mixes scripts is
- * not outside (it is a look-alike case, `wrong-script`, which PanGloss reports); no scripts means no
- * answer, so false. Marks, digits and ZWJ are not letters and decide nothing.
- */
-export function outsideScript(word: string, scripts: readonly string[]): boolean {
-  if (scripts.length === 0 || !LETTER.test(word)) return false;
-  return !letterIn(scripts).test(word);
-}
-
-/**
- * The cheap test before PanGloss's `screen`, which applies no text policy: true when the word has a letter and, if
- * the project's `scripts` are known, at least one letter in them. A word with no letters (digits, punctuation, underscores) and a word wholly in
- * another script (English, code identifiers, JSON keys in a Tamil project) is not worth a screen. A word mixing
- * scripts stays: it is a look-alike case (`wrong-script`) that PanGloss reports. Unknown scripts (an empty
- * list) keep every word with a letter, and still drop every word without one.
- */
-export function passesPrescreen(word: string, scripts: readonly string[]): boolean {
-  return LETTER.test(word) && !outsideScript(word, scripts);
-}
-
-/**
- * The words that pass `passesPrescreen`, in order, and how many it removed. Callers today: morpheme search
- * (`searchWorkspaceStream`, through `findWordformsIn`'s `prescreenScripts`, since `screen` and `parse` do not
- * answer `other-script`). Spell check and the Words view leave letterless words to PanGloss. Note that a word with no letter at
- * all (digits, punctuation) is removed even when no scripts are known; only the script test is skipped then.
- */
-export function prescreen(
-  words: Iterable<string>,
-  scripts: readonly string[],
-): { kept: string[]; removed: number } {
-  const kept: string[] = [];
-  let removed = 0;
-  for (const w of words) {
-    if (passesPrescreen(w, scripts)) kept.push(w);
-    else removed++;
-  }
-  return { kept, removed };
-}
-
 export interface WordPattern {
   /** A JavaScript regular expression source, matched with the `u` flag over the NFC word. */
   pattern: string;

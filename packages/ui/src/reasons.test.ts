@@ -2,20 +2,15 @@ import { describe, expect, it } from "vitest";
 import { reasonText } from "./reasons.ts";
 
 describe("reasonText", () => {
-  it("says the known codes in plain words", () => {
-    expect(reasonText("confirm.stopped")).toBe("not parsed: the search was stopped first");
+  it("says PanGloss's undecided reasons in plain words", () => {
+    expect(reasonText("parse.work_limit")).toBe("the parse reached its work limit");
+    expect(reasonText("parse.memory_limit")).toBe("the parse reached its memory limit");
+    expect(reasonText("parse.deadline")).toBe("the parse ran out of time");
+    expect(reasonText("parse.cancelled")).toBe("the parse was stopped");
     expect(reasonText("confirm.incomplete")).toBe("the parse did not finish");
-    expect(reasonText("deadline")).toBe("the screen ran out of time");
-  });
-
-  it("says a parse that failed with any other engine code, and a construct the screen cannot model", () => {
-    expect(reasonText("confirm.deadline")).toBe("the parse failed (deadline)");
-    expect(reasonText("construct.phonology-rules")).toBe(
-      "the screen cannot decide this kind of word (construct.phonology-rules)",
-    );
   });
 
   it("shows an unknown code as it is", () => {
-    expect(reasonText("something.new")).toBe("something.new");
+    expect(reasonText("something.else")).toBe("something.else");
   });
 });

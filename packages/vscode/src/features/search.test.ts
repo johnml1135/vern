@@ -376,9 +376,8 @@ describe("Search when a project is added or removed (#650)", () => {
           perFile: { "b.fw.md": 2 },
         },
       ],
-      counts: { confirmed: 2, maybe: 0, no: 1, undecided: 0 },
-      tokens: { confirmed: 5, maybe: 0, no: 0, undecided: 0 },
-      deadlineSettled: 0,
+      counts: { confirmed: 2, no: 1, undecided: 0 },
+      tokens: { confirmed: 5, no: 0, undecided: 0 },
       files: 2,
       skipped: [],
       readErrors: [],
@@ -388,27 +387,26 @@ describe("Search when a project is added or removed (#650)", () => {
       omitted: { files: 0, oversize: 0, overTotal: 0 },
       resolved: [],
       coverage: { words: { searched: 3, total: 3 }, files: { searched: 2, total: 2 } },
-      confirm: { survivors: 2, parsed: 2, stopped: false },
+      prescreened: 0,
+      omittedWords: 0,
       byProject: {
         [tam.sourcePath]: {
-          counts: { confirmed: 1, maybe: 0, no: 1, undecided: 0 },
-          tokens: { confirmed: 3, maybe: 0, no: 0, undecided: 0 },
+          counts: { confirmed: 1, no: 1, undecided: 0 },
+          tokens: { confirmed: 3, no: 0, undecided: 0 },
           wordforms: 2,
           omittedWords: 0,
           truncated: 0,
           prescreened: 0,
-          deadlineSettled: 0,
-          confirm: { survivors: 1, parsed: 1 },
+          unsearched: 0,
         },
         [second]: {
-          counts: { confirmed: 1, maybe: 0, no: 0, undecided: 0 },
-          tokens: { confirmed: 2, maybe: 0, no: 0, undecided: 0 },
+          counts: { confirmed: 1, no: 0, undecided: 0 },
+          tokens: { confirmed: 2, no: 0, undecided: 0 },
           wordforms: 1,
           omittedWords: 0,
           truncated: 0,
           prescreened: 0,
-          deadlineSettled: 0,
-          confirm: { survivors: 1, parsed: 1 },
+          unsearched: 0,
         },
       },
     };
@@ -419,8 +417,8 @@ describe("Search when a project is added or removed (#650)", () => {
     expect(after.removed).toEqual(["second"]);
     expect(after.notSearched).toBeUndefined();
     expect(after.outcome?.hits.map((x) => x.wordform)).toEqual(["செல்"]);
-    expect(after.outcome?.counts).toEqual({ confirmed: 1, maybe: 0, no: 1, undecided: 0 });
-    expect(after.outcome?.tokens).toEqual({ confirmed: 3, maybe: 0, no: 0, undecided: 0 });
+    expect(after.outcome?.counts).toEqual({ confirmed: 1, no: 1, undecided: 0 });
+    expect(after.outcome?.tokens).toEqual({ confirmed: 3, no: 0, undecided: 0 });
     expect(after.outcome?.wordforms).toBe(2);
     // Adding the removed project back clears `removed` and surfaces `notSearched`.
     w.added(second);

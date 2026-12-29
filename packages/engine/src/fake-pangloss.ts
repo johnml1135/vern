@@ -83,11 +83,11 @@ export function runFakePangloss(
         ...(req.mode === "words" ? { words: [] } : { lang: req.lang ?? "en", results: [] }),
       };
     }
-    // serve builds the screen when the grammar opens (PanGloss #1179), so a cancelled screen finds it `built`: no rows, nothing kept.
-    if (req.op === "screen") {
+    // A queryWords cancelled before its first word has no rows.
+    if (req.op === "queryWords") {
       return {
-        build: { status: "built", templateStage: "none (fewer than 800 words)" },
-        counts: { yes: 0, no: 0, undecided: 0 },
+        queryStatus: { state: "followed", members: [] },
+        counts: { used: 0, notUsed: 0, undecided: 0, ignored: 0 },
         rows: [],
       };
     }

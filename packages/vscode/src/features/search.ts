@@ -415,7 +415,7 @@ export function register(context: vscode.ExtensionContext, deps: SearchDeps): Se
       openPaths = into.open;
       const limits = searchLimits();
       const candidates = candidatesOf(signal, into);
-      // The run's own hook for tracing shown rows while it parses (#322); gone with the run.
+      // The run's own hook for tracing shown rows while it runs (#322); gone with the run.
       const control: StreamControl = {};
       live = { control, traced: 0 };
       signal.addEventListener("abort", () => {
@@ -432,10 +432,8 @@ export function register(context: vscode.ExtensionContext, deps: SearchDeps): Se
             progress: {
               files: p.files,
               wordforms: p.wordforms,
-              screened: p.screened,
+              searched: p.searched,
               confirmed: p.confirmed,
-              maybe: p.maybe,
-              ...(p.confirming ? { confirming: p.confirming } : {}),
             },
           }),
         onPartial: (partial: WorkspaceOutcome) => report({ partial }),
@@ -779,7 +777,7 @@ export function register(context: vscode.ExtensionContext, deps: SearchDeps): Se
       return null;
     },
   };
-  /** Engine and lexicon of a hit's project, as the finished search used them. */
+  /** The engine of a hit's project, as the finished search used it. */
   const depsOfProject = async (project: string | undefined): Promise<Result<WorkspaceDeps>> => {
     const routing = await deps.routing();
     if (routing && project) return routing.depsFor(project);
@@ -792,7 +790,7 @@ export function register(context: vscode.ExtensionContext, deps: SearchDeps): Se
     else token.onCancellationRequested(() => c.abort());
     return c.signal;
   }
-  /** Test only (`slowParses`): waits before each untraced parse so a test can see a slow search. */
+  /** Test only (`slowParses`): waits before each chunk of words is asked, so a test can see a slow search. */
   let parseDelayMs = 0;
   const slowed = (d: WorkspaceDeps): WorkspaceDeps =>
     parseDelayMs === 0
@@ -801,10 +799,10 @@ export function register(context: vscode.ExtensionContext, deps: SearchDeps): Se
           ...d,
           engine: new Proxy(d.engine, {
             get(target, key) {
-              if (key === "readings")
-                return async (...a: Parameters<typeof target.readings>) => {
+              if (key === "queryWords")
+                return async (...a: Parameters<typeof target.queryWords>) => {
                   await new Promise((r) => setTimeout(r, parseDelayMs));
-                  return target.readings(...a);
+                  return target.queryWords(...a);
                 };
               const v = Reflect.get(target, key);
               return typeof v === "function" ? v.bind(target) : v;
@@ -828,7 +826,7 @@ export function register(context: vscode.ExtensionContext, deps: SearchDeps): Se
     progress?: { onProgress(done: number, total: number): void; token: vscode.CancellationToken },
   ): Promise<void> {
     if (controller.state.status === "running") {
-      // Shown rows are traced in the running search itself, between its parses (#322).
+      // Shown rows are traced in the running search itself, between its chunks (#322).
       const run = live;
       if (!run?.control.trace || !named) return Promise.resolve();
       const some = named.slice(0, Math.max(0, LIVE_TRACE_MAX - run.traced));
@@ -841,7 +839,7 @@ export function register(context: vscode.ExtensionContext, deps: SearchDeps): Se
     return traces.run(async (queued) => {
       // The pass stops for the queue (a new search, a closed view) and for the toast's Cancel.
       const signal = progress ? AbortSignal.any([queued, tokenSignal(progress.token)]) : queued;
-      const { status, outcome, query } = controller.state;
+      const { status, outcome } = controller.state;
       if (status !== "done" || !outcome) return;
       const want = named
         ? new Set(named.map((h) => `${h.project ?? ""}\u0000${h.wordform}`))
@@ -850,9 +848,7 @@ export function register(context: vscode.ExtensionContext, deps: SearchDeps): Se
         (h) => needsTrace(h) && (!want || want.has(`${h.project ?? ""}\u0000${h.wordform}`)),
       );
       if (hits.length === 0) return;
-      const q = parseQueryText(query);
-      if (!q.ok) return;
-      await traceHits(depsOfProject, q.value, hits, signal, progress?.onProgress);
+      await traceHits(depsOfProject, hits, signal, progress?.onProgress);
       // Only the state the traces were made for is told of them.
       if (controller.state.outcome === outcome) controller.changed();
     });
@@ -932,7 +928,7 @@ export function register(context: vscode.ExtensionContext, deps: SearchDeps): Se
     let next: vscode.Uri | undefined;
     if (kind === "current") {
       const file = deps.editors.active()?.document.uri;
-      if (!file || file.scheme !== "file" || !vscode.workspace.getWorkspaceFolder(file)) {
+      if (file?.scheme !== "file" || !vscode.workspace.getWorkspaceFolder(file)) {
         void vscode.window.showInformationMessage(
           "Vern: open a file in a workspace folder to search its folder.",
         );
@@ -1001,9 +997,7 @@ export function register(context: vscode.ExtensionContext, deps: SearchDeps): Se
         try {
           await controller.start(query, (p) =>
             progress.report({
-              message: p.confirming
-                ? `parsing ${p.confirming.done} of ${p.confirming.total} words`
-                : `${p.files} files, ${p.wordforms} words, ${p.screened} screened`,
+              message: `${p.files} files, ${p.wordforms} words, ${p.searched} searched`,
             }),
           );
         } finally {

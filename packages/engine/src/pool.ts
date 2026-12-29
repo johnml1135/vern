@@ -23,14 +23,10 @@ import type {
   LexiconReport,
   LexiconSearchOptions,
   LexiconSearchOutcome,
-  LexiconSuppliedRootsOptions,
-  LexiconSuppliedRootsOutcome,
-  ReadingsOptions,
+  Query,
+  QueryWordsOutcome,
   RequestOptions,
   Result,
-  ScreenObject,
-  ScreenOptions,
-  ScreenResult,
   SegmentRequest,
   SegmentResult,
   StemPreview,
@@ -47,7 +43,6 @@ import type {
   WordListsPatchRequest,
   WordListsReport,
   WordListsRequest,
-  WordReadings,
 } from "./types.ts";
 
 /** Timers and time, injected so tests do not wait. */
@@ -383,16 +378,12 @@ class PooledEngine implements PanGlossEngine {
     return this.#pool.use(this.#project, (e) => e.analyze(word, opts));
   }
 
-  readings(word: string, opts?: ReadingsOptions): Promise<Result<WordReadings>> {
-    return this.#pool.use(this.#project, (e) => e.readings(word, opts));
-  }
-
-  screen(
-    objects: ScreenObject[],
+  queryWords(
+    query: Query,
     words: string[],
-    opts?: ScreenOptions,
-  ): Promise<Result<ScreenResult>> {
-    return this.#pool.use(this.#project, (e) => e.screen(objects, words, opts));
+    opts?: RequestOptions,
+  ): Promise<Result<QueryWordsOutcome>> {
+    return this.#pool.use(this.#project, (e) => e.queryWords(query, words, opts));
   }
 
   check(words: string[], opts?: CheckOptions): Promise<Result<CheckVerdict[]>> {
@@ -448,16 +439,6 @@ class PooledEngine implements PanGlossEngine {
       e.lexiconEntry
         ? e.lexiconEntry(opts)
         : Promise.resolve(fail("unsupported_op", "this engine has no lexiconEntry")),
-    );
-  }
-
-  lexiconSuppliedRoots(
-    opts?: LexiconSuppliedRootsOptions,
-  ): Promise<Result<LexiconSuppliedRootsOutcome>> {
-    return this.#pool.use(this.#project, (e) =>
-      e.lexiconSuppliedRoots
-        ? e.lexiconSuppliedRoots(opts)
-        : Promise.resolve(fail("unsupported_op", "this engine has no lexiconSuppliedRoots")),
     );
   }
 

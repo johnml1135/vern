@@ -1,67 +1,6 @@
 import { describe, expect, it } from "vitest";
-import {
-  type FileCandidate,
-  type PanGlossEngine,
-  type QueryAnswer,
-  searchWorkspaceStream,
-  searchWorkspaceStreamRouted,
-  vernacularFilter,
-} from "../src/index.ts";
-import { segmenter } from "./segmenter.ts";
-
-const ROOT = "01a13b0d-e5dc-9486-ae4f-d0b444394d3e";
-const QUERY = { version: "motif.query.v2", from: "wordforms", where: { morph: `entry:${ROOT}` } };
-const GO = "செல்";
-const lexicon = {
-  msasByGloss: () => [],
-  stemMsasByCategory: () => [],
-  classToken: () => undefined,
-  entryOfForm: () => undefined,
-};
-
-/** A screen that keeps every word holding the root, and records each request: a stand-in for the tam grammar. */
-function fakeEngine(hooks: { onScreen?: (call: number) => void } = {}) {
-  const requests: string[][] = [];
-  const track = { inFlight: 0, startedAfterAbort: 0 };
-  const cancelledError = { ok: false as const, error: { code: "cancelled", message: "cancelled" } };
-  const screen: PanGlossEngine["screen"] = async (_objects, words, opts) => {
-    // Like the serve client: a request that starts after an abort is refused, one in flight ends cancelled.
-    if (opts?.signal?.aborted) {
-      track.startedAfterAbort++;
-      return cancelledError;
-    }
-    track.inFlight++;
-    try {
-      requests.push([...words]);
-      hooks.onScreen?.(requests.length);
-      await new Promise((r) => setTimeout(r, 1));
-      if (opts?.signal?.aborted) return cancelledError;
-      return {
-        ok: true,
-        value: {
-          rows: words.map((wordform, index) => ({
-            index,
-            wordform,
-            answer: (wordform.includes(GO) ? "maybe" : "no") as QueryAnswer,
-          })),
-          status: { state: "followed", members: [] },
-        },
-      };
-    } finally {
-      track.inFlight--;
-    }
-  };
-  const engine = {
-    get state() {
-      return segmenter.state;
-    },
-    segment: segmenter.segment.bind(segmenter),
-    analyze: async () => ({ ok: false as const, error: { code: "unavailable", message: "stub" } }),
-    readings: async () => ({ ok: false as const, error: { code: "unavailable", message: "stub" } }),
-    screen,
-  };
-  return { engine, requests, track };
-}
+import { type FileCandidate, searchWorkspaceStream, vernacularFilter } from "../src/index.ts";
+import { GO, member, QUERY, queryEngine } from "./query-engine.ts";
 
 const tamilVern = () => vernacularFilter(["ta"], () => ({ default: "ta" }));
 const SUFFIXES = ["கிறான்", "ந்தான்", "வதற்காக", "ல்ல", "வோம்", "ல்லுங்கள்"];
@@ -110,46 +49,47 @@ function corpus(opts: { noise: number; tamil: number; log?: string[] }): {
 }
 
 describe("searchWorkspaceStream", () => {
-  it("finds a root's forms in Tamil files that follow thousands of English and code files, and says what the prescreen dropped", async () => {
-    // 1600 noise files x 20 distinct words is 32000 distinct Latin words: more than the old 20000 cap.
-    const { engine, requests } = fakeEngine();
+  it("finds a root's forms in Tamil files that follow thousands of English and code files, and counts the tokens PanGloss ignores", async () => {
+    // 1600 noise files x 20 distinct words is 32000 distinct Latin words, none of them a word of the grammar.
+    const { engine, chunks } = queryEngine({
+      answer: (w) =>
+        /\p{Script=Tamil}/u.test(w)
+          ? { answer: w.includes(GO) ? "used" : "not-used" }
+          : { answer: "ignored", reason: "script.outside" },
+    });
     const c = corpus({ noise: 1600, tamil: 120 });
-    const t0 = Date.now();
     const base = process.memoryUsage().heapUsed;
     let peak = 0;
-    const r = await searchWorkspaceStream({ engine, lexicon }, QUERY, c.candidates, {
+    const r = await searchWorkspaceStream({ engine }, QUERY, c.candidates, {
       vernacular: tamilVern(),
+      limits: { maxWordforms: 20_000 },
       onProgress: () => {
         peak = Math.max(peak, process.memoryUsage().heapUsed - base);
       },
     });
-    const ms = Date.now() - t0;
     expect(r.ok).toBe(true);
     if (!r.ok) return;
     const forms = r.value.hits.map((h) => h.wordform);
     expect(forms.length).toBeGreaterThan(30);
     expect(forms.every((w) => w.includes(GO))).toBe(true);
-    expect(r.value.counts.maybe).toBe(forms.length);
-    // Only Tamil words were screened; the English, code and number tokens used no budget.
-    expect(requests.flat().every((w) => /\p{Script=Tamil}/u.test(w))).toBe(true);
-    expect(r.value.wordforms).toBe(requests.flat().length);
+    expect(r.value.counts.confirmed).toBe(forms.length);
+    // An ignored word uses no word budget and is neither listed nor counted as searched.
+    const tamil = chunks.flat().filter((w) => /\p{Script=Tamil}/u.test(w));
+    expect(r.value.wordforms).toBe(tamil.length);
     expect(r.value.truncated).toBe(0);
     expect(r.value.prescreened).toBeGreaterThan(32_000);
     expect(r.value.files).toBe(1720);
-    // Memory follows the vocabulary, not the 1720 files: a generous bound (measured about 16 MB).
+    // Memory follows the vocabulary, not the 1720 files: a generous bound.
     expect(peak).toBeLessThan(150_000_000);
-    console.log(
-      `large corpus: ${c.read()} files, ${(c.bytes() / 1e6).toFixed(1)} MB read, ${ms} ms, heap growth peak ${(peak / 1e6).toFixed(0)} MB, prescreen dropped ${r.value.prescreened} tokens, screened ${r.value.wordforms} distinct words in ${requests.length} requests`,
-    );
   });
 
-  it("reads one file at a time and screens while it reads: no whole-corpus array", async () => {
-    const { engine, requests } = fakeEngine();
+  it("reads one file at a time and asks while it reads: no whole-corpus array", async () => {
+    const { engine, chunks } = queryEngine();
     const log: string[] = [];
     const c = corpus({ noise: 0, tamil: 300, log });
     let live = 0;
     let maxLive = 0;
-    const r = await searchWorkspaceStream({ engine, lexicon }, QUERY, c.candidates, {
+    const r = await searchWorkspaceStream({ engine }, QUERY, c.candidates, {
       vernacular: tamilVern(),
       batch: 20,
       onDiagnostics: () => {
@@ -160,7 +100,7 @@ describe("searchWorkspaceStream", () => {
       },
       onProgress: (p) => {
         log.push(`done ${p.files}`);
-        log.push(`screens ${requests.length}`);
+        log.push(`chunks ${chunks.length}`);
       },
     });
     expect(r.ok).toBe(true);
@@ -171,51 +111,135 @@ describe("searchWorkspaceStream", () => {
       const at = log.indexOf(reads[k] as string);
       expect(log[at - 2]).toBe(`done ${k}`);
     }
-    // Batches went out long before the last file was read.
-    const firstScreen = log.findIndex((l) => l === "screens 1");
+    // Chunks went out long before the last file was read, each of exactly the chunk size but the last.
+    expect(chunks.slice(0, -1).every((c) => c.length === 20)).toBe(true);
+    const firstScreen = log.indexOf("chunks 1");
     expect(firstScreen).toBeGreaterThan(0);
     expect(firstScreen).toBeLessThan(log.length / 2);
     expect(maxLive).toBe(1);
   });
 
-  it("stops reading when cancelled", async () => {
-    const { engine } = fakeEngine();
-    const c = corpus({ noise: 0, tamil: 500 });
+  it("a cancel while reading stops reading and keeps every settled word, saying files were left unread", async () => {
     const ac = new AbortController();
-    const r = await searchWorkspaceStream({ engine, lexicon }, QUERY, c.candidates, {
+    const { engine } = queryEngine();
+    const c = corpus({ noise: 0, tamil: 500 });
+    const r = await searchWorkspaceStream({ engine }, QUERY, c.candidates, {
       vernacular: tamilVern(),
       signal: ac.signal,
+      batch: 5,
       onProgress: (p) => {
         if (p.files === 10) ac.abort();
       },
     });
-    expect(r).toMatchObject({ ok: false, error: { code: "cancelled" } });
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
     expect(c.read()).toBeLessThanOrEqual(11);
+    expect(r.value.stopped).toEqual({ unreadFiles: true });
+    expect(r.value.counts.confirmed).toBeGreaterThan(0);
+    expect(r.value.coverage.words.searched).toBeLessThanOrEqual(r.value.coverage.words.total);
+    expect(r.value.coverage.words.searched).toBe(r.value.counts.confirmed + r.value.counts.no);
   });
 
-  it("cancelled during a screen batch: no further batch starts and none is left in flight", async () => {
+  it("a cancel during a chunk keeps the rows that chunk settled, and no further chunk is asked", async () => {
     const ac = new AbortController();
-    const { engine, requests, track } = fakeEngine({
-      // The abort lands while the second batch is being screened.
-      onScreen: (call) => {
+    const { engine, chunks } = queryEngine({
+      onChunk: (call) => {
         if (call === 2) ac.abort();
       },
+      settledOnCancel: 3,
     });
     const c = corpus({ noise: 0, tamil: 400 });
-    const r = await searchWorkspaceStream({ engine, lexicon }, QUERY, c.candidates, {
+    const r = await searchWorkspaceStream({ engine }, QUERY, c.candidates, {
       vernacular: tamilVern(),
       signal: ac.signal,
       batch: 20,
     });
-    expect(r).toMatchObject({ ok: false, error: { code: "cancelled" } });
-    expect(requests).toHaveLength(2);
-    expect(track.startedAfterAbort).toBe(0);
-    expect(track.inFlight).toBe(0);
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    expect(chunks).toHaveLength(2);
+    expect(r.value.wordforms).toBe(23);
+    expect(r.value.stopped).toEqual({ unreadFiles: true });
     expect(c.read()).toBeLessThan(400);
   });
 
+  it("a cancel after every file was read says so: words were left, no file was", async () => {
+    const ac = new AbortController();
+    const { engine } = queryEngine({ onChunk: () => ac.abort() });
+    const r = await searchWorkspaceStream(
+      { engine },
+      QUERY,
+      [{ path: "a.txt", size: 10, read: () => `${GO} ${GO}அ` }],
+      { vernacular: tamilVern(), signal: ac.signal },
+    );
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    expect(r.value.stopped).toEqual({ unreadFiles: false });
+    expect(r.value.coverage.words).toEqual({ searched: 0, total: 2 });
+  });
+
+  it("lists confirmed words first, then undecided, most tokens first and then as first seen", async () => {
+    const [a, b, d, e] = [`${GO}அ`, `${GO}ஆ`, `${GO}இ`, `${GO}ஈ`];
+    const { engine } = queryEngine({
+      answer: (w) =>
+        w === a ? { answer: "undecided", reason: "parse.work_limit" } : { answer: "used" },
+    });
+    const partials: string[][] = [];
+    const r = await searchWorkspaceStream(
+      { engine },
+      QUERY,
+      [{ path: "a.txt", size: 10, read: () => `${a} ${a} ${a} ${b} ${d} ${e} ${e}` }],
+      {
+        vernacular: tamilVern(),
+        batch: 2,
+        partialMs: 0,
+        onPartial: (o) => partials.push(o.hits.map((h) => h.wordform)),
+      },
+    );
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    expect(r.value.hits.map((h) => h.wordform)).toEqual([e, b, d, a]);
+    expect(r.value.hits.at(-1)).toMatchObject({ answer: "undecided", reason: "parse.work_limit" });
+    expect(r.value.tokens).toEqual({ confirmed: 4, undecided: 3, no: 0 });
+    // The live list is in the same order.
+    expect(partials.at(-1)).toEqual([e, b, d, a]);
+  });
+
+  it("names the item that matched nothing beside the ones that did", async () => {
+    const { engine } = queryEngine({
+      members: [
+        member("go", { kind: "class", entries: 2, msas: 3, suppliedEntries: 1 }),
+        member("zzz", { kind: "class", status: "absent", entries: 0, msas: 0 }),
+      ],
+    });
+    const r = await searchWorkspaceStream(
+      { engine },
+      QUERY,
+      [{ path: "a.txt", size: 10, read: () => GO }],
+      { vernacular: tamilVern() },
+    );
+    expect(r.ok && r.value.resolved).toEqual([
+      { token: "go", kind: "class", entries: 3, msas: 4 },
+      { token: "zzz", kind: "class", entries: 0, msas: 0, absent: true },
+    ]);
+  });
+
+  it("is a no_match error naming the items when the grammar has none of them, after the first chunk", async () => {
+    const { engine, chunks } = queryEngine({
+      members: [member("zzz", { kind: "class", status: "absent", entries: 0, msas: 0 })],
+    });
+    const c = corpus({ noise: 0, tamil: 300 });
+    const r = await searchWorkspaceStream({ engine }, QUERY, c.candidates, {
+      vernacular: tamilVern(),
+      batch: 5,
+    });
+    expect(r).toMatchObject({ ok: false, error: { code: "no_match" } });
+    expect(!r.ok && r.error.message).toContain('"zzz"');
+    expect(chunks).toHaveLength(1);
+    expect(c.read()).toBeLessThan(300);
+  });
+
   it("reports what the limits left out, with the limits in force", async () => {
-    const { engine } = fakeEngine();
+    const { engine } = queryEngine();
     const big = { path: "big.txt", size: 5000, read: () => `${GO} `.repeat(10) };
     const mk = (i: number): FileCandidate => ({
       path: `t${i}.txt`,
@@ -223,12 +247,12 @@ describe("searchWorkspaceStream", () => {
       read: () => `${GO}${"அ".repeat(i + 1)}`,
     });
     const r = await searchWorkspaceStream(
-      { engine, lexicon },
+      { engine },
       QUERY,
       [mk(0), big, mk(1), mk(2), mk(3), mk(4)],
       {
         vernacular: tamilVern(),
-        limits: { maxFiles: 3, maxFileBytes: 1000, maxWordforms: 2, maxConfirm: 0 },
+        limits: { maxFiles: 3, maxFileBytes: 1000, maxWordforms: 2 },
       },
     );
     expect(r.ok).toBe(true);
@@ -236,19 +260,17 @@ describe("searchWorkspaceStream", () => {
     expect(r.value.omitted).toEqual({ files: 2, oversize: 1, overTotal: 0 });
     expect(r.value.wordforms).toBe(2);
     expect(r.value.truncated).toBe(1);
-    expect(r.value.limits).toMatchObject({ maxFiles: 3, maxWordforms: 2, maxConfirm: 0 });
-    // maxConfirm 0: every survivor keeps the screen's answer, marked as not parsed.
-    expect(r.value.hits.every((h) => h.reason === "confirm.limit")).toBe(true);
+    expect(r.value.limits).toMatchObject({ maxFiles: 3, maxWordforms: 2 });
   });
 
   it("keeps the places of a word that recurs across files, capped per word", async () => {
-    const { engine } = fakeEngine();
+    const { engine } = queryEngine();
     const files: FileCandidate[] = Array.from({ length: 150 }, (_, i) => ({
       path: `f${i}.txt`,
       size: 10,
       read: () => `${GO}\n`,
     }));
-    const r = await searchWorkspaceStream({ engine, lexicon }, QUERY, files, {
+    const r = await searchWorkspaceStream({ engine }, QUERY, files, {
       vernacular: tamilVern(),
       batch: 10,
     });

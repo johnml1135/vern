@@ -19,7 +19,7 @@ async function until(cond: () => boolean, what: string): Promise<void> {
 }
 
 suite("vern morpheme search on the witness", () => {
-  test("a root search over the workspace files returns the real screen's answers and the page asks for its state over RPC", async function () {
+  test("a root search over the workspace files returns the PanGloss's answers and the page asks for its state over RPC", async function () {
     if (!bin || !path) return this.skip();
     const ext = vscode.extensions.getExtension<VernApi>("johnml1135.vern");
     assert.ok(ext, "extension is installed in the test host");
@@ -93,7 +93,19 @@ suite("vern morpheme search on the witness", () => {
     await vscode.window.showTextDocument(doc);
     await vscode.commands.executeCommand("workbench.action.files.revert");
 
+    // A gloss nothing has is an error the page can show, not an empty result.
+    const nonesuch = await vscode.commands.executeCommand<ReturnType<VernApi["searchState"]>>(
+      "vern.searchMorphemes",
+      { query: "nonesuch" },
+    );
+    assert.strictEqual(nonesuch?.status, "error");
+    assert.strictEqual(nonesuch.error?.code, "no_match");
+
     await until(() => api.rpcCalls.includes("search.current"), "the page to ask for its state");
-    assert.strictEqual(api.searchState().status, "done");
+    assert.strictEqual(
+      api.searchState().status,
+      "error",
+      "the last search is the gloss nothing has",
+    );
   });
 });

@@ -46,8 +46,8 @@ describe("exportSearch (#227)", () => {
     }),
     hit({
       wordform: "செல்ல",
-      answer: "maybe",
-      reason: "confirm.stopped",
+      answer: "undecided",
+      reason: "parse.work_limit",
       occurrenceCount: 1,
       perFile: { "a.txt": 1 },
     }),
@@ -63,7 +63,7 @@ describe("exportSearch (#227)", () => {
       ["# Searched 9 of 9 words in 2 of 2 files."],
       ["form", "answer", "tokens", "files", "analysis", "file counts", "reason"],
       ["செல்கிறான்", "confirmed", "5", "2", "செல் (go) + -கிறான்", "a.txt: 3; b.txt: 2", ""],
-      ["செல்ல", "maybe", "1", "1", "", "a.txt: 1", "confirm.stopped"],
+      ["செல்ல", "undecided", "1", "1", "", "a.txt: 1", "parse.work_limit"],
     ]);
   });
 
@@ -95,10 +95,10 @@ describe("exportSearch (#227)", () => {
   it("says in a first line when the search was partial or stopped, so a saved file never reads as complete", () => {
     const note = exportNote({
       coverage: { words: { searched: 20000, total: 30188 }, files: { searched: 450, total: 450 } },
-      confirm: { survivors: 700, parsed: 312, stopped: true },
+      stopped: { unreadFiles: true },
     });
     expect(note).toBe(
-      "# Partial: searched 20,000 of 30,188 words in 450 of 450 files; stopped after parsing 312 of 700 words, the rest are maybe.",
+      "# Partial: searched 20,000 of 30,188 words in 450 of 450 files; the search was stopped before every file was read.",
     );
   });
 
@@ -119,9 +119,9 @@ describe("exportSearch (#227)", () => {
 
   it("says in the note how many hits lack their morph line, so an export after Cancel never reads as complete", () => {
     const hs = [
-      hit({ wordform: "a", untraced: { form: "a" } }),
+      hit({ wordform: "a", untraced: { form: "a", readings: [] } }),
       hit({ wordform: "b" }),
-      hit({ wordform: "c", untraced: { form: "c" } }),
+      hit({ wordform: "c", untraced: { form: "c", readings: [] } }),
     ];
     const tsv = exportSearch({ hits: hs, ...whole }, "tsv");
     expect(tsv.split("\n")[0]).toContain("morph lines missing for 2 of 3 hits");

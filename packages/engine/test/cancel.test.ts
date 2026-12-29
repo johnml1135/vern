@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 import { ServeClient, ServeEngine, ServeError } from "../src/index.ts";
-import { findWordforms, type Lexicon, searchFiles } from "../src/search/index.ts";
+import { findWordforms, searchFiles } from "../src/search/index.ts";
 import { mapSegment } from "../src/segment.ts";
 import { MAX_REQUEST_LINE_BYTES } from "../src/serve-client.ts";
 
@@ -27,9 +27,11 @@ const readWire = (): Exchange[] =>
     .slice(1)
     .map((l) => JSON.parse(l) as Exchange);
 
-/** The replies carry the grammar's identity, which a fake does not have; everything else is compared (a screen's counters depend on the grammar's tables). */
+/** The replies carry the grammar's identity, which a fake does not have; everything else is compared (a query's counters depend on the grammar's tables). */
 const withoutIdentity = (m: Record<string, unknown>) => {
-  const { grammarId: _g, configHash: _c, screen: _s, ...rest } = m;
+  const { grammarId: _g, configHash: _c, inputsStamp: _i, cacheStats: _s, ...rest } = m;
+  // What a query names in the grammar is the grammar's own.
+  if (rest.queryStatus) rest.queryStatus = { ...(rest.queryStatus as object), members: [] };
   // FakePangloss leaves a word's `lang` out (fake-segment.ts); the rest of the word is compared.
   if (Array.isArray(rest.words)) {
     rest.words = rest.words.map(({ lang: _l, ...w }: Record<string, unknown>) => w);
@@ -38,7 +40,7 @@ const withoutIdentity = (m: Record<string, unknown>) => {
 };
 
 const READY =
-  'console.log(JSON.stringify({type:"ready",schema:"pangloss.serve",schemaVersion:4,loadMs:1,diagnostics:[],capabilities:["parse","segment","screen","cancel"]}))';
+  'console.log(JSON.stringify({type:"ready",schema:"pangloss.serve",schemaVersion:4,loadMs:1,diagnostics:[],capabilities:["parse","segment","queryWords","cancel"]}))';
 
 /**
  * A server that holds every request until a `cancel` names it, then answers it as serve does
@@ -55,8 +57,6 @@ const holder = (log: string) => `${READY};
       const h=held.get(r.target);held.delete(r.target);
       if(h)console.log(JSON.stringify(h.op==="segment"
         ?{id:h.id,type:"result",op:"segment",mode:h.mode,words:[],stopReason:"cancelled"}
-        :h.op==="screen"
-        ?{id:h.id,type:"result",op:"screen",build:{status:"built"},counts:{yes:0,no:0,undecided:0},rows:[],queries:{q:{status:"followed",members:[]}},queriesRefused:0,wholeCorpus:false,stopReason:"cancelled"}
         :{id:h.id,type:"result",op:"parse",status:"CANCELLED",stopReason:"cancelled",result:"",exitCode:0,workSteps:0,guessed:false}));
       return}
     held.set(r.id,r)})`;
@@ -326,17 +326,6 @@ describe("ServeEngine and search with an abort signal", () => {
     expect(sent(log).map((m) => m.op)).toEqual(["segment", "cancel"]);
   });
 
-  it("screen sends cancel for the request in flight and returns the error code cancelled, not the rows reached", async () => {
-    const { e, log } = await heldEngine();
-    const ctl = new AbortController();
-    const p = e.screen([{ kind: "root", id: "r1" }], ["kata", "kita"], { signal: ctl.signal });
-    await sentCount(log, 1);
-    ctl.abort();
-    await expect(p).resolves.toMatchObject({ ok: false, error: { code: "cancelled" } });
-    expect(sent(log).map((m) => m.op)).toEqual(["screen", "cancel"]);
-    expect(sent(log)[1]).toMatchObject({ op: "cancel", target: "1" });
-  });
-
   it("analyze returns the error code cancelled after the abort", async () => {
     const { e, log } = await heldEngine();
     const ctl = new AbortController();
@@ -347,27 +336,20 @@ describe("ServeEngine and search with an abort signal", () => {
     expect(sent(log).map((m) => m.op)).toEqual(["parse", "cancel"]);
   });
 
-  it("an aborted workspace search sends cancel for the segment in flight and resolves as cancelled", async () => {
+  it("an aborted workspace search sends cancel for the segment in flight and ends as a stopped search", async () => {
     const { e, log } = await heldEngine();
     const ctl = new AbortController();
     const files = [{ path: "a.txt", text: "aa bb" }];
-    const lexicon: Lexicon = {
-      msasByGloss: () => [],
-      stemMsasByCategory: () => [],
-      classToken: () => undefined,
-      entryOfForm: () => undefined,
-    };
     const refuses = {
       state: e.state,
       analyze: e.analyze.bind(e),
-      readings: e.readings.bind(e),
       segment: e.segment.bind(e),
-      screen: async () => {
-        throw new Error("a cancelled search must not screen");
+      queryWords: async () => {
+        throw new Error("a cancelled search must not ask");
       },
     };
     const search = searchFiles(
-      { engine: refuses, lexicon },
+      { engine: refuses },
       {
         version: "motif.query.v2",
         from: "wordforms",
@@ -379,7 +361,7 @@ describe("ServeEngine and search with an abort signal", () => {
     await sentCount(log, 1);
     ctl.abort();
     const r = await search;
-    expect(r).toEqual({ ok: false, error: { code: "cancelled", message: "search cancelled" } });
+    expect(r).toMatchObject({ ok: true, value: { hits: [], stopped: { unreadFiles: true } } });
     expect(sent(log).map((m) => m.op)).toEqual(["segment", "cancel"]);
     // Aborted before any request: nothing is sent and no file is reported as failed.
     const found = await findWordforms(files, { segmenter: e, signal: ctl.signal });
