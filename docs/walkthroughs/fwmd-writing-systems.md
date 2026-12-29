@@ -37,7 +37,7 @@ Run **Markdown: Open Preview**. Vern supplies the same fonts and directions to F
 >
 > Also: text joined to a code block loses its language, because code cannot hold one ([#79](https://github.com/johnml1135/Fieldworks-Markdown/issues/79)), and large files are slow, with no warning ([#56](https://github.com/johnml1135/Fieldworks-Markdown/issues/56)). Typing with Keyman or a Windows keyboard layout has not been tested by hand. Versions before 0.5.0 can delete or change content you did not edit; 0.5.0 can also turn a U+E000 letter into `{`. Editing a line can still, rarely, drop an empty link or span ([#178](https://github.com/johnml1135/Fieldworks-Markdown/issues/178)).
 >
-> Files named `*.fw.md` open in that editor by default. To leave it, run **FieldWorks Markdown: Open as Plain Text**. To have them always open as text, add `"workbench.editorAssociations": { "*.fw.md": "default" }` to your settings.
+> Files named `*.fw.md` open in that editor by default. To leave it, run **FieldWorks Markdown: Edit Markdown**. To have them always open as text, add `"workbench.editorAssociations": { "*.fw.md": "default" }` to your settings.
 
 ![The Markdown preview: the Tamil words in Noto Sans Tamil, the English words asking for Charis](img/fwmd-preview.light.png)
 
@@ -50,7 +50,6 @@ Run **Markdown: Open Preview**. Vern supplies the same fonts and directions to F
 **If it does not work**
 
 - The preview shows the brackets and `{lang=ta}` as text: the file does not start with the `fwmd: 1` lines.
-- Nothing changes: check that FieldWorks Markdown is installed and enabled. The **Vern** output channel says once why it was not supplied.
 - The font looks the same: the tag does not match your project's writing-system id, or the font your project names is not installed.
 - Your file's own `writing-systems:` settings at the top always win over the project.
 - The language name and the keyboard are not taken from the project.

@@ -111,7 +111,9 @@ export function isFwmdCustomViewType(viewType: unknown): boolean {
 
 export function pickLiveViewType(uri: { path?: string; fsPath?: string }): string {
   const pathStr = (uri.path || uri.fsPath || "").toLowerCase();
-  return pathStr.endsWith(".fw.md") ? FWMD_LIVE_VIEW_TYPE : FWMD_LIVE_MARKDOWN_VIEW_TYPE;
+  return pathStr.endsWith(".fw.md") || pathStr.endsWith(".fwmd")
+    ? FWMD_LIVE_VIEW_TYPE
+    : FWMD_LIVE_MARKDOWN_VIEW_TYPE;
 }
 
 export function getCustomTabUri(

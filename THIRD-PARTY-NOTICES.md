@@ -29,11 +29,9 @@ The vern extension bundles or ships the components below. Each is MIT-licensed e
 - markdown-it-fwmd 0.10.0 (FieldWorks Markdown's parser and preview plugin, from npm)
   Source: https://github.com/johnml1135/Fieldworks-Markdown
   Copyright (c) 2026 John Lambert
-- @fwmd/editor 0.10.0 (ProseMirror WYSIWYG editor for FieldWorks Markdown, bundled into `dist/webview.js` and `dist/webview.css`), with @floating-ui/dom 1.8.1, @floating-ui/core 1.8.1, @floating-ui/utils 0.2.13, dompurify 3.5.2 (Apache-2.0 option of MPL-2.0 OR Apache-2.0, text below), orderedmap 2.1.1, prosemirror-commands 1.7.2, prosemirror-dropcursor 1.8.4, prosemirror-gapcursor 1.4.1, prosemirror-history 1.5.3, prosemirror-inputrules 1.7.0, prosemirror-keymap 1.2.3, prosemirror-markdown 1.14.3, prosemirror-model 1.25.13, prosemirror-schema-list 1.6.1, prosemirror-state 1.4.4, prosemirror-tables 1.8.5, prosemirror-transform 1.13.0, prosemirror-view 1.44.4, rope-sequence 1.3.4 and w3c-keyname 2.2.8
+- @fwmd/editor 0.10.0 (ProseMirror WYSIWYG editor for FieldWorks Markdown, bundled into `dist/webview.js` and `dist/webview.css`), with @floating-ui/dom 1.8.1, @floating-ui/core 1.8.1, @floating-ui/utils 0.2.13, dompurify 3.5.2 (Apache-2.0 option of MPL-2.0 OR Apache-2.0, text below), orderedmap 2.1.1, prosemirror-commands 1.7.3, prosemirror-dropcursor 1.8.4, prosemirror-gapcursor 1.4.1, prosemirror-history 1.5.3, prosemirror-inputrules 1.7.0, prosemirror-keymap 1.2.3, prosemirror-markdown 1.14.3, prosemirror-model 1.26.0, prosemirror-schema-list 1.6.1, prosemirror-state 1.4.4, prosemirror-tables 1.8.5, prosemirror-transform 1.14.0, prosemirror-view 1.46.0, rope-sequence 1.3.4 and w3c-keyname 2.2.8
   Source: https://github.com/johnml1135/Fieldworks-Markdown (@fwmd/editor); https://github.com/floating-ui/floating-ui (@floating-ui/*); https://github.com/cure53/DOMPurify (dompurify); https://github.com/ProseMirror (prosemirror-*, orderedmap, rope-sequence); https://github.com/marijnh/w3c-keyname (w3c-keyname)
   Copyright (c) 2021-present Floating UI contributors (@floating-ui/*); Copyright (c) Mario Heiderich and contributors (dompurify); Copyright (c) 2015-2026 Marijn Haverbeke <marijn@haverbeke.berlin> and others (prosemirror-*, orderedmap, rope-sequence, w3c-keyname)
-  Source: https://github.com/johnml1135/Fieldworks-Markdown
-  Copyright (c) 2026 John Lambert
 - markdown-it-bracketed-spans 1.0.3 (inside the file above)
   Source: https://github.com/mb21/markdown-it-bracketed-spans
   Copyright (c) 2018 Mauro Bieg
